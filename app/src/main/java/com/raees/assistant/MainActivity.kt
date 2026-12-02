@@ -148,6 +148,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         LanguageHelper.applyLocale(LanguageHelper.getLocaleTag(this))
         ThemeHelper.applyMode(ThemeHelper.getMode(this))
         super.onCreate(savedInstanceState)
+        // v7 onboarding: pehli dafa install ke baad setup dikhao.
+        if (!SettingsStore.isOnboarded(this)) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -157,8 +161,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         SecurityManager.markActive(this)
 
-        // LOCKED BRANDING: kabhi change nahi hoti.
+        // v7 branding: config se aati hai (naam + byline), hardcode nahi.
         Branding.applyTo(binding.brandText)
+        syncBrandingFromServer()
+        scheduleUpdateCheck()
 
         // Edge-to-edge: Android 15 par status/nav bar ke neeche content na chhupe.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -167,6 +173,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
+
+        // v7 car mode aur lite mode: onboarding/settings se on ho to apply karo.
+        CarMode.apply(this, binding.statusText, null, binding.btnListen)
+        LiteMode.apply(this, binding.waveform, binding.reactor)
 
         narrator = TaskNarrator(this)
         vosk = VoskHelper(this)
@@ -222,6 +232,68 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         // Koi unseen intruder koshish ho to app khulte hi yaad dilayein.
         checkPendingIntruderReminder()
+    }
+
+    /** Server ki /api/branding se byline sync karo (future update ka rasta). */
+    private fun syncBrandingFromServer() {
+        val server = TokenStore.getServer(this)
+        val token = TokenStore.getToken(this)
+        if (server.isBlank() || token.isBlank()) return
+        Thread {
+            try {
+                val url = java.net.URL(server.trimEnd('/') + "/api/branding")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("X-Raees-Token", token)
+                }
+                if (conn.responseCode == 200) {
+                    val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
+                    val byline = json.optString("byline", "")
+                    if (byline.isNotBlank()) {
+                        Branding.syncFromServer(this, byline)
+                        runOnUiThread { Branding.applyTo(binding.brandText) }
+                    }
+                }
+            } catch (e: Exception) {
+                // Server na mile to purani branding rehti hai, kabhi crash nahi.
+            }
+        }.start()
+    }
+
+    /** Rozana update check schedule karo (WorkManager, app band ho to bhi). */
+    private fun scheduleUpdateCheck() {
+        val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(24, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "raees_update_check", ExistingPeriodicWorkPolicy.KEEP, request
+        )
+        checkUpdateNow()
+    }
+
+    /** Abhi version check karo, naya version ho to prompt dikhao. */
+    private fun checkUpdateNow() {
+        val server = TokenStore.getServer(this)
+        val token = TokenStore.getToken(this)
+        if (server.isBlank() || token.isBlank()) return
+        Thread {
+            val info = UpdateChecker.checkForUpdate(server, token) ?: return@Thread
+            UpdateChecker.markChecked(this)
+            if (!UpdateChecker.isUpdateAvailable(this, info)) return@Thread
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.update_available) + " " + info.versionName)
+                    .setMessage(
+                        if (info.changelog.isNotBlank()) info.changelog
+                        else "A new version of Raees is available. Your data stays safe, no uninstall needed."
+                    )
+                    .setPositiveButton(getString(R.string.update_download)) { _, _ ->
+                        UpdateChecker.downloadApk(this, info)
+                        Toast.makeText(this, "Downloading update...", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton(getString(R.string.update_later), null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun scheduleDailySummary() {
@@ -287,10 +359,15 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private fun setupTts() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                // TTS usi language me jo voice language choose hai.
-                val tag = VoiceLanguages.getOnlineLanguage(this).ttsLocaleTag
-                val lang = tts?.setLanguage(Locale.forLanguageTag(tag))
-                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                // v7 TTS: speech language + male/female voice, SettingsStore se.
+                // UI English hai, bolna user ki chosen language me hota hai.
+                val speechTag = SettingsStore.getSpeechLang(this@MainActivity)
+                val speechLocale = VoiceLanguages.ONLINE_LANGUAGES
+                    .firstOrNull { it.tag == speechTag }?.ttsLocaleTag ?: "ur-PK"
+                val ok = VoiceSettings.applyTo(
+                    tts!!, speechLocale, SettingsStore.getVoiceGender(this@MainActivity)
+                )
+                if (!ok) {
                     val urdu = tts?.setLanguage(Locale("ur", "PK"))
                     if (urdu == TextToSpeech.LANG_MISSING_DATA || urdu == TextToSpeech.LANG_NOT_SUPPORTED) {
                         tts?.setLanguage(Locale.US)
@@ -352,7 +429,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 if (!webTriedFallback && request?.isForMainFrame == true) {
                     webTriedFallback = true
-                    binding.webDashboard.loadUrl(TokenStore.FALLBACK_SERVER)
+                    binding.webDashboard.loadUrl(TokenStore.getServer(this))
                 }
             }
         }
@@ -379,7 +456,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             startActivity(Intent(this, LauncherActivity::class.java))
         }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
-        binding.btnDownloadModel.setOnClickListener { downloadModel() }
+        binding.btnDownloadModel.setOnClickListener { startActivity(Intent(this, PacksActivity::class.java)) }
         binding.switchAlwaysListen.isChecked = TokenStore.isAlwaysListen(this)
         binding.switchAlwaysListen.setOnCheckedChangeListener { _, checked ->
             onAlwaysListenChanged(checked)
@@ -1157,6 +1234,19 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(getString(R.string.btn_restore)) {
             backupOpenLauncher.launch(arrayOf("application/json"))
         }
+        actionButton(if (SettingsStore.isCarMode(this)) "Car mode: On (band karein)" else "Car mode: Off (on karein)") {
+            SettingsStore.setCarMode(this, !SettingsStore.isCarMode(this))
+            Toast.makeText(this, if (SettingsStore.isCarMode(this)) "Car mode on hai, bara text aur sirf voice" else "Car mode band hai", Toast.LENGTH_SHORT).show()
+            recreate()
+        }
+        actionButton(if (SettingsStore.isLiteMode(this)) "Lite mode: On (band karein)" else "Lite mode: Off (on karein)") {
+            SettingsStore.setLiteMode(this, !SettingsStore.isLiteMode(this))
+            Toast.makeText(this, if (SettingsStore.isLiteMode(this)) "Lite mode on hai, heavy kaam band" else "Lite mode band hai", Toast.LENGTH_SHORT).show()
+            recreate()
+        }
+        actionButton(getString(R.string.packs_title)) {
+            startActivity(Intent(this, PacksActivity::class.java))
+        }
         actionButton(getString(R.string.btn_battery_opt)) {
             val pm = getSystemService(PowerManager::class.java)
             if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
@@ -1245,7 +1335,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .setView(layout)
             .setPositiveButton("Save karein") { _, _ ->
                 TokenStore.saveToken(this, tokenInput.text.toString())
-                TokenStore.saveServer(this, serverInput.text.toString().ifBlank { TokenStore.DEFAULT_SERVER })
+                TokenStore.saveServer(this, serverInput.text.toString().trim())
                 webTokenInjected = false
                 Toast.makeText(this, R.string.token_saved, Toast.LENGTH_SHORT).show()
                 checkServerHealth()

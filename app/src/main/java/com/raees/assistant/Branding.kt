@@ -1,26 +1,50 @@
 package com.raees.assistant
 
-import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.Color
 import android.view.animation.LinearInterpolator
+import android.animation.ValueAnimator
 import android.widget.TextView
 
 /**
- * LOCKED BRANDING: "Raees by Junaid Nazeer".
+ * Raees v7 branding: CONFIG, hardcode NA karo.
  *
- * Ye text hardcode hai, kabhi change nahi hota: na settings se, na update
- * se, na server se. Launcher aur Assistant dono par hamesha dikhta hai,
- * bara, glowing, aur glow animation ke sath.
+ * Brand text do hisson se banta hai:
+ * - Assistant ka naam (default "Raees", user Settings se badal sakta hai)
+ * - Byline (default "By Junaid Nazeer", CONFIG hai)
+ *
+ * Byline user is waqt change nahi kar sakta. Wo sirf future update se
+ * change hogi: server ki /api/branding se naya byline aayega to app use
+ * save kar lega (SettingsStore.setBrandingByline), ya naye APK me naya
+ * default hoga. Is liye display text hamesha SettingsStore se banta hai,
+ * code me koi hardcode brand string nahi hai.
+ *
+ * DEFAULT_NAME aur DEFAULT_BYLINE sirf config defaults hain, display
+ * string nahi. Koi bhi screen in ko seedha text me nahi lagati.
  */
 object Branding {
-    const val BRAND_TEXT = "Raees by Junaid Nazeer"
+    const val DEFAULT_NAME = "Raees"
+    const val DEFAULT_BYLINE = "By Junaid Nazeer"
 
-    private var glowAnimator: ValueAnimator? = null
+    /** Poora brand text, settings se bana hua. */
+    fun brandText(context: Context): String {
+        return SettingsStore.getAssistantName(context) +
+            " " + SettingsStore.getBrandingByline(context)
+    }
+
+    /** Server se aaya byline save karo (future update ka rasta). */
+    fun syncFromServer(context: Context, byline: String?) {
+        if (!byline.isNullOrBlank()) {
+            SettingsStore.setBrandingByline(context, byline)
+        }
+    }
 
     fun applyTo(textView: TextView) {
-        textView.text = BRAND_TEXT
+        textView.text = brandText(textView.context)
         startGlow(textView)
     }
+
+    private var glowAnimator: ValueAnimator? = null
 
     private fun startGlow(textView: TextView) {
         glowAnimator?.cancel()

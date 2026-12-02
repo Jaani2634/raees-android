@@ -15,7 +15,7 @@ object LanguageHelper {
 
     fun getLocaleTag(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_LOCALE, "ur") ?: "ur"
+        return prefs.getString(KEY_LOCALE, "en") ?: "en"
     }
 
     fun setLocale(context: Context, tag: String) {

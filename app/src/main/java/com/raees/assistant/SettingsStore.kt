@@ -1,0 +1,109 @@
+package com.raees.assistant
+
+import android.content.Context
+
+/**
+ * Raees v7 settings store.
+ *
+ * UI language hamesha English hai (default). Speech aur talk ki language
+ * alag hai: user jo choose kare (Urdu, English, Spanish, Punjabi, Saraiki
+ * ya koi aur), Raees usi me sune aur usi me jawab de.
+ *
+ * Assistant ka naam badla ja sakta hai (default "Raees"). Byline
+ * (default "By Junaid Nazeer") CONFIG hai: user is waqt is ko change nahi
+ * kar sakta, sirf future update (server /api/branding ya naya APK) se
+ * change hogi. Branding.kt dekho.
+ */
+object SettingsStore {
+    private const val PREFS = "raees_settings_v7"
+    private const val KEY_ONBOARDED = "onboarded"
+    private const val KEY_SPEECH_LANG = "speech_lang"
+    private const val KEY_VOICE_GENDER = "voice_gender"
+    private const val KEY_ASSISTANT_NAME = "assistant_name"
+    private const val KEY_BRANDING_BYLINE = "branding_byline"
+    private const val KEY_CAR_MODE = "car_mode"
+    private const val KEY_LITE_MODE = "lite_mode"
+
+    const val DEFAULT_SPEECH_LANG = "ur"
+    const val DEFAULT_VOICE_GENDER = "auto"
+    const val DEFAULT_ASSISTANT_NAME = "Raees"
+
+    fun isOnboarded(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ONBOARDED, false)
+
+    fun setOnboarded(context: Context, done: Boolean = true) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ONBOARDED, done).apply()
+    }
+
+    fun getSpeechLang(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SPEECH_LANG, DEFAULT_SPEECH_LANG) ?: DEFAULT_SPEECH_LANG
+
+    fun setSpeechLang(context: Context, tag: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SPEECH_LANG, tag).apply()
+    }
+
+    /** "male", "female" ya "auto". */
+    fun getVoiceGender(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_VOICE_GENDER, DEFAULT_VOICE_GENDER) ?: DEFAULT_VOICE_GENDER
+
+    fun setVoiceGender(context: Context, gender: String) {
+        val safe = if (gender in listOf("male", "female", "auto")) gender else "auto"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_VOICE_GENDER, safe).apply()
+    }
+
+    fun getAssistantName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ASSISTANT_NAME, DEFAULT_ASSISTANT_NAME) ?: DEFAULT_ASSISTANT_NAME
+
+    /**
+     * Sirf assistant ka naam badalta hai. Naam me "Junaid" nahi aa sakta,
+     * kyunke byline me pehle se Junaid hai. Ghalat naam ho to false wapas.
+     */
+    fun setAssistantName(context: Context, name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.length > 20) return false
+        if (!clean.matches(Regex("^[A-Za-z][A-Za-z ]*$"))) return false
+        if ("junaid" in clean.lowercase()) return false
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ASSISTANT_NAME, clean).apply()
+        return true
+    }
+
+    /** Car mode: bara text, sirf voice, koi typing nahi, chhote jawab. */
+    fun isCarMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CAR_MODE, false)
+
+    fun setCarMode(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CAR_MODE, on).apply()
+    }
+
+    /** Lite mode: waveform, particles aur frequent polling band. */
+    fun isLiteMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LITE_MODE, false)
+
+    fun setLiteMode(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_LITE_MODE, on).apply()
+    }
+
+    /** Byline config hai. Sirf server sync ya future update se badalta hai, UI se nahi. */
+    fun getBrandingByline(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_BRANDING_BYLINE, Branding.DEFAULT_BYLINE) ?: Branding.DEFAULT_BYLINE
+
+    fun setBrandingByline(context: Context, byline: String) {
+        val clean = byline.trim()
+        if (clean.isEmpty() || clean.length > 40) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_BRANDING_BYLINE, clean).apply()
+    }
+}

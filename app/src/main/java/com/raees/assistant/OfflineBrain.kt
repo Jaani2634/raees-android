@@ -217,6 +217,19 @@ object OfflineBrain {
 object LiteBrain {
     fun reply(context: Context, userText: String, history: List<Pair<String, String>>): String {
         val lower = userText.lowercase().trim()
+        // v7.1 bundled utilities: calculator, BMI, unit conversion, QR,
+        // knowledge packs, weather (online only). Ye sab install ke sath
+        // kaam karte hain, download nahi chahiye.
+        calcReply(lower)?.let { return it }
+        bmiReply(lower)?.let { return it }
+        convertReply(lower)?.let { return it }
+        qrReply(lower)?.let { return it }
+        if (lower.contains("mausam") || lower.contains("weather")) {
+            val w = OfflineUtils.weatherNow(context)
+            if (w != null) return w
+            return "Mausam online chahiye, abhi offline hun. Internet aate hi bata dunga."
+        }
+        OfflineUtils.searchBundledKnowledge(context, lower)?.let { return it }
         return when {
             lower.contains("salam") || lower.contains("hello") || lower.contains("aoa") ->
                 "Walaikum salam! Main Raees hun, tayyar hun. Kya karun aapke liye?"
@@ -236,5 +249,60 @@ object LiteBrain {
             else ->
                 "Samajh gaya. Offline hun is liye chhota jawab de raha hun: $userText par main aapki madad kar sakta hun, bataein kya karun?"
         }
+    }
+
+    // "25 * 4" ya "calculate 15% of 200" jaisa hisab
+    private fun calcReply(lower: String): String? {
+        val m = Regex("(?:calculate|hisab|hisaab)?\\s*([0-9.+\\-*/%() ]{3,})").find(lower)
+            ?: return null
+        val expr = m.groupValues[1].trim()
+        if (!expr.any { it.isDigit() } || !expr.any { it in "+-*/%" }) return null
+        val v = OfflineUtils.calculate(expr) ?: return null
+        val nice = if (v == kotlin.math.floor(v)) v.toLong().toString() else String.format("%.2f", v)
+        return "$expr = $nice"
+    }
+
+    // "bmi 70 kg 175 cm" ya "mera bmi 70 175"
+    private fun bmiReply(lower: String): String? {
+        if (!lower.contains("bmi")) return null
+        val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(lower).map { it.value.toDouble() }.toList()
+        if (nums.size < 2) return "BMI ke liye wazan (kg) aur height (cm) dono likhein, jaise: bmi 70 kg 175 cm"
+        val (value, cat) = OfflineUtils.bmi(nums[0], nums[1]) ?: return null
+        return "Aapka BMI ${String.format("%.1f", value)} hai - $cat"
+    }
+
+    // "10 km in miles" ya "5 kg to pound"
+    private fun convertReply(lower: String): String? {
+        val m = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*([a-z]+)\\s*(?:in|to|mein|me)\\s*([a-z]+)").find(lower)
+            ?: return null
+        val value = m.groupValues[1].toDoubleOrNull() ?: return null
+        val from = m.groupValues[2]
+        val to = m.groupValues[3]
+        val out = OfflineUtils.convert(value, from, to) ?: return null
+        val nice = if (out == kotlin.math.floor(out)) out.toLong().toString() else String.format("%.2f", out)
+        return "$value $from = $nice $to"
+    }
+
+    // "qr banao https://..." ya "wifi qr MyWifi secret123"
+    private fun qrReply(lower: String): String? {
+        if (!lower.contains("qr")) return null
+        if (lower.contains("wifi")) {
+            val parts = lower.split(" ").filter { it.isNotBlank() }
+            val idx = parts.indexOf("wifi")
+            if (parts.size > idx + 2) {
+                val payload = OfflineUtils.wifiQrPayload(parts[idx + 1], parts[idx + 2])
+                val matrix = OfflineUtils.qrMatrixFor(payload)
+                    ?: return "WiFi QR ke liye text chhota rakhein (62 bytes se kam)."
+                return "WiFi QR tayyar hai (${matrix.size}x${matrix.size}). Screen par QR dikhane ke liye QR view kholein."
+            }
+            return "WiFi QR ke liye likhein: qr wifi <ssid> <password>"
+        }
+        val url = Regex("(https?://\\S+|www\\.\\S+)").find(lower)?.value
+        if (url != null) {
+            val matrix = OfflineUtils.qrMatrixFor(url)
+                ?: return "QR ke liye text chhota rakhein (62 bytes se kam)."
+            return "QR tayyar hai (${matrix.size}x${matrix.size}) - $url"
+        }
+        return "QR banane ke liye link ya WiFi naam likhein, jaise: qr banao https://raees.pheonixshop.store/"
     }
 }

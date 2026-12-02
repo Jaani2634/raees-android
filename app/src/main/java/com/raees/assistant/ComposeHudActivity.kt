@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 /**
  * Raees Compose HUD screen. Jetpack Compose Canvas se bana hua hai,
  * View system se alag. Is ko LauncherActivity ya MainActivity se
- * khola ja sakta hai. Branding "Raees by Junaid Nazeer" yahan bhi
+ * khola ja sakta hai. Branding yahan bhi settings se aati hai (Branding.brandText).
  * locked hai, kabhi change nahi hoti.
  */
 class ComposeHudActivity : ComponentActivity() {
@@ -52,7 +52,7 @@ class ComposeHudActivity : ComponentActivity() {
                 ) {
                     Spacer(modifier = Modifier.height(48.dp))
                     Text(
-                        text = "Raees by Junaid Nazeer",
+                        text = Branding.brandText(this@ComposeHudActivity),
                         style = TextStyle(
                             color = Color(0xFF00E5FF),
                             fontSize = 26.sp,

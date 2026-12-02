@@ -1,0 +1,148 @@
+package com.raees.assistant
+
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.RadioGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+
+/**
+ * Raees v7 onboarding: first-run setup after install.
+ *
+ * Step 1: speech language (Urdu, English, Spanish, Punjabi, Saraiki).
+ *   App UI stays English, speech uses this language.
+ * Step 2: male/female voice + assistant name (optional).
+ *   Only the assistant name changes. "By Junaid Nazeer" is locked and
+ *   always stays the same, it is shown on this screen and never editable.
+ * Step 3: permissions, each with its reason in English. Work starts only
+ *   after permissions are given. A denied permission only turns off its
+ *   own feature, and the status text says clearly which feature is off.
+ *
+ * Finish saves everything and opens MainActivity. Onboarding can be
+ * reopened from Settings any time.
+ */
+class OnboardingActivity : AppCompatActivity() {
+
+    companion object {
+        const val REQUEST_PERMISSIONS = 7001
+    }
+
+    private lateinit var langGroup: RadioGroup
+    private lateinit var genderGroup: RadioGroup
+    private lateinit var nameInput: EditText
+    private lateinit var permStatus: TextView
+    private lateinit var errorText: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_onboarding)
+
+        // Locked branding, shown exactly as it is, never editable.
+        findViewById<TextView>(R.id.onboardingBrand).text = Branding.brandText(this)
+
+        langGroup = findViewById(R.id.langGroup)
+        genderGroup = findViewById(R.id.genderGroup)
+        nameInput = findViewById(R.id.nameInput)
+        permStatus = findViewById(R.id.permStatus)
+        errorText = findViewById(R.id.onboardingError)
+
+        // Defaults: speech Urdu (Junaid's spoken language), voice auto.
+        findViewById<android.widget.RadioButton>(R.id.langUr).isChecked = true
+        findViewById<android.widget.RadioButton>(R.id.genderAuto).isChecked = true
+        nameInput.setText(SettingsStore.getAssistantName(this))
+        refreshPermissionStatus()
+
+        findViewById<Button>(R.id.btnPermissions).setOnClickListener {
+            showPermissionReasonsThenRequest()
+        }
+        findViewById<Button>(R.id.btnFinish).setOnClickListener {
+            finishSetup()
+        }
+    }
+
+    private fun selectedSpeechLang(): String {
+        return when (langGroup.checkedRadioButtonId) {
+            R.id.langEn -> "en"
+            R.id.langEs -> "es"
+            R.id.langPa -> "pa"
+            R.id.langSkr -> "skr"
+            else -> "ur"
+        }
+    }
+
+    private fun selectedGender(): String {
+        return when (genderGroup.checkedRadioButtonId) {
+            R.id.genderMale -> "male"
+            R.id.genderFemale -> "female"
+            else -> "auto"
+        }
+    }
+
+    private fun showPermissionReasonsThenRequest() {
+        val reasons = StringBuilder()
+        for (item in PermissionFlow.RUNTIME_PERMISSIONS + PermissionFlow.mediaPermissionItem()) {
+            reasons.append("• ${item.reason}\n")
+        }
+        reasons.append("\nOverlay, device admin and install permission are asked separately in system settings, only when you use those features.")
+        AlertDialog.Builder(this)
+            .setTitle("Why Raees needs these permissions")
+            .setMessage(reasons.toString())
+            .setPositiveButton("Continue") { _, _ ->
+                PermissionFlow.requestRuntime(this, REQUEST_PERMISSIONS)
+            }
+            .setNegativeButton("Skip for now", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_PERMISSIONS) return
+        refreshPermissionStatus()
+        val denied = PermissionFlow.missingPermissions(this)
+        if (denied.isEmpty()) {
+            Toast.makeText(this, "All permissions granted. Raees is ready.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                "${denied.size} permission(s) denied. Those features stay off until you allow them.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun refreshPermissionStatus() {
+        val disabled = PermissionFlow.disabledFeatures(this)
+        permStatus.text = if (disabled.isEmpty()) {
+            "All permissions granted. Every feature is on."
+        } else {
+            "Currently off:\n" + disabled.joinToString("\n") { "• $it" } +
+                "\n\nTap 'Allow permissions' to turn them on."
+        }
+    }
+
+    private fun finishSetup() {
+        val name = nameInput.text.toString().trim()
+        if (name.isNotEmpty() && !SettingsStore.setAssistantName(this, name)) {
+            errorText.text = "Name must be English letters only, 1 to 20 characters, and cannot contain 'Junaid'. The byline comes from config and changes only in a future update."
+            return
+        }
+        SettingsStore.setSpeechLang(this, selectedSpeechLang())
+        SettingsStore.setVoiceGender(this, selectedGender())
+        val server = findViewById<EditText>(R.id.serverInput).text.toString().trim()
+        if (server.isNotEmpty()) {
+            TokenStore.saveServer(this, server)
+        }
+        SettingsStore.setOnboarded(this, true)
+        // Sync speech choice to the server voice settings next time the
+        // dashboard talks to the server; the phone uses it immediately.
+        finish()
+    }
+}
