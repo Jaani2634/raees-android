@@ -189,7 +189,7 @@ check("README has state animations", "Sun raha hai" in readme)
 
 # 15. Locked branding
 branding = read_java("Branding.kt")
-check("Branding locked text", 'BRAND_TEXT = "Raees by Junaid Nazeer"' in branding)
+check("Branding is config, not hardcoded", "DEFAULT_BYLINE" in branding and "brandText(" in branding and 'BRAND_TEXT = "Raees by Junaid Nazeer"' not in branding)
 main = read_java("MainActivity.kt")
 launcher = read_java("LauncherActivity.kt")
 check("Branding applied in MainActivity", "Branding.applyTo(binding.brandText)" in main)
@@ -410,7 +410,7 @@ check("Compose Canvas state based styles", "HudState" in compose_canvas and "LIS
 compose_hud = read_java("ComposeHudActivity.kt")
 check("Compose HUD activity exists", os.path.exists(os.path.join(JAVA, "ComposeHudActivity.kt")))
 check("Compose HUD activity uses setContent", "setContent" in compose_hud and "ComponentActivity" in compose_hud)
-check("Compose HUD branding locked", "Raees by Junaid Nazeer" in compose_hud)
+check("Compose HUD branding from config", "Branding.brandText(" in compose_hud)
 gradle = read("app/build.gradle.kts")
 check("Gradle enables Compose", "compose = true" in gradle and "compose-bom" in gradle)
 check("Gradle Compose compiler version matches Kotlin 1.9", "1.5.14" in gradle)
