@@ -1,0 +1,237 @@
+package com.raees.assistant
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+
+/**
+ * Vosk offline speech recognition.
+ *
+ * Sach ye hai: offline Urdu ka chhota model Vosk par maujood nahi hai.
+ * Is liye offline mode me chhota English model (vosk-model-small-en-us-0.15,
+ * lagbhag 40 MB) use hota hai, jo pehli dafa WiFi par download hota hai.
+ * Roman Urdu commands keyword se pehchane jate hain, jaise call, sms,
+ * gaana, kholo, search. Model APK me bundle nahi hai, taake APK chhota rahe.
+ *
+ * Wake word: keyword spotting grammar ["raees", "[unk]"] se hota hai,
+ * sirf tab jab model download ho chuka ho. Bina model ke hamesha sunna
+ * kaam nahi karta, aur app ye saaf batata hai.
+ */
+class VoskHelper(private val context: Context) {
+
+    companion object {
+        const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        const val MODEL_DIR_NAME = "vosk-model-small-en-us-0.15"
+        private const val SAMPLE_RATE = 16000
+        private const val TAG = "RaeesVosk"
+    }
+
+    interface Listener {
+        fun onPartial(text: String, level: Float)
+        fun onFinal(text: String)
+        fun onError(message: String)
+    }
+
+    private var model: Model? = null
+    private var listening = false
+    private var listenThread: Thread? = null
+
+    fun modelDir(): File = File(context.filesDir, VoiceLanguages.getOfflineModel(context).zipName)
+
+    fun currentOfflineLanguage(): String = VoiceLanguages.getOfflineModel(context).code
+
+    fun modelExists(): Boolean {
+        val dir = modelDir()
+        return dir.exists() && File(dir, "am").exists() && File(dir, "conf").exists()
+    }
+
+    private fun loadModel(): Boolean {
+        if (model != null) return true
+        if (!modelExists()) return false
+        return try {
+            model = Model(modelDir().absolutePath)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Model load failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Offline language badlo: ek waqt me ek model rehta hai. Naya model
+     * download hone se pehle purana model delete ho jata hai, taake
+     * phone ki jagah na bhare. Urdu/Punjabi ka model maujood nahi hai,
+     * is liye wo list me hain hi nahi.
+     */
+    fun switchOfflineLanguage(langCode: String, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+        val target = VoiceLanguages.OFFLINE_MODELS.firstOrNull { it.code == langCode } ?: return onDone(false)
+        VoiceLanguages.setOfflineModel(context, langCode)
+        model = null
+        Thread {
+            try {
+                // Sirf wo model dirs delete hon jo target se alag hain.
+                // Urdu/Punjabi/Saraiki aik hi Farsi model share karte hain,
+                // is liye un ka dir delete nahi hona chahiye.
+                for (m in VoiceLanguages.OFFLINE_MODELS) {
+                    if (m.zipName != target.zipName) {
+                        File(context.filesDir, m.zipName).deleteRecursively()
+                    }
+                }
+            } catch (e: Exception) {
+            }
+            downloadFromUrl(target.url, onProgress, onDone)
+        }.start()
+    }
+
+    /** Model download karta hai, progress 0..100 callback me deta hai. */
+    fun downloadModel(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+        downloadFromUrl(VoiceLanguages.getOfflineModel(context).url, onProgress, onDone)
+    }
+
+    private fun downloadFromUrl(url: String, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+        Thread {
+            try {
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(120, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder().url(url).build()
+                client.newCall(req).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        onDone(false)
+                        return@Thread
+                    }
+                    val body = response.body ?: run { onDone(false); return@Thread }
+                    val total = body.contentLength()
+                    val tmpZip = File(context.cacheDir, "vosk-model.zip")
+                    var readSoFar = 0L
+                    FileOutputStream(tmpZip).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(8192)
+                            var n: Int
+                            while (input.read(buf).also { n = it } != -1) {
+                                out.write(buf, 0, n)
+                                readSoFar += n
+                                if (total > 0) onProgress(((readSoFar * 100) / total).toInt())
+                            }
+                        }
+                    }
+                    unzip(tmpZip, context.filesDir)
+                    tmpZip.delete()
+                    onProgress(100)
+                    onDone(modelExists())
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Model download failed: ${e.message}")
+                onDone(false)
+            }
+        }.start()
+    }
+
+    private fun unzip(zipFile: File, targetDir: File) {
+        ZipInputStream(zipFile.inputStream()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val outFile = File(targetDir, entry.name)
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    FileOutputStream(outFile).use { out ->
+                        val buf = ByteArray(8192)
+                        var n: Int
+                        while (zis.read(buf).also { n = it } != -1) out.write(buf, 0, n)
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+    }
+
+    /**
+     * Aik command sunta hai. keywordMode true ho to sirf "raees" wake word
+     * sunta hai, false ho to poori baat sunta hai.
+     */
+    fun startListening(keywordMode: Boolean, listener: Listener) {
+        if (listening) return
+        if (!loadModel()) {
+            listener.onError("Offline model nahi hai")
+            return
+        }
+        listening = true
+        listenThread = Thread {
+            var recognizer: Recognizer? = null
+            var recorder: AudioRecord? = null
+            try {
+                val currentModel = model ?: return@Thread
+                recognizer = if (keywordMode) {
+                    Recognizer(currentModel, SAMPLE_RATE.toFloat(), "[\"raees\", \"[unk]\"]")
+                } else {
+                    Recognizer(currentModel, SAMPLE_RATE.toFloat())
+                }
+                recognizer.setWords(true)
+                recognizer.setPartialWords(true)
+                val bufferSize = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferSize * 2
+                )
+                recorder.startRecording()
+                val buffer = ShortArray(4096)
+                while (listening) {
+                    val n = recorder.read(buffer, 0, buffer.size)
+                    if (n <= 0) continue
+                    var level = 0f
+                    for (i in 0 until n) {
+                        val v = kotlin.math.abs(buffer[i].toInt()) / 32768f
+                        if (v > level) level = v
+                    }
+                    if (recognizer.acceptWaveForm(buffer, n)) {
+                        val text = JSONObject(recognizer.result).optString("text", "").trim()
+                        if (text.isNotEmpty()) {
+                            listener.onFinal(text)
+                            if (!keywordMode) break
+                        }
+                    } else {
+                        val partial = JSONObject(recognizer.partialResult).optString("partial", "").trim()
+                        if (partial.isNotEmpty()) listener.onPartial(partial, level)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Listen failed: ${e.message}")
+                listener.onError(e.message ?: "Mic error")
+            } finally {
+                try { recorder?.stop() } catch (e: Exception) { }
+                try { recorder?.release() } catch (e: Exception) { }
+                recognizer?.close()
+                listening = false
+            }
+        }
+        listenThread?.start()
+    }
+
+    fun stopListening() {
+        listening = false
+        listenThread?.join(1000)
+        listenThread = null
+    }
+}
