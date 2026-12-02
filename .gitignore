@@ -1,0 +1,18 @@
+# Gradle / Android
+.gradle/
+local.properties
+*.iml
+.idea/
+build/
+app/build/
+*.apk
+*.aab
+
+# Keystore aur secrets: kabhi commit nahi karne
+*.jks
+*.keystore
+*.env
+
+# OS
+.DS_Store
+Thumbs.db
