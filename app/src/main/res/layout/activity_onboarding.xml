@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B1420"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/onboardingBrand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Raees"
+            android:textColor="#00E5FF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Welcome to Raees. Set up in one minute: choose how Raees talks to you, pick a voice, and allow the permissions it needs. The app language is English. Speech works in your chosen language."
+            android:textColor="#E8F1F8"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Step 1: Speech language"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Raees will listen and speak in this language. You can change it later in Settings."
+            android:textColor="#9FB8C8"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/langGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <RadioButton
+                android:id="@+id/langUr"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Urdu"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/langEn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="English"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/langEs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Spanish"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/langPa"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Punjabi"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/langSkr"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Saraiki"
+                android:textColor="#E8F1F8" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Step 2: Voice and name"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/genderGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <RadioButton
+                android:id="@+id/genderMale"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Male voice"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/genderFemale"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Female voice"
+                android:textColor="#E8F1F8" />
+            <RadioButton
+                android:id="@+id/genderAuto"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Auto (phone default voice)"
+                android:textColor="#E8F1F8" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Assistant name (optional)"
+            android:textColor="#E8F1F8"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/nameInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Raees"
+            android:textColor="#E8F1F8"
+            android:textColorHint="#7A93A3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Only the assistant name changes here. The byline comes from config and changes only in a future update."
+            android:textColor="#9FB8C8"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Step 3: Permissions"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Server URL"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/serverInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://your-server.example.com"
+            android:inputType="textUri"
+            android:textColor="#E8F1F8"
+            android:textColorHint="#7A93A3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Your Raees server address. Leave it empty if you do not have one yet, you can add it later in Settings."
+            android:textColor="#9FB8C8"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/permStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Raees asks for each permission with a reason. Work only starts after permissions are given. A denied permission only turns off its own feature, and the app tells you clearly which one is off."
+            android:textColor="#9FB8C8"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnPermissions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Allow permissions" />
+
+        <Button
+            android:id="@+id/btnFinish"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Finish setup" />
+
+        <TextView
+            android:id="@+id/onboardingError"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textColor="#FF8A80"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+</ScrollView>
