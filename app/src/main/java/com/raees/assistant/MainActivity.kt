@@ -1,0 +1,1422 @@
+package com.raees.assistant
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.view.View
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.raees.assistant.databinding.ActivityMainBinding
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * Raees Assistant ki pehli screen: Jarvis HUD, voice, chat aur dashboard.
+ *
+ * Android 10 se 15 tak kaam karta hai:
+ * - Edge-to-edge: Android 15 par insets handle hote hain, purane par bhi safe.
+ * - Predictive back: WebView khula ho to pehle wo band hota hai.
+ * - Notification permission: Android 13+ par runtime me mangi jati hai.
+ * - Storage permission: Android 13+ par READ_MEDIA_AUDIO, us se pehle
+ *   READ_EXTERNAL_STORAGE. Music MediaStore se chalta hai (scoped storage).
+ */
+class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
+
+    private lateinit var binding: ActivityMainBinding
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var vosk: VoskHelper? = null
+    private var networkMonitor: NetworkMonitor? = null
+    private var isOnline = false
+    private var listening = false
+    private var webTriedFallback = false
+    private var webTokenInjected = false
+    private lateinit var narrator: TaskNarrator
+
+    /** Screenshot permission ka launcher: ek dafa grant ho to intruder screenshot banta hai. */
+    private val screenshotPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            ScreenshotHelper.onPermissionGranted(this, result.resultCode, result.data!!)
+            Toast.makeText(this, "Screenshot permission mil gayi", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Screenshot permission nahi mili, screenshot nahi liya jayega", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.RECORD_AUDIO] == true) {
+            startVoiceSession()
+        } else {
+            showStatus(getString(R.string.err_mic), ReactorView.ReactorState.IDLE)
+        }
+    }
+
+    private val backupCreateLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(BackupHelper.exportData(this).toString(2).toByteArray())
+                }
+                Toast.makeText(this, R.string.backup_done, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Backup nahi ban saka", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val backupOpenLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                val ok = BackupHelper.importData(this, JSONObject(text))
+                Toast.makeText(
+                    this,
+                    if (ok) R.string.restore_done else "Restore nahi ho saka",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (ok) recreate()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Restore nahi ho saka", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == VoiceService.ACTION_WAKE_WORD) {
+                startVoiceSession()
+            }
+        }
+    }
+
+    /** Remote command se bheja gaya "speak": app khuli ho to bol kar sunata hai. */
+    private val remoteSpeakReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val text = intent?.getStringExtra("text").orEmpty()
+            if (text.isNotBlank()) {
+                addChatMessage("RAEES", text)
+                speak(text)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Save ki hui language aur theme pehle lagti hai.
+        LanguageHelper.applyLocale(LanguageHelper.getLocaleTag(this))
+        ThemeHelper.applyMode(ThemeHelper.getMode(this))
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        // Lock screen par dikhana: proactive ya routine se khule to lock screen par dikhe.
+        if (intent?.getBooleanExtra("show_on_lockscreen", false) == true) {
+            ScreenLockHelper.showOnLockScreen(this)
+        }
+        SecurityManager.markActive(this)
+
+        // LOCKED BRANDING: kabhi change nahi hoti.
+        Branding.applyTo(binding.brandText)
+
+        // Edge-to-edge: Android 15 par status/nav bar ke neeche content na chhupe.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        narrator = TaskNarrator(this)
+        vosk = VoskHelper(this)
+        setupTts()
+        setupWebView()
+        setupButtons()
+        setupBackHandling()
+        checkServerHealth()
+
+        networkMonitor = NetworkMonitor(this) { online ->
+            runOnUiThread {
+                isOnline = online
+                binding.serverText.text =
+                    if (online) getString(R.string.status_online) else getString(R.string.status_offline)
+                binding.serverText.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        if (online) R.color.jarvis_green else R.color.jarvis_amber
+                    )
+                )
+            }
+        }
+        networkMonitor?.start()
+
+        registerReceiver(wakeReceiver, IntentFilter(VoiceService.ACTION_WAKE_WORD), RECEIVER_NOT_EXPORTED)
+
+        // Khudkaar kaam schedule: routines, proactive, habits, reminders, raat summary, auto backup.
+        RoutineScheduler.scheduleAll(this)
+        ProactiveScheduler.scheduleAll(this)
+        HabitEngine.scheduleHabitChecks(this)
+        ReminderEngine.scheduleCalendarReminders(this)
+        scheduleDailySummary()
+        scheduleAutoBackup()
+        showOrganizeSuggestion()
+
+        // Remote commands: laptop/dashboard se phone par song chalana.
+        RemoteCommandPoller.schedule(this)
+        RemoteCommandPoller.pollNow(this)
+        registerReceiver(
+            remoteSpeakReceiver,
+            IntentFilter(RemoteCommandPoller.ACTION_REMOTE_SPEAK),
+            RECEIVER_NOT_EXPORTED
+        )
+
+        intent?.getStringExtra("proactive_text")?.let { proactiveText ->
+            addChatMessage("RAEES", proactiveText)
+            speak(proactiveText)
+        }
+
+        if (intent?.getBooleanExtra("auto_listen", false) == true) {
+            binding.btnListen.post { requestMicAndListen() }
+        }
+
+        // Koi unseen intruder koshish ho to app khulte hi yaad dilayein.
+        checkPendingIntruderReminder()
+    }
+
+    private fun scheduleDailySummary() {
+        val now = Calendar.getInstance()
+        val delayMinutes = run {
+            val target = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 2)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                if (timeInMillis <= now.timeInMillis) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            (target.timeInMillis - now.timeInMillis) / 60000
+        }
+        val request = PeriodicWorkRequestBuilder<DailySummaryWorker>(24, TimeUnit.HOURS)
+            .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "raees_daily_summary", ExistingPeriodicWorkPolicy.KEEP, request
+        )
+    }
+
+    private fun scheduleAutoBackup() {
+        val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(24, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "raees_auto_backup", ExistingPeriodicWorkPolicy.KEEP, request
+        )
+    }
+
+    private fun showOrganizeSuggestion() {
+        if (!SafetyPolicy.isCategoryOn(this, SafetyPolicy.CAT_ORGANIZE)) return
+        val suggestions = OrganizeEngine.analyze(this)
+        val first = suggestions.firstOrNull() ?: return
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.organize_title))
+            .setMessage("${first.title}\n${first.detail}")
+            .setPositiveButton("Haan, karo") { _, _ ->
+                Thread {
+                    val done = when (first.kind) {
+                        "photos" -> OrganizeEngine.organizePhotosByMonth(this)
+                        else -> OrganizeEngine.organizeAppsByCategory(this)
+                    }
+                    runOnUiThread {
+                        Toast.makeText(this, "$done cheezein sort kar di", Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Nahi", null)
+            .show()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        SecurityManager.markActive(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (SecurityManager.needsPinUnlock(this)) {
+            showPinUnlockDialog()
+        }
+    }
+
+    private fun setupTts() {
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                // TTS usi language me jo voice language choose hai.
+                val tag = VoiceLanguages.getOnlineLanguage(this).ttsLocaleTag
+                val lang = tts?.setLanguage(Locale.forLanguageTag(tag))
+                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    val urdu = tts?.setLanguage(Locale("ur", "PK"))
+                    if (urdu == TextToSpeech.LANG_MISSING_DATA || urdu == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts?.setLanguage(Locale.US)
+                    }
+                }
+                ttsReady = true
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        runOnUiThread {
+                            binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                            binding.waveform.setActive(true)
+                        }
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        runOnUiThread {
+                            binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                            binding.waveform.setActive(false)
+                        }
+                    }
+
+                    override fun onError(utteranceId: String?) {
+                        runOnUiThread {
+                            binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                            binding.waveform.setActive(false)
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    fun speak(text: String) {
+        speakWithEmotion(text, EmotionEngine.Emotion.SERIOUS)
+    }
+
+    /** Emotion ke hisab se TTS pitch/rate aur reactor color badalta hai. */
+    fun speakWithEmotion(text: String, emotion: EmotionEngine.Emotion) {
+        if (!ttsReady) {
+            Toast.makeText(this, R.string.err_tts, Toast.LENGTH_SHORT).show()
+            return
+        }
+        tts?.setPitch(emotion.pitch)
+        tts?.setSpeechRate(emotion.rate)
+        binding.reactor.setEmotion(emotion)
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "raees-${System.currentTimeMillis()}")
+    }
+
+    private fun setupWebView() {
+        binding.webDashboard.settings.javaScriptEnabled = true
+        binding.webDashboard.settings.domStorageEnabled = true
+        binding.webDashboard.settings.mixedContentMode =
+            android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        binding.webDashboard.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                injectTokenIntoWeb()
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (!webTriedFallback && request?.isForMainFrame == true) {
+                    webTriedFallback = true
+                    binding.webDashboard.loadUrl(TokenStore.FALLBACK_SERVER)
+                }
+            }
+        }
+    }
+
+    private fun injectTokenIntoWeb() {
+        val token = TokenStore.getToken(this)
+        if (token.isBlank() || webTokenInjected) return
+        val safe = token.replace("\\", "\\\\").replace("'", "\\'")
+        binding.webDashboard.evaluateJavascript(
+            "localStorage.setItem('raeesToken', '$safe');"
+        ) { webTokenInjected = true }
+    }
+
+    private fun setupButtons() {
+        binding.btnListen.setOnClickListener {
+            HapticHelper.tap(binding.btnListen)
+            requestMicAndListen()
+        }
+        binding.btnStop.setOnClickListener { stopVoiceSession() }
+        binding.btnDashboard.setOnClickListener { toggleDashboard() }
+        binding.btnCloseWeb.setOnClickListener { hideDashboard() }
+        binding.btnLauncher.setOnClickListener {
+            startActivity(Intent(this, LauncherActivity::class.java))
+        }
+        binding.btnSettings.setOnClickListener { showSettingsDialog() }
+        binding.btnDownloadModel.setOnClickListener { downloadModel() }
+        binding.switchAlwaysListen.isChecked = TokenStore.isAlwaysListen(this)
+        binding.switchAlwaysListen.setOnCheckedChangeListener { _, checked ->
+            onAlwaysListenChanged(checked)
+        }
+        binding.reactor.setOnClickListener {
+            HapticHelper.tap(binding.reactor)
+            requestMicAndListen()
+        }
+    }
+
+    private fun setupBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.webWrap.visibility == View.VISIBLE) {
+                    hideDashboard()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+    }
+
+    private fun toggleDashboard() {
+        if (binding.webWrap.visibility == View.VISIBLE) {
+            hideDashboard()
+        } else {
+            binding.webWrap.visibility = View.VISIBLE
+            binding.hudRoot.visibility = View.GONE
+            webTriedFallback = false
+            binding.webDashboard.loadUrl(TokenStore.getServer(this))
+        }
+    }
+
+    private fun hideDashboard() {
+        binding.webWrap.visibility = View.GONE
+        binding.hudRoot.visibility = View.VISIBLE
+    }
+
+    private fun requestMicAndListen() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            permissionLauncher.launch(needed.toTypedArray())
+        } else {
+            startVoiceSession()
+        }
+    }
+
+    private fun startVoiceSession() {
+        if (listening) return
+        listening = true
+        binding.reactor.setState(ReactorView.ReactorState.LISTENING)
+        binding.waveform.setActive(true)
+        binding.statusText.text = getString(R.string.status_listening)
+        if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
+            startGoogleListening()
+        } else if (vosk?.modelExists() == true) {
+            startVoskListening()
+        } else if (!isOnline) {
+            showStatus(getString(R.string.no_model), ReactorView.ReactorState.IDLE)
+            listening = false
+            binding.waveform.setActive(false)
+        } else {
+            startGoogleListening()
+        }
+    }
+
+    private fun startGoogleListening() {
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, VoiceLanguages.getOnlineLanguage(this@MainActivity).sttLocale)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    binding.waveform.setAmplitude(level)
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    if (vosk?.modelExists() == true) {
+                        startVoskListening()
+                    } else {
+                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = list?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) handleVoiceText(text)
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = list?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) binding.heardText.text = text
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            speechRecognizer?.startListening(intent)
+        } catch (e: Exception) {
+            listening = false
+            binding.waveform.setActive(false)
+            showStatus(getString(R.string.err_mic), ReactorView.ReactorState.IDLE)
+        }
+    }
+
+    private fun startVoskListening() {
+        vosk?.startListening(false, object : VoskHelper.Listener {
+            override fun onPartial(text: String, level: Float) {
+                runOnUiThread {
+                    binding.heardText.text = text
+                    binding.waveform.setAmplitude(level)
+                }
+            }
+
+            override fun onFinal(text: String) {
+                runOnUiThread {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    if (text.isNotBlank()) handleVoiceText(text)
+                }
+            }
+
+            override fun onError(message: String) {
+                runOnUiThread {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    showStatus(message, ReactorView.ReactorState.IDLE)
+                }
+            }
+        })
+    }
+
+    private fun stopVoiceSession() {
+        listening = false
+        try { speechRecognizer?.stopListening() } catch (e: Exception) { }
+        vosk?.stopListening()
+        tts?.stop()
+        binding.waveform.setActive(false)
+        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+    }
+
+    /** Aik suni hui baat ka jawab: pehle security gate, phir offline command, brain, server. */
+    private fun handleVoiceText(text: String) {
+        val who = if (SecurityManager.isStrangerMode(this)) "stranger" else "owner"
+        SecurityManager.log(this, who, "voice_command", text, true)
+        if (SecurityManager.isLocked(this)) {
+            val msg = "App lock hai, ${SecurityManager.lockoutRemainingMinutes(this)} minute baad ya PIN se kholein"
+            addChatMessage("RAEES", msg)
+            speak(msg)
+            SecurityManager.log(this, who, "voice_command", text, false)
+            return
+        }
+        if (SecurityManager.isSensitive(text)) {
+            if (SecurityManager.isStrangerMode(this)) {
+                val msg = "Ajnabi awaz hai, is liye call, SMS aur settings band hain. Sirf basic jawab milega."
+                addChatMessage("RAEES", msg)
+                speak(msg)
+                SecurityManager.log(this, "stranger", "sensitive_refused", text, false)
+                return
+            }
+            if (!SecurityManager.recentlyVerified(this)) {
+                confirmSensitiveThen { ok ->
+                    if (ok) handleVoiceTextInner(text)
+                    else {
+                        val locked = SecurityManager.recordFail(this)
+                        IntruderEngine.onFailedAttempt(this, "sensitive_confirm")
+                        SecurityManager.setStrangerMode(this, true)
+                        val msg = if (locked) {
+                            "3 ghalat koshish, app 15 minute ke liye lock ho gaya. PIN se kholein."
+                        } else {
+                            "Confirm nahi hua, is liye ye kaam nahi kar sakta."
+                        }
+                        addChatMessage("RAEES", msg)
+                        speak(msg)
+                        SecurityManager.log(this, "stranger", "sensitive_confirm_fail", text, false)
+                    }
+                }
+                return
+            }
+        }
+        handleVoiceTextInner(text)
+    }
+
+    private fun handleVoiceTextInner(text: String) {
+        addChatMessage("Aap", text)
+        MemoryRepository.saveChat(this, "Aap", text, EmotionEngine.detect(text).tag)
+        binding.heardText.text = getString(R.string.heard_you, text)
+        binding.reactor.setState(ReactorView.ReactorState.THINKING)
+        binding.statusText.text = getString(R.string.status_thinking)
+
+        val outcome = OfflineCommands.tryHandle(this, text, narrator, isOnline)
+        when (outcome) {
+            is OfflineCommands.Outcome.Done -> {
+                addChatMessage("RAEES", outcome.spoken)
+                MemoryRepository.saveChat(this, "RAEES", outcome.spoken, EmotionEngine.detect(outcome.spoken).tag)
+                speakWithEmotion(outcome.spoken, EmotionEngine.detect(outcome.spoken))
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            }
+            is OfflineCommands.Outcome.NeedsSmsConfirm -> {
+                showSmsConfirmDialog(outcome.number, outcome.text)
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            }
+            is OfflineCommands.Outcome.NotACommand -> {
+                if (!isOnline) {
+                    // Offline smart brain: LLM ho to wo, warna LiteBrain.
+                    val history = run {
+                        try {
+                            RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                    }
+                    OfflineBrain.generateReply(this, text, history) { brainReply ->
+                        runOnUiThread {
+                            val label = brainReply.text +
+                                if (brainReply.fromLlm) " (offline brain)" else " (lite mode)"
+                            addChatMessage("RAEES", label)
+                            MemoryRepository.saveChat(this, "RAEES", brainReply.text, brainReply.emotion.tag)
+                            speakWithEmotion(brainReply.text, brainReply.emotion)
+                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                        }
+                    }
+                    return
+                }
+                if (!TokenStore.hasToken(this)) {
+                    val msg = "Pehle settings me Raees token likhein"
+                    addChatMessage("RAEES", msg)
+                    speak(msg)
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    return
+                }
+                RaeesApi.voiceText(TokenStore.getServer(this), TokenStore.getToken(this), text) { result ->
+                    runOnUiThread {
+                        result.onSuccess { reply ->
+                            addChatMessage("RAEES", reply)
+                            MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
+                            speakWithEmotion(reply, EmotionEngine.detect(reply))
+                        }.onFailure {
+                            val msg = getString(R.string.err_server)
+                            addChatMessage("RAEES", msg)
+                            speak(msg)
+                        }
+                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showSmsConfirmDialog(number: String, text: String) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.sms_confirm))
+            .setMessage("$number\n\n$text")
+            .setPositiveButton("Bhejein") { _, _ ->
+                val ok = OfflineCommands.sendSmsConfirmed(this, number, text, narrator)
+                val msg = if (ok) getString(R.string.cmd_sms_sent) else "SMS nahi bheja ja saka"
+                addChatMessage("RAEES", msg)
+                speak(msg)
+            }
+            .setNegativeButton("Radd karein", null)
+            .show()
+    }
+
+    /**
+     * Sensitive kaam se pehle confirmation, user ke choose kiye hue
+     * tareeqe se: fingerprint (BiometricPrompt), PIN, ya voiceprint.
+     * Fingerprint na ho to seedha PIN. Dono na hon to pehli dafa kaam
+     * ho jata hai aur app PIN set karne ko kehti hai.
+     */
+    private fun confirmSensitiveThen(onResult: (Boolean) -> Unit) {
+        when (SecurityManager.getConfirmMethod(this)) {
+            SecurityManager.CONFIRM_VOICE -> {
+                if (VoiceprintEngine.isEnrolled(this)) {
+                    verifyVoiceThen(onResult)
+                } else if (BiometricAuth.canUseBiometrics(this)) {
+                    confirmBiometricThen(onResult)
+                } else {
+                    confirmPinThen(onResult)
+                }
+            }
+            SecurityManager.CONFIRM_PIN -> confirmPinThen(onResult)
+            else -> {
+                if (BiometricAuth.canUseBiometrics(this)) {
+                    confirmBiometricThen(onResult)
+                } else {
+                    confirmPinThen(onResult)
+                }
+            }
+        }
+    }
+
+    private fun confirmBiometricThen(onResult: (Boolean) -> Unit) {
+        BiometricAuth.authenticate(
+            this,
+            "Raees sensitive kaam",
+            onSuccess = {
+                SecurityManager.markVerified(this)
+                onResult(true)
+            },
+            onFallbackPin = { confirmPinThen(onResult) },
+            onFailed = { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                IntruderEngine.onFailedAttempt(this, "fingerprint")
+                onResult(false)
+            }
+        )
+    }
+
+    /** PIN se confirmation, aik koshish. Ghalat ho to fail count barhta hai. */
+    private fun confirmPinThen(onResult: (Boolean) -> Unit) {
+        if (!SecurityManager.hasPin(this)) {
+            Toast.makeText(this, "PIN set nahi hai, pehle settings se PIN set karein", Toast.LENGTH_LONG).show()
+            onResult(true)
+            return
+        }
+        val pinInput = EditText(this).apply {
+            hint = "PIN likhein"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("PIN se confirm karein")
+            .setView(pinInput)
+            .setPositiveButton("Confirm karein") { _, _ ->
+                if (SecurityManager.checkPin(this, pinInput.text.toString())) {
+                    SecurityManager.markVerified(this)
+                    onResult(true)
+                } else {
+                    Toast.makeText(this, "Ghalat PIN", Toast.LENGTH_SHORT).show()
+                    onResult(false)
+                }
+            }
+            .setNegativeButton("Radd karein") { _, _ -> onResult(false) }
+            .show()
+    }
+
+    /** Sensitive confirm ka tareeqa choose karein: Fingerprint / PIN / Voiceprint. */
+    private fun showConfirmMethodDialog() {
+        val methods = mutableListOf<Pair<String, String>>()
+        if (BiometricAuth.canUseBiometrics(this)) {
+            methods.add(SecurityManager.CONFIRM_BIOMETRIC to "Fingerprint")
+        }
+        methods.add(SecurityManager.CONFIRM_PIN to "PIN")
+        if (VoiceprintEngine.isEnrolled(this)) {
+            methods.add(SecurityManager.CONFIRM_VOICE to "Voiceprint")
+        }
+        val names = methods.map { it.second }.toTypedArray()
+        val current = methods.indexOfFirst { it.first == SecurityManager.getConfirmMethod(this) }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Sensitive confirm ka tareeqa")
+            .setMessage(BiometricAuth.biometricStatusText(this))
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                SecurityManager.setConfirmMethod(this, methods[which].first)
+                Toast.makeText(this, "${methods[which].second} choose ho gaya", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** Sensitive kaam se pehle awaz verify: "Raees" bolein, match ho to kaam ho. */
+    private fun verifyVoiceThen(onResult: (Boolean) -> Unit) {
+        val statusView = TextView(this).apply {
+            text = "Awaz verify kar raha hun, Raees bolein"
+            textSize = 16f
+            setPadding(48, 24, 48, 24)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Awaz verify karein")
+            .setView(statusView)
+            .setNegativeButton("Radd karein") { _, _ -> onResult(false) }
+            .show()
+        VoiceprintEngine.verify(this) { result ->
+            runOnUiThread {
+                when (result) {
+                    is VoiceprintEngine.VerifyResult.Match -> {
+                        SecurityManager.markVerified(this)
+                        dialog.dismiss()
+                        onResult(true)
+                    }
+                    is VoiceprintEngine.VerifyResult.NoModel -> {
+                        statusView.text = "Speaker model nahi hai, settings se download karein"
+                        dialog.setButton(AlertDialog.BUTTON_POSITIVE, "Theek hai") { _, _ -> onResult(false) }
+                    }
+                    is VoiceprintEngine.VerifyResult.NoMatch -> {
+                        dialog.dismiss()
+                        IntruderEngine.onFailedAttempt(this, "voiceprint")
+                        onResult(false)
+                    }
+                    else -> {
+                        dialog.dismiss()
+                        onResult(false)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Voiceprint enrollment: 3 dafa "Raees" bolein. */
+    private fun showEnrollDialog() {
+        if (!VoiceprintEngine.spkModelExists(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Speaker model chahiye")
+                .setMessage("Voiceprint ke liye pehle 13 MB ka speaker model download hoga. WiFi par karein.")
+                .setPositiveButton("Download karein") { _, _ ->
+                    showStatus("Speaker model download ho raha hai", ReactorView.ReactorState.THINKING)
+                    VoiceprintEngine.downloadSpkModel(
+                        this,
+                        onProgress = { pct ->
+                            runOnUiThread { binding.statusText.text = "Speaker model download $pct%" }
+                        },
+                        onDone = { ok ->
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this,
+                                    if (ok) "Speaker model tayyar hai, dobara enroll karein"
+                                    else "Download nahi ho saka",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                            }
+                        }
+                    )
+                }
+                .setNegativeButton("Baad me", null)
+                .show()
+            return
+        }
+        val statusView = TextView(this).apply {
+            text = "3 dafa Raees bolein, har dafa 3 second"
+            textSize = 16f
+            setPadding(48, 24, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Awaz enroll karein")
+            .setView(statusView)
+            .setNegativeButton("Radd karein", null)
+            .show()
+        VoiceprintEngine.enroll(
+            this,
+            onStatus = { s -> runOnUiThread { statusView.text = s } },
+            onDone = { ok, msg ->
+                runOnUiThread {
+                    statusView.text = msg
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    if (ok) SecurityManager.log(this, "owner", "voiceprint_enroll", msg, true)
+                }
+            }
+        )
+    }
+
+    /** PIN set ya change karein: 4-6 digit. */
+    private fun showPinSetDialog() {
+        val pinInput = EditText(this).apply {
+            hint = "PIN likhein (4-6 digit)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (SecurityManager.hasPin(this)) "PIN change karein" else "App PIN set karein")
+            .setView(pinInput)
+            .setPositiveButton("Save karein") { _, _ ->
+                val pin = pinInput.text.toString()
+                if (SecurityManager.setPin(this, pin)) {
+                    Toast.makeText(this, "PIN save ho gaya", Toast.LENGTH_SHORT).show()
+                    SecurityManager.log(this, "owner", "pin_set", "PIN set/change hua", true)
+                } else {
+                    Toast.makeText(this, "PIN 4-6 digit ka hona chahiye", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Radd karein", null)
+            .show()
+    }
+
+    /** App lock kholne ke liye PIN dialog, band nahi ho sakta. */
+    private fun showPinUnlockDialog() {
+        if (SecurityManager.isLocked(this)) {
+            val msg = "App lock hai, ${SecurityManager.lockoutRemainingMinutes(this)} minute baad PIN se kholein"
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            return
+        }
+        val pinInput = EditText(this).apply {
+            hint = "PIN likhein"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("App lock hai, PIN likhein")
+            .setView(pinInput)
+            .setCancelable(false)
+            .setPositiveButton("Kholein") { _, _ ->
+                val pin = pinInput.text.toString()
+                if (SecurityManager.checkPin(this, pin)) {
+                    SecurityManager.resetFails(this)
+                    SecurityManager.setStrangerMode(this, false)
+                    SecurityManager.markVerified(this)
+                    SecurityManager.markActive(this)
+                    Toast.makeText(this, "App khul gaya", Toast.LENGTH_SHORT).show()
+                } else {
+                    val locked = SecurityManager.recordFail(this)
+                    IntruderEngine.onFailedAttempt(this, "app_pin")
+                    Toast.makeText(
+                        this,
+                        if (locked) "3 ghalat koshish, app 15 minute lock ho gaya"
+                        else "Ghalat PIN, dobara koshish karein",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    showPinUnlockDialog()
+                }
+            }
+            .show()
+    }
+
+    private fun confirmMethodName(): String {
+        return when (SecurityManager.getConfirmMethod(this)) {
+            SecurityManager.CONFIRM_PIN -> "PIN"
+            SecurityManager.CONFIRM_VOICE -> "Voiceprint"
+            else -> if (BiometricAuth.canUseBiometrics(this)) "Fingerprint" else "Fingerprint (na ho to PIN)"
+        }
+    }
+
+    /** Audit log: kis ne kya kaha aur kya kiya. */
+    private fun showAuditLogDialog() {
+        Thread {
+            val logs = SecurityManager.recentLogs(this, 20)
+            runOnUiThread {
+                if (logs.isEmpty()) {
+                    Toast.makeText(this, "Audit log khali hai", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val text = logs.joinToString("\n\n") { entry ->
+                    val date = java.text.SimpleDateFormat("dd MMM hh:mm a", java.util.Locale("en", "PK"))
+                        .format(java.util.Date(entry.timestamp))
+                    val verdict = if (entry.allowed) "allow" else "refuse"
+                    "$date [${entry.who}] ${entry.action}: ${entry.detail} ($verdict)"
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Audit log")
+                    .setMessage(text)
+                    .setPositiveButton("Theek hai", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    /** Intruder detection settings: apna WhatsApp number, on/off, screenshot permission, gallery. */
+    private fun showIntruderSettingsDialog() {
+        val numberInput = EditText(this).apply {
+            hint = getString(R.string.intruder_whatsapp_hint)
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(IntruderEngine.getWhatsAppNumber(this@MainActivity))
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 24)
+            addView(numberInput)
+        }
+        fun actionButton(text: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                this.text = text
+                setOnClickListener { onClick() }
+                layout.addView(this)
+            }
+        }
+        actionButton(
+            if (IntruderEngine.isEnabled(this)) "Intruder detection: ON (tap karke off karein)"
+            else "Intruder detection: OFF (tap karke on karein)"
+        ) {
+            val next = !IntruderEngine.isEnabled(this)
+            IntruderEngine.setEnabled(this, next)
+            Toast.makeText(this, if (next) "Intruder detection on hai" else "Intruder detection off hai", Toast.LENGTH_SHORT).show()
+        }
+        actionButton("Screenshot permission dein (ek dafa)") {
+            ScreenshotHelper.requestPermission(this, screenshotPermissionLauncher)
+        }
+        actionButton("Intruder gallery dekhein") {
+            showIntruderGalleryDialog()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.intruder_title))
+            .setView(layout)
+            .setPositiveButton("Save karein") { _, _ ->
+                val number = numberInput.text.toString()
+                if (number.isBlank()) {
+                    Toast.makeText(this, "Number khali hai, WhatsApp bhejna band rahega", Toast.LENGTH_LONG).show()
+                } else if (!IntruderEngine.saveWhatsAppNumber(this, number)) {
+                    Toast.makeText(this, "Number save nahi hua, country code ke sath digits likhein", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, "WhatsApp number save ho gaya", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Band karein", null)
+            .show()
+    }
+
+    /** Intruder gallery: har koshish ki date, trigger, photo/screenshot aur repeat flag. */
+    private fun showIntruderGalleryDialog() {
+        Thread {
+            val records = IntruderEngine.recentRecords(this, 10)
+            runOnUiThread {
+                if (records.isEmpty()) {
+                    Toast.makeText(this, "Abhi tak koi intruder try nahi hui", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val text = records.joinToString("\n\n") { r ->
+                    val date = java.text.SimpleDateFormat("dd MMM yyyy hh:mm a", java.util.Locale("en", "PK"))
+                        .format(java.util.Date(r.timestamp))
+                    val repeat = if (r.isRepeat) " (dobara, wahi banda lagta hai)" else ""
+                    val photo = if (r.photoPath != null) "photo: hai" else "photo: nahi"
+                    val shot = if (r.screenshotPath != null) "screenshot: hai" else "screenshot: nahi"
+                    val sent = if (r.sentToWhatsApp) "WhatsApp: bheja gaya" else "WhatsApp: nahi bheja"
+                    "$date [${r.trigger}]$repeat, $photo, $shot, $sent"
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.intruder_gallery))
+                    .setMessage(text)
+                    .setPositiveButton("Aakhri wali WhatsApp par bhejein") { _, _ ->
+                        val latest = records.firstOrNull()
+                        if (latest != null && !IntruderEngine.sendToWhatsApp(this, latest)) {
+                            Toast.makeText(this, "WhatsApp par nahi bheja ja saka, number settings me check karein", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNeutralButton("Sab seen kar dein") { _, _ ->
+                        IntruderEngine.acknowledgeAll(this)
+                        Toast.makeText(this, "Sab seen ho gaya", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Band karein", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    /** App khulte hi unseen intruder koshish yaad dilayein. */
+    private fun checkPendingIntruderReminder() {
+        Thread {
+            val count = IntruderEngine.unacknowledgedCount(this)
+            if (count > 0) {
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Raees security alert")
+                        .setMessage("Kisi ne aapke mobile ka access lene ki koshish ki thi ($count dafa). Intruder gallery me photo aur screenshot dekhein.")
+                        .setPositiveButton("Gallery dekhein") { _, _ -> showIntruderGalleryDialog() }
+                        .setNegativeButton("Band karein", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    /** Online voice language: Google STT + Gemini ki language. */
+    private fun showVoiceLanguageDialog() {
+        val langs = VoiceLanguages.ONLINE_LANGUAGES
+        val names = langs.map { it.displayName }.toTypedArray()
+        val current = langs.indexOf(VoiceLanguages.getOnlineLanguage(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Voice language (online)")
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                VoiceLanguages.setOnlineLanguage(this, langs[which].tag)
+                Toast.makeText(this, "${langs[which].displayName} choose ho gayi", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                recreate()
+            }
+            .show()
+    }
+
+    /** Offline Vosk model language: ek waqt me ek model. */
+    private fun showOfflineModelDialog() {
+        val models = VoiceLanguages.OFFLINE_MODELS
+        val names = models.map { "${it.displayName} (${it.sizeMb} MB)" }.toTypedArray()
+        val current = models.indexOf(VoiceLanguages.getOfflineModel(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Offline model language")
+            .setMessage("Urdu, Punjabi aur Saraiki ka apna Vosk model nahi milta, is liye un ke liye Farsi model fallback hai. Saraiki ke liye Urdu fallback hai.")
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                val chosen = models[which]
+                dialog.dismiss()
+                if (chosen.code == VoiceLanguages.getOfflineModel(this).code) {
+                    downloadModel()
+                    return@setSingleChoiceItems
+                }
+                showStatus("Offline model ${chosen.displayName} download ho raha hai", ReactorView.ReactorState.THINKING)
+                vosk?.switchOfflineLanguage(
+                    chosen.code,
+                    onProgress = { pct ->
+                        runOnUiThread { binding.statusText.text = "Offline model download $pct%" }
+                    },
+                    onDone = { ok ->
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                if (ok) "${chosen.displayName} model tayyar hai"
+                                else "Download nahi ho saka",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                        }
+                    }
+                )
+            }
+            .show()
+    }
+
+    private fun showSettingsDialog() {
+        val tokenInput = EditText(this).apply {
+            hint = getString(R.string.token_hint)
+            setText(TokenStore.getToken(this@MainActivity))
+        }
+        val serverInput = EditText(this).apply {
+            hint = getString(R.string.server_title)
+            setText(TokenStore.getServer(this@MainActivity))
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 24)
+            addView(tokenInput)
+            addView(serverInput)
+        }
+        fun actionButton(text: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                this.text = text
+                setOnClickListener { onClick() }
+                layout.addView(this)
+            }
+        }
+        actionButton(getString(R.string.btn_language)) {
+            val langs = arrayOf("Urdu", "English")
+            val current = if (LanguageHelper.getLocaleTag(this) == "en") 1 else 0
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.btn_language))
+                .setSingleChoiceItems(langs, current) { dialog, which ->
+                    LanguageHelper.setLocale(this, if (which == 1) "en" else "ur")
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.btn_theme)) {
+            val themes = arrayOf("System", "Dark", "Light")
+            val current = ThemeHelper.getMode(this)
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.btn_theme))
+                .setSingleChoiceItems(themes, current) { dialog, which ->
+                    ThemeHelper.setMode(this, which)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.btn_backup)) {
+            backupCreateLauncher.launch("raees-backup.json")
+        }
+        actionButton(getString(R.string.btn_restore)) {
+            backupOpenLauncher.launch(arrayOf("application/json"))
+        }
+        actionButton(getString(R.string.btn_battery_opt)) {
+            val pm = getSystemService(PowerManager::class.java)
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:$packageName"))
+                startActivity(intent)
+            } else {
+                Toast.makeText(this, "Battery optimization pehle se band hai", Toast.LENGTH_SHORT).show()
+            }
+        }
+        actionButton(getString(R.string.btn_notify_access)) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        actionButton(getString(R.string.btn_dnd_access)) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+        actionButton(getString(R.string.btn_llm_download)) {
+            downloadLlmModel()
+        }
+        val liteButton = actionButton(
+            if (OfflineBrain.isLiteMode(this)) "Lite mode: ON (tap karke off karein)"
+            else getString(R.string.llm_lite)
+        ) {
+            val next = !OfflineBrain.isLiteMode(this)
+            OfflineBrain.setLiteMode(this, next)
+            Toast.makeText(this, if (next) "Lite mode on hai" else "Lite mode off hai", Toast.LENGTH_SHORT).show()
+        }
+        liteButton.text = if (OfflineBrain.isLiteMode(this)) "Lite mode: ON" else getString(R.string.llm_lite)
+        actionButton(getString(R.string.automation_title)) {
+            showAutomationDialog()
+        }
+        actionButton(
+            if (TokenStore.isRemoteCommands(this)) "Remote commands: ON (tap karke off karein)"
+            else "Remote commands: OFF (tap karke on karein)"
+        ) {
+            val next = !TokenStore.isRemoteCommands(this)
+            TokenStore.setRemoteCommands(this, next)
+            if (next) {
+                RemoteCommandPoller.schedule(this)
+                RemoteCommandPoller.pollNow(this)
+            } else {
+                RemoteCommandPoller.cancel(this)
+            }
+            Toast.makeText(
+                this,
+                if (next) "Remote commands on hain" else "Remote commands off hain",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        actionButton("Voice language: ${VoiceLanguages.getOnlineLanguage(this).displayName}") {
+            showVoiceLanguageDialog()
+        }
+        actionButton("Offline model: ${VoiceLanguages.getOfflineModel(this).displayName}") {
+            showOfflineModelDialog()
+        }
+        actionButton(
+            if (VoiceprintEngine.isEnrolled(this)) "Awaz enrolled hai (dobara enroll karein)"
+            else "Awaz enroll karein"
+        ) {
+            showEnrollDialog()
+        }
+        actionButton(if (SecurityManager.hasPin(this)) "PIN change karein" else "App PIN set karein") {
+            showPinSetDialog()
+        }
+        actionButton("Sensitive confirm: ${confirmMethodName()}") {
+            showConfirmMethodDialog()
+        }
+        actionButton("Audit log dekhein") {
+            showAuditLogDialog()
+        }
+        actionButton("Intruder detection settings") {
+            showIntruderSettingsDialog()
+        }
+        actionButton(
+            if (ScreenLockHelper.isAdmin(this)) "Screen lock: device admin ON hai"
+            else "Screen lock ke liye device admin on karein"
+        ) {
+            if (!ScreenLockHelper.isAdmin(this)) {
+                startActivity(ScreenLockHelper.enableAdminIntent(this))
+            } else {
+                Toast.makeText(this, "Device admin pehle se on hai", Toast.LENGTH_SHORT).show()
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.btn_settings))
+            .setView(layout)
+            .setPositiveButton("Save karein") { _, _ ->
+                TokenStore.saveToken(this, tokenInput.text.toString())
+                TokenStore.saveServer(this, serverInput.text.toString().ifBlank { TokenStore.DEFAULT_SERVER })
+                webTokenInjected = false
+                Toast.makeText(this, R.string.token_saved, Toast.LENGTH_SHORT).show()
+                checkServerHealth()
+            }
+            .setNegativeButton("Band karein", null)
+            .show()
+    }
+
+    private fun showAutomationDialog() {
+        // Safety rule yahan dikhta hai: outward kaam kabhi khudkaar nahi hote.
+        val cats = listOf(
+            SafetyPolicy.CAT_ROUTINES to getString(R.string.auto_routines),
+            SafetyPolicy.CAT_REMINDERS to getString(R.string.auto_reminders),
+            SafetyPolicy.CAT_ORGANIZE to getString(R.string.auto_organize),
+            SafetyPolicy.CAT_LEARN to getString(R.string.auto_learn),
+            SafetyPolicy.CAT_BACKUP to getString(R.string.auto_backup),
+            SafetyPolicy.CAT_PROACTIVE to getString(R.string.auto_proactive)
+        )
+        val names = cats.map { it.second }.toTypedArray()
+        val checked = cats.map { SafetyPolicy.isCategoryOn(this, it.first) }.toBooleanArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.automation_title))
+            .setMessage(getString(R.string.automation_note))
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                SafetyPolicy.setCategory(this, cats[which].first, isChecked)
+                if (cats[which].first == SafetyPolicy.CAT_PROACTIVE) {
+                    if (isChecked) ProactiveScheduler.scheduleAll(this)
+                    else ProactiveScheduler.cancelAll(this)
+                }
+                if (cats[which].first == SafetyPolicy.CAT_ROUTINES) {
+                    if (isChecked) RoutineScheduler.scheduleAll(this)
+                    else RoutineScheduler.cancelAll(this)
+                }
+            }
+            .setPositiveButton("Theek hai", null)
+            .show()
+    }
+
+    private fun downloadLlmModel() {
+        if (OfflineBrain.modelExists(this)) {
+            Toast.makeText(this, R.string.llm_ready, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!OfflineBrain.hasEnoughSpace(this)) {
+            Toast.makeText(this, "Phone me 1.4 GB khali jagah nahi hai", Toast.LENGTH_LONG).show()
+            return
+        }
+        showStatus(getString(R.string.llm_downloading), ReactorView.ReactorState.THINKING)
+        OfflineBrain.downloadModel(
+            this,
+            onProgress = { pct ->
+                runOnUiThread {
+                    binding.statusText.text = "${getString(R.string.llm_downloading)} $pct%"
+                }
+            },
+            onDone = { ok ->
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        if (ok) R.string.llm_ready else "Model download nahi ho saka, WiFi check karein",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+        )
+    }
+
+    private fun downloadModel() {
+        if (vosk?.modelExists() == true) {
+            Toast.makeText(this, R.string.model_ready, Toast.LENGTH_SHORT).show()
+            return
+        }
+        showStatus(getString(R.string.model_downloading), ReactorView.ReactorState.THINKING)
+        vosk?.downloadModel(
+            onProgress = { pct ->
+                runOnUiThread {
+                    binding.statusText.text = "${getString(R.string.model_downloading)} $pct%"
+                }
+            },
+            onDone = { ok ->
+                runOnUiThread {
+                    if (ok) {
+                        TokenStore.setModelState(this, "ready")
+                        Toast.makeText(this, R.string.model_ready, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Model download nahi ho saka, WiFi check karein", Toast.LENGTH_LONG).show()
+                    }
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+        )
+    }
+
+    private fun onAlwaysListenChanged(checked: Boolean) {
+        TokenStore.setAlwaysListen(this, checked)
+        if (!checked) {
+            stopService(Intent(this, VoiceService::class.java))
+            return
+        }
+        if (vosk?.modelExists() != true) {
+            binding.switchAlwaysListen.isChecked = false
+            TokenStore.setAlwaysListen(this, false)
+            Toast.makeText(this, R.string.no_model, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+        val intent = Intent(this, VoiceService::class.java)
+        ContextCompat.startForegroundService(this, intent)
+        Toast.makeText(this, R.string.voice_service_name, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun checkServerHealth() {
+        RaeesApi.health(TokenStore.getServer(this)) { ok ->
+            runOnUiThread {
+                isOnline = ok
+                binding.serverText.text =
+                    if (ok) getString(R.string.status_online) else getString(R.string.status_offline)
+            }
+        }
+    }
+
+    private fun addChatMessage(who: String, text: String) {
+        val tv = TextView(this).apply {
+            this.text = "$who: $text"
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (who == "Aap") R.color.jarvis_amber else R.color.jarvis_cyan
+                )
+            )
+            textSize = 15f
+            setPadding(0, 6, 0, 6)
+        }
+        binding.chatList.addView(tv)
+        binding.chatScroll.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showStatus(text: String, state: ReactorView.ReactorState) {
+        binding.statusText.text = text
+        binding.reactor.setState(state)
+    }
+
+    /** TaskNarrator: har task bol kar aur screen par batata hai. */
+    override fun onNarrate(stage: TaskNarrator.Stage, message: String) {
+        runOnUiThread {
+            binding.statusText.text = message
+            when (stage) {
+                TaskNarrator.Stage.STARTED, TaskNarrator.Stage.PROGRESS -> {
+                    binding.reactor.setState(ReactorView.ReactorState.THINKING)
+                }
+                TaskNarrator.Stage.FINISHED, TaskNarrator.Stage.FAILED -> {
+                    binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                }
+            }
+            speak(message)
+        }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(wakeReceiver) } catch (e: Exception) { }
+        try { unregisterReceiver(remoteSpeakReceiver) } catch (e: Exception) { }
+        networkMonitor?.stop()
+        speechRecognizer?.destroy()
+        vosk?.stopListening()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
