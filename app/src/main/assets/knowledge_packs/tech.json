@@ -1,0 +1,81 @@
+{
+  "name": "Tech",
+  "description": "Technology ki aam maloomat, offline pack",
+  "entries": [
+    {
+      "topic": "computer",
+      "keywords": "computer kya kaise kaam",
+      "answer": "Computer ek machine hai jo data leti hai, us ko process karti hai aur result deti hai. Is ke main hisse CPU, memory aur storage hain."
+    },
+    {
+      "topic": "internet",
+      "keywords": "internet kya kaise kaam",
+      "answer": "Internet duniya bhar ke computers ka network hai. Ye cables aur signals se data bhejta hai, is liye tum video, message aur website dekh sakte ho."
+    },
+    {
+      "topic": "ai",
+      "keywords": "ai artificial intelligence kya",
+      "answer": "Artificial Intelligence ka matlab hai machine ko insaan ki tarah sochna aur seekhna sikhana. Jaise main tumhari baat samajh kar jawab deta hoon."
+    },
+    {
+      "topic": "python",
+      "keywords": "python language programming kya",
+      "answer": "Python ek programming language hai jo seekhne me aasan hai. Is se websites, apps, AI aur data ka kaam hota hai."
+    },
+    {
+      "topic": "whatsapp",
+      "keywords": "whatsapp kya kaise kaam",
+      "answer": "WhatsApp ek messaging app hai jo internet se message, call aur video call karti hai. Is ke messages end-to-end encrypted hote hain."
+    },
+    {
+      "topic": "youtube",
+      "keywords": "youtube kya video platform",
+      "answer": "YouTube ek video platform hai jahan log video dekhte aur upload karte hain. Is ko 2005 me banaya gaya tha aur ab ye Google ki hai."
+    },
+    {
+      "topic": "google",
+      "keywords": "google kya search engine",
+      "answer": "Google ek search engine hai jo internet par cheezein dhoondta hai. Is ko 1998 me Larry Page aur Sergey Brin ne banaya tha."
+    },
+    {
+      "topic": "facebook",
+      "keywords": "facebook kya social media",
+      "answer": "Facebook ek social media platform hai jahan log doston se jure rehte hain. Is ko 2004 me Mark Zuckerberg ne banaya tha."
+    },
+    {
+      "topic": "mobile",
+      "keywords": "mobile phone pehla smartphone",
+      "answer": "Pehla mobile phone 1973 me Motorola ne banaya tha. Aaj ke smartphones me camera, internet aur computer sab kuch hai."
+    },
+    {
+      "topic": "wifi",
+      "keywords": "wifi kya wireless internet",
+      "answer": "WiFi wireless internet hai jo router se signal deta hai. Is se bina taar ke phone aur laptop internet se judte hain."
+    },
+    {
+      "topic": "password safe",
+      "keywords": "password safe kaise rakhein",
+      "answer": "Password lamba rakho, har jagah alag rakho, aur kisi ko mat batao. Password manager use karna behtar hai."
+    },
+    {
+      "topic": "backup",
+      "keywords": "backup kya data save",
+      "answer": "Backup ka matlab hai apne data ki copy alag jagah rakhna, taake phone kharab ho ya data delete ho to wapas mil jaye."
+    },
+    {
+      "topic": "virus",
+      "keywords": "virus malware kya bachao",
+      "answer": "Virus wo program hai jo computer ya phone ko nuqsan deta hai. Ajnabi link mat kholo aur app sirf official store se lo."
+    },
+    {
+      "topic": "cloud",
+      "keywords": "cloud kya online storage",
+      "answer": "Cloud ka matlab hai data internet par save karna, jaise Google Drive. Is se data kahin se bhi mil jata hai."
+    },
+    {
+      "topic": "app",
+      "keywords": "app kya mobile application",
+      "answer": "App mobile ya computer ka program hai jo koi kaam karta hai, jaise WhatsApp message ke liye aur YouTube video ke liye."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "name": "Health",
+  "description": "Sehat ki aam maloomat, offline pack",
+  "entries": [
+    {
+      "topic": "fever",
+      "keywords": "bukhar fever kya karein",
+      "answer": "Bukhar me araam karein, pani zyada piyen aur paracetamol le sakte hain. Agar bukhar 3 din se zyada rahe ya bohat tez ho to doctor se mashwara karein. Ye medical advice nahi, aam maloomat hai."
+    },
+    {
+      "topic": "water intake",
+      "keywords": "kitna pani peena chahiye din",
+      "answer": "Aam tor par din me 8 glass ya takreeban 2 liter pani peena behtar hota hai. Garmi me aur mehnat par zyada pani chahiye hota hai."
+    },
+    {
+      "topic": "exercise",
+      "keywords": "exercise warzish kitni der",
+      "answer": "Roz 30 minute ki halki warzish, jaise tez chalna, sehat ke liye behtar hoti hai. Hafte me 5 din kaafi hain."
+    },
+    {
+      "topic": "sleep",
+      "keywords": "neend kitni der soni chahiye",
+      "answer": "Bare logon ko raat me 7 se 8 ghante ki neend chahiye hoti hai. Achhi neend se dimagh aur sehat behtar rehti hai."
+    },
+    {
+      "topic": "headache",
+      "keywords": "sar dard headache kya karein",
+      "answer": "Sar dard me pani piyen, araam karein aur roshni se door rahen. Agar dard baar baar ho ya bohat tez ho to doctor ko dikhayen. Ye medical advice nahi, aam maloomat hai."
+    },
+    {
+      "topic": "vitamin d",
+      "keywords": "vitamin d suraj haddi",
+      "answer": "Vitamin D suraj ki roshni se banta hai aur haddiyon ke liye zaroori hai. Roz 15 se 20 minute dhoop me rehna behtar hota hai."
+    },
+    {
+      "topic": "healthy food",
+      "keywords": "sehat khana sabzi phal",
+      "answer": "Sehat ke liye roz sabzi aur phal khayen, meetha aur tala hua kam khayen, aur pani zyada piyen."
+    },
+    {
+      "topic": "walking",
+      "keywords": "chalna walk kitna faida",
+      "answer": "Roz 30 minute tez chalna dil aur wazan ke liye behtar hai. Ye sab se aasan warzish hai."
+    },
+    {
+      "topic": "stress",
+      "keywords": "stress tension kam kaise",
+      "answer": "Stress kam karne ke liye gehri saans lein, walk karein, neend poori karein aur kisi se baat karein."
+    },
+    {
+      "topic": "cold",
+      "keywords": "sardi zukam nazla kya karein",
+      "answer": "Zukam me garam pani piyen, araam karein aur bhap lein. Agar saans me takleef ho to doctor ko dikhayen."
+    },
+    {
+      "topic": "diabetes",
+      "keywords": "diabetes sugar kya",
+      "answer": "Diabetes me khoon ki sugar zyada rehti hai. Meetha kam khayen, walk karein aur doctor ki salah par amal karein."
+    },
+    {
+      "topic": "blood pressure",
+      "keywords": "blood pressure bp high low",
+      "answer": "Blood pressure zyada ho to namak kam khayen, walk karein aur doctor se check karwayen. Ye medical advice nahi, aam maloomat hai."
+    },
+    {
+      "topic": "hand wash",
+      "keywords": "haath dhona saaf safai",
+      "answer": "Khane se pehle aur bathroom ke baad haath sabun se 20 second dhona beemari se bachata hai."
+    },
+    {
+      "topic": "teeth",
+      "keywords": "dant saaf brush kitni dafa",
+      "answer": "Dant din me 2 dafa brush karein, subah aur raat. Meetha kam khayen to dant kharab nahi hote."
+    },
+    {
+      "topic": "eyes",
+      "keywords": "ankhain nazar mobile",
+      "answer": "Aankhon ke liye mobile aur screen se har 20 minute baad 20 second door dekhein. Andhere me mobile mat dekhein."
+    }
+  ]
+}

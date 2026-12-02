@@ -1,0 +1,171 @@
+{
+  "name": "Islamic",
+  "description": "Islami maloomat, offline pack",
+  "entries": [
+    {
+      "topic": "islam pillars",
+      "keywords": "islam arkan 5 kalma namaz roza zakat hajj",
+      "answer": "Islam ke 5 arkan hain: Kalma, Namaz, Roza, Zakat aur Hajj."
+    },
+    {
+      "topic": "quran",
+      "keywords": "quran majeed surah 114",
+      "answer": "Quran Majeed me 114 suratein hain. Pehli surah Al-Fatiha hai aur aakhri surah An-Naas hai."
+    },
+    {
+      "topic": "quran first word",
+      "keywords": "quran pehli wahi iqra parho",
+      "answer": "Quran ki pehli wahi Surah Al-Alaq ki pehli aayat thi, jis ka pehla lafz Iqra hai, matlab parho."
+    },
+    {
+      "topic": "ramadan",
+      "keywords": "ramadan roza kab farz mahina",
+      "answer": "Ramadan Islam ke 9th mahine ka naam hai. Is mahine me musalman roze rakhte hain, subah se shaam tak khana peena band rehta hai."
+    },
+    {
+      "topic": "eid ul fitr",
+      "keywords": "eid ul fitr chand ramadan",
+      "answer": "Eid ul Fitr Ramadan ke khatam hone par manayi jati hai. Is din log namaz parhte hain, eidi dete hain aur meetha khate hain."
+    },
+    {
+      "topic": "eid ul adha",
+      "keywords": "eid ul adha hajj zil hajj qurbani",
+      "answer": "Eid ul Adha Hajj ke dinon me, 10 Zil Hajj ko manayi jati hai. Is din qurbani ki jati hai."
+    },
+    {
+      "topic": "prophet muhammad",
+      "keywords": "hazrat muhammad rasool allah nabi",
+      "answer": "Hazrat Muhammad (Sallallahu Alaihi Wasallam) Islam ke aakhri Nabi hain. Unhon ne 570 AD me Makkah me janam liya tha."
+    },
+    {
+      "topic": "namaz",
+      "keywords": "namaz kitni farz waqt 5",
+      "answer": "Din me 5 namazein farz hain: Fajr, Zohar, Asar, Maghrib aur Isha."
+    },
+    {
+      "topic": "zakat",
+      "keywords": "zakat kya kitni 2.5 nisab",
+      "answer": "Zakat maal ka 2.5% hai jo saal me ek dafa gareebon ko di jati hai, agar maal nisab se zyada ho."
+    },
+    {
+      "topic": "hajj",
+      "keywords": "hajj kya kab makkah zil hajj",
+      "answer": "Hajj Islam ka 5th arkan hai. Ye har saal Zil Hajj ke mahine me Makkah me hota hai. Jo musalman taqat rakhta hai us par zindagi me ek dafa Hajj farz hai."
+    },
+    {
+      "topic": "fajr namaz",
+      "keywords": "fajr namaz waqt subah",
+      "answer": "Fajr ki namaz subah hoti hai, suraj nikalne se pehle. Ye din ki pehli namaz hai."
+    },
+    {
+      "topic": "isha namaz",
+      "keywords": "isha namaz waqt raat",
+      "answer": "Isha ki namaz raat ko hoti hai, din ki aakhri namaz hai."
+    },
+    {
+      "topic": "wudu",
+      "keywords": "wudu kya kaise karte hain",
+      "answer": "Wudu namaz se pehle kiya jata hai: haath dhona, munh dhona, naak saaf karna, chehra dhona, baazu dhona, sar ka masah aur paon dhona."
+    },
+    {
+      "topic": "dua",
+      "keywords": "dua kya mangna allah",
+      "answer": "Dua Allah se mangna hai. Dua har waqt mangi ja sakti hai, khaas tor par namaz ke baad aur raat ke aakhri hisse me."
+    },
+    {
+      "topic": "sunnah",
+      "keywords": "sunnah kya nabi tareeqa",
+      "answer": "Sunnah Nabi (Sallallahu Alaihi Wasallam) ka tareeqa hai, jo unhon ne kaha ya kiya. Sunnah par chalna sawab hai."
+    },
+    {
+      "topic": "hadith",
+      "keywords": "hadith kya bukhari muslim",
+      "answer": "Hadith Nabi (Sallallahu Alaihi Wasallam) ki baaton aur amal ka record hai. Sahih Bukhari aur Sahih Muslim mashhoor hadith ki kitabein hain."
+    },
+    {
+      "topic": "makkah",
+      "keywords": "makkah kahan kaaba haram",
+      "answer": "Makkah Saudi Arabia me hai. Yahan Kaaba hai, jo musalmanon ka qibla hai aur Hajj yahin hota hai."
+    },
+    {
+      "topic": "madinah",
+      "keywords": "madinah masjid nabvi roza",
+      "answer": "Madinah me Masjid-e-Nabvi hai, jahan Nabi (Sallallahu Alaihi Wasallam) ka Roza hai. Ye Islam ka dusra sab se muqaddas sheher hai."
+    },
+    {
+      "topic": "surah fatiha",
+      "keywords": "surah fatiha pehli surah",
+      "answer": "Surah Al-Fatiha Quran ki pehli surah hai. Is me 7 aayatein hain aur ye har namaz me parhi jati hai."
+    },
+    {
+      "topic": "surah ikhlas",
+      "keywords": "surah ikhlas qul hu allah",
+      "answer": "Surah Al-Ikhlas Quran ki 112th surah hai. Is me Allah ki wahdaniyat bayan ki gayi hai."
+    },
+    {
+      "topic": "surah yaseen",
+      "keywords": "surah yaseen quran dil",
+      "answer": "Surah Yaseen Quran ki 36th surah hai. Is ko Quran ka dil kaha jata hai."
+    },
+    {
+      "topic": "ayat ul kursi",
+      "keywords": "ayat ul kursi baqarah",
+      "answer": "Ayat ul Kursi Surah Al-Baqarah ki aayat 255 hai. Is ko parhne se hifazat milti hai."
+    },
+    {
+      "topic": "lailatul qadr",
+      "keywords": "lailatul qadr shab qadr ramadan",
+      "answer": "Lailatul Qadr Ramadan ke aakhri 10 dinon ki taaq raaton me se ek hai. Ye hazaar mahinon se behtar hai."
+    },
+    {
+      "topic": "juma namaz",
+      "keywords": "juma namaz friday khutba",
+      "answer": "Juma ki namaz har hafte Friday ko hoti hai. Is me khutba hota hai aur Zohar ki jagah Juma parha jata hai."
+    },
+    {
+      "topic": "taraweeh",
+      "keywords": "taraweeh ramadan namaz raat",
+      "answer": "Taraweeh Ramadan me Isha ke baad parhi jane wali nafil namaz hai. Is me Quran sunaya jata hai."
+    },
+    {
+      "topic": "sadaqah",
+      "keywords": "sadaqah khairat zakat farq",
+      "answer": "Sadaqah khairat hai jo kabhi bhi di ja sakti hai. Zakat farz hai, Sadaqah nafil hai."
+    },
+    {
+      "topic": "tawbah",
+      "keywords": "tawbah maafi astaghfar",
+      "answer": "Tawbah gunah par sharminda ho kar Allah se maafi mangna hai. Allah tawbah qubool karta hai."
+    },
+    {
+      "topic": "sabr",
+      "keywords": "sabr kya mushkil waqt",
+      "answer": "Sabr mushkil waqt me bardasht karna hai. Quran me sabr karne walon ke liye bara ajar hai."
+    },
+    {
+      "topic": "shukr",
+      "keywords": "shukr kya allah neemat",
+      "answer": "Shukr Allah ki neematon par us ka shukriya ada karna hai. Shukr karne se neemat barhti hai."
+    },
+    {
+      "topic": "halal haram",
+      "keywords": "halal haram kya khana",
+      "answer": "Halal wo hai jo Islam me jaiz hai, haram wo hai jo mana hai. Musalman ko halal khana chahiye."
+    },
+    {
+      "topic": "kaaba",
+      "keywords": "kaaba kya makkah qibla",
+      "answer": "Kaaba Makkah me hai aur musalmanon ka qibla hai. Namaz me munh Kaaba ki taraf kiya jata hai."
+    },
+    {
+      "topic": "angels",
+      "keywords": "farishte angels kya",
+      "answer": "Farishte Allah ki makhlooq hain, noor se bane hain. Jibraeel, Mikaeel, Israfeel aur Izraeel mashhoor farishte hain."
+    },
+    {
+      "topic": "day of judgement",
+      "keywords": "qayamat akhirat hisab",
+      "answer": "Qayamat ke din har insaan ko apne amal ka hisab dena hoga. Achhe amal par jannat aur bure amal par saza hai."
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+{
+  "name": "Pakistan GK",
+  "description": "Pakistan ki general knowledge, offline pack",
+  "entries": [
+    {
+      "topic": "pakistan capital",
+      "keywords": "pakistan capital darul hakumat islamabad",
+      "answer": "Pakistan ka capital Islamabad hai. Ye 1967 me capital bana tha, is se pehle Karachi capital tha."
+    },
+    {
+      "topic": "pakistan currency",
+      "keywords": "pakistan currency rupee pkr paisa",
+      "answer": "Pakistan ki currency Pakistani Rupee hai, short form PKR."
+    },
+    {
+      "topic": "pakistan provinces",
+      "keywords": "pakistan soobay provinces kitne naam",
+      "answer": "Pakistan ke 4 soobay hain: Punjab, Sindh, Khyber Pakhtunkhwa aur Balochistan. Is ke alawa Gilgit Baltistan aur Azad Kashmir bhi hain."
+    },
+    {
+      "topic": "pakistan largest city",
+      "keywords": "pakistan sab se bara sheher karachi",
+      "answer": "Pakistan ka sab se bara sheher Karachi hai, ye Sindh ka capital bhi hai aur mulk ka sab se bara bandargah hai."
+    },
+    {
+      "topic": "pakistan national animal",
+      "keywords": "pakistan qomi janwar markhor",
+      "answer": "Pakistan ka qomi janwar Markhor hai, ye ek jangli bakra hai jo paharon me rehta hai."
+    },
+    {
+      "topic": "pakistan national bird",
+      "keywords": "pakistan qomi parinda chukar",
+      "answer": "Pakistan ka qomi parinda Chukar hai, jise Urdu me Chakur kehte hain."
+    },
+    {
+      "topic": "pakistan national game",
+      "keywords": "pakistan qomi khel hockey",
+      "answer": "Pakistan ka qomi khel field hockey hai. Pakistan ne hockey me 3 dafa Olympic gold jeeta hai."
+    },
+    {
+      "topic": "pakistan k2",
+      "keywords": "k2 pahar mountain uncha dusra",
+      "answer": "K2 duniya ka dusra sab se uncha pahar hai, 8,611 meter. Ye Pakistan me hai aur is ko Savage Mountain bhi kehte hain."
+    },
+    {
+      "topic": "pakistan founded",
+      "keywords": "pakistan kab bana 1947 quaid azam",
+      "answer": "Pakistan 14 August 1947 ko bana tha. Quaid-e-Azam Muhammad Ali Jinnah is ke pehle Governor General the."
+    },
+    {
+      "topic": "allama iqbal",
+      "keywords": "allama iqbal shair poet",
+      "answer": "Allama Muhammad Iqbal Pakistan ke qomi shair hain. Unhon ne 9 November 1877 ko Sialkot me janam liya tha. Un ki mashhoor kitabein Bang-e-Dra aur Asrar-e-Khudi hain."
+    },
+    {
+      "topic": "quaid e azam",
+      "keywords": "quaid e azam jinnah muhammad ali",
+      "answer": "Quaid-e-Azam Muhammad Ali Jinnah Pakistan ke bani hain. Unhon ne 25 December 1876 ko Karachi me janam liya tha. Un ka mashhoor slogan tha: Unity, Faith, Discipline."
+    },
+    {
+      "topic": "lahore",
+      "keywords": "lahore sheher badshahi masjid minar pakistan",
+      "answer": "Lahore Punjab ka capital hai. Yahan Badshahi Masjid, Lahore Fort aur Minar-e-Pakistan hain. Minar-e-Pakistan wahi jagah hai jahan 1940 me Pakistan Resolution pass hui thi."
+    },
+    {
+      "topic": "islamabad",
+      "keywords": "islamabad capital faisal masjid margalla",
+      "answer": "Islamabad Pakistan ka capital hai. Yahan Faisal Masjid hai, jo Pakistan ki sab se bari masjid hai, aur Margalla Hills bhi hain."
+    },
+    {
+      "topic": "karachi",
+      "keywords": "karachi sheher port quaid mazar",
+      "answer": "Karachi Pakistan ka sab se bara sheher aur mulk ka main bandargah hai. Yahan Quaid-e-Azam ka mazar bhi hai."
+    },
+    {
+      "topic": "punjab",
+      "keywords": "punjab sooba lahore abadi",
+      "answer": "Punjab Pakistan ka sab se bara sooba hai abadi ke hisab se. Is ka capital Lahore hai aur ye mulk ki khoraak ka main hissa deta hai."
+    },
+    {
+      "topic": "sindh",
+      "keywords": "sindh sooba karachi mohenjo daro",
+      "answer": "Sindh ka capital Karachi hai. Yahan Mohenjo Daro hai, jo duniya ki sab se purani tehzeebon me se ek hai."
+    },
+    {
+      "topic": "kpk",
+      "keywords": "khyber pakhtunkhwa peshawar pahar",
+      "answer": "Khyber Pakhtunkhwa ka capital Peshawar hai. Ye sooba paharon aur khubsurat wadiyon ke liye mashhoor hai."
+    },
+    {
+      "topic": "balochistan",
+      "keywords": "balochistan quetta gwadar raqba",
+      "answer": "Balochistan Pakistan ka sab se bara sooba hai raqbe ke hisab se. Is ka capital Quetta hai aur Gwadar port bhi yahin hai."
+    },
+    {
+      "topic": "indus river",
+      "keywords": "sindh darya indus river",
+      "answer": "Indus River Pakistan ka sab se bara darya hai. Ye mulk ki khaiti ke liye bohat zaroori hai."
+    },
+    {
+      "topic": "pakistan population",
+      "keywords": "pakistan abadi kitni million",
+      "answer": "Pakistan ki abadi takreeban 240 million hai, is hisab se ye duniya ka 5th bara mulk hai. Exact number har saal badalta hai."
+    },
+    {
+      "topic": "pakistan flag",
+      "keywords": "pakistan jhanda rang chand sitara",
+      "answer": "Pakistan ka jhanda hara aur safed hai. Hare hisse par chand aur sitara hai, safed hissa aman aur minorities ko dikhata hai."
+    },
+    {
+      "topic": "national anthem",
+      "keywords": "pakistan qomi tarana hafeez jalandhari",
+      "answer": "Pakistan ka qomi tarana Hafeez Jalandhari ne likha tha aur Ahmed G. Chagla ne is ki dhun banai thi."
+    },
+    {
+      "topic": "pakistan day",
+      "keywords": "pakistan day 23 march 14 august",
+      "answer": "Pakistan Day 23 March ko manaya jata hai, jab 1940 me Lahore Resolution pass hui thi. Independence Day 14 August ko manaya jata hai."
+    },
+    {
+      "topic": "iqbal day",
+      "keywords": "iqbal day 9 november",
+      "answer": "Iqbal Day 9 November ko manaya jata hai, Allama Iqbal ki birthday par."
+    },
+    {
+      "topic": "abdul sattar edhi",
+      "keywords": "edhi abdul sattar foundation",
+      "answer": "Abdul Sattar Edhi Pakistan ke sab se mashhoor samaji khidmatgar the. Unhon ne Edhi Foundation banai jo ambulance aur yateem khano ka kaam karti hai."
+    },
+    {
+      "topic": "malala",
+      "keywords": "malala yousafzai nobel taleem",
+      "answer": "Malala Yousafzai Pakistan ki larki hain jinhon ne larkiyon ki taleem ke liye awaz uthai aur 2014 me Nobel Peace Prize jeeta, sab se kam umar me."
+    },
+    {
+      "topic": "imran khan cricket",
+      "keywords": "imran khan captain 1992 world cup",
+      "answer": "Imran Khan Pakistan ke mashhoor cricketer aur captain the. Un ki kaptaani me Pakistan ne 1992 me Cricket World Cup jeeta tha."
+    },
+    {
+      "topic": "wasim akram",
+      "keywords": "wasim akram bowler swing sultan",
+      "answer": "Wasim Akram duniya ke sab se behtareen fast bowler me se ek hain. Un ko Sultan of Swing kehte hain."
+    },
+    {
+      "topic": "shahid afridi",
+      "keywords": "shahid afridi boom boom century",
+      "answer": "Shahid Afridi ko Boom Boom kehte hain. Wo Pakistan ke mashhoor all-rounder the aur unhon ne sab se tez century banai thi."
+    },
+    {
+      "topic": "babar azam",
+      "keywords": "babar azam batsman captain",
+      "answer": "Babar Azam Pakistan ke mashhoor batsman hain. Wo duniya ke behtareen batsmen me se ek hain."
+    },
+    {
+      "topic": "gwadar",
+      "keywords": "gwadar port cpec balochistan",
+      "answer": "Gwadar Balochistan me ek gehra bandargah hai. Ye CPEC ka main hissa hai aur China ke sath tijarat ke liye bana hai."
+    },
+    {
+      "topic": "cpec",
+      "keywords": "cpec china pakistan corridor",
+      "answer": "CPEC China Pakistan Economic Corridor hai. Is me sadkein, bijli ke mansube aur Gwadar port shamil hain."
+    },
+    {
+      "topic": "punjabi language",
+      "keywords": "punjabi zuban kahan boli",
+      "answer": "Punjabi Punjab me boli jati hai, Pakistan aur India dono me. Ye duniya ki sab se zyada boli jane wali zabanon me se ek hai."
+    },
+    {
+      "topic": "saraiki language",
+      "keywords": "saraiki zuban multan bahawalpur rahim yar khan",
+      "answer": "Saraiki South Punjab me boli jati hai, jaise Multan, Bahawalpur aur Rahim Yar Khan me. Ye Punjabi aur Sindhi ke kareeb hai."
+    },
+    {
+      "topic": "urdu language",
+      "keywords": "urdu zuban qomi pakistan",
+      "answer": "Urdu Pakistan ki qomi zuban hai. Ye Hindi ke kareeb hai aur Arabic script me likhi jati hai."
+    },
+    {
+      "topic": "thai desert",
+      "keywords": "thar cholistan registan desert",
+      "answer": "Pakistan me Thar aur Cholistan do bade registan hain. Thar Sindh me hai aur Cholistan Punjab me hai."
+    },
+    {
+      "topic": "pakistan army",
+      "keywords": "pakistan army fauj rawalpindi",
+      "answer": "Pakistan Army mulk ki fauj hai jo sarhadon ki hifazat karti hai. Is ka headquarters Rawalpindi me hai."
+    },
+    {
+      "topic": "karachi port",
+      "keywords": "karachi port bandargah import export",
+      "answer": "Karachi Port Pakistan ka sab se bara bandargah hai. Yahan se mulk ki zyada tar import aur export hoti hai."
+    },
+    {
+      "topic": "cricket pakistan",
+      "keywords": "pakistan cricket team world cup 1992",
+      "answer": "Pakistan ki cricket team ne 1992 me World Cup jeeta tha, Imran Khan captain the. Cricket Pakistan ka sab se pasandeeda khel hai."
+    },
+    {
+      "topic": "psl",
+      "keywords": "psl pakistan super league teams",
+      "answer": "PSL Pakistan Super League hai, Pakistan ki T20 cricket league. Is me Lahore Qalandars, Karachi Kings, Islamabad United jesi teams khelti hain."
+    }
+  ]
+}
