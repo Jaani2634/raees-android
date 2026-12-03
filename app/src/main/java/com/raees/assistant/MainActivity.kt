@@ -1551,7 +1551,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             setPadding(0, 6, 0, 6)
         }
         binding.chatList.addView(tv)
-        binding.chatScroll.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+        // chatList par post karo, taake naya message layout hone ke baad
+        // scroll ho. Seedha chatScroll par post kabhi layout se pehle
+        // chal jata tha aur neeche nahi jata tha.
+        binding.chatList.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun showStatus(text: String, state: ReactorView.ReactorState) {
