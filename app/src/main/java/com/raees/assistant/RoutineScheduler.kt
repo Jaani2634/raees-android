@@ -30,6 +30,9 @@ object RoutineScheduler {
 
     fun scheduleAll(context: Context) {
         if (!SafetyPolicy.isCategoryOn(context, SafetyPolicy.CAT_ROUTINES)) return
+        // Pehle purane alarms cancel karo, phir schedule karo, taake
+        // dobara schedule hone par duplicate alarm na bane.
+        cancelAll(context)
         schedule(context, ACTION_MORNING, 7, 0, REQ_MORNING)
         schedule(context, ACTION_NIGHT, 21, 0, REQ_NIGHT)
         schedule(context, ACTION_NIGHT_SILENT, 23, 0, REQ_NIGHT_SILENT)
@@ -135,7 +138,7 @@ class RoutineReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
