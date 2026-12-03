@@ -39,7 +39,7 @@ class VoiceService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.voice_service_name))
             .setContentText(getString(R.string.voice_service_text))
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentIntent(pending)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
