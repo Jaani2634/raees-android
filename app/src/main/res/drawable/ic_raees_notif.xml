@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: MUST be white-only on transparent background.
+     Android tints the small icon; the old ic_raees had an opaque dark
+     background rect, so it rendered as a solid gray box in the shade. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:pathData="M12,2a10,10 0 1,1 -0.1,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4"
+        android:pathData="M12,6.5a5.5,5.5 0 1,1 -0.1,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,9a3,3 0 1,1 -0.1,0" />
+</vector>
