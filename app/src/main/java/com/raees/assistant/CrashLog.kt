@@ -1,6 +1,6 @@
 package com.raees.assistant
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -80,7 +80,7 @@ object CrashLog {
     fun showIfPresent(context: Context) {
         val text = latestText(context) ?: return
         val firstLine = text.lineSequence().firstOrNull() ?: return
-        AlertDialog.Builder(context)
+        DialogHelper.builder(context)
             .setTitle("Raees pichli dafa band ho gayi thi")
             .setMessage("Crash ki wajah save ho gayi hai. Log share karein taake theek ho sake?\n$firstLine")
             .setPositiveButton("Share karein") { _, _ ->
