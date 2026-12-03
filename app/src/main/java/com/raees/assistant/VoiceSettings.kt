@@ -24,8 +24,16 @@ object VoiceSettings {
         val locale = Locale.forLanguageTag(localeTag)
         val langVoices = voices.filter { it.locale.language == locale.language }
         if (langVoices.isEmpty()) return null
-        if (gender == "auto") return langVoices.firstOrNull { !it.isNetworkConnectionRequired }
-            ?: langVoices.first()
+        // Behtareen awaz pehle: quality sab se upar (500 = very high),
+        // phir offline wali (slow data par network voice atakti hai).
+        // Pehle default robotic voice milti thi, is liye awaz bekaar lagti thi.
+        val byQuality: (List<Voice>) -> Voice? = { list ->
+            list.sortedWith(
+                compareByDescending<Voice> { it.quality }
+                    .thenBy { it.isNetworkConnectionRequired }
+            ).firstOrNull()
+        }
+        if (gender == "auto") return byQuality(langVoices)
         val wantFemale = gender == "female"
         val byGender = langVoices.filter { voice ->
             val n = voice.name.lowercase()
@@ -35,10 +43,7 @@ object VoiceSettings {
                 "male" in n || n.contains(" man") || n.endsWith(" m")
             }
         }
-        val offline = { list: List<Voice> ->
-            list.firstOrNull { !it.isNetworkConnectionRequired } ?: list.firstOrNull()
-        }
-        return offline(byGender) ?: offline(langVoices)
+        return byQuality(byGender) ?: byQuality(langVoices)
     }
 
     fun applyTo(tts: TextToSpeech, localeTag: String, gender: String): Boolean {
