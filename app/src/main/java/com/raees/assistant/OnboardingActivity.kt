@@ -1,6 +1,7 @@
 package com.raees.assistant
 
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -9,6 +10,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 
 /**
  * Raees v7 onboarding: first-run setup after install.
@@ -18,7 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
  * Step 2: male/female voice + assistant name (optional).
  *   Only the assistant name changes. "By Junaid Nazeer" is locked and
  *   always stays the same, it is shown on this screen and never editable.
- * Step 3: permissions, each with its reason in English. Work starts only
+ * Step 3: permissions, each with its reason in Roman Urdu. Work starts only
  *   after permissions are given. A denied permission only turns off its
  *   own feature, and the status text says clearly which feature is off.
  *
@@ -99,15 +101,22 @@ class OnboardingActivity : AppCompatActivity() {
         for (item in PermissionFlow.RUNTIME_PERMISSIONS + PermissionFlow.mediaPermissionItem()) {
             reasons.append("• ${item.reason}\n")
         }
-        reasons.append("\nOverlay, device admin and install permission are asked separately in system settings, only when you use those features.")
-        AlertDialog.Builder(this)
-            .setTitle("Why Raees needs these permissions")
+        reasons.append("\nOverlay, device admin aur install permission system settings mein alag se mangi jati hain, sirf jab aap wo feature istemal karein.")
+        // Dialog ka background dark karo: theme DayNight hai aur light mode
+        // mein plain dialog safed background par halka text dikhata tha,
+        // jo parha nahi jata tha. Dark background par halka text aur cyan
+        // buttons saaf dikhte hain.
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Raees ko ye permissions kyun chahiye")
             .setMessage(reasons.toString())
-            .setPositiveButton("Continue") { _, _ ->
+            .setPositiveButton("Aage barhein") { _, _ ->
                 PermissionFlow.requestRuntime(this, REQUEST_PERMISSIONS)
             }
-            .setNegativeButton("Skip for now", null)
+            .setNegativeButton("Abhi rehne dein", null)
             .show()
+        dialog.window?.setBackgroundDrawable(
+            ColorDrawable(ContextCompat.getColor(this, R.color.jarvis_bg))
+        )
     }
 
     override fun onRequestPermissionsResult(
