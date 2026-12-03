@@ -5,12 +5,11 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2.4 changes (run #6 ki kamiyan):
-# - Packs step launcher se PEHLE chalta hai — LauncherActivity ke baad
-#   `am start MainActivity` intent deliver karta hai lekin activity
-#   aage nahi aati, is liye button kabhi nahi milta tha.
-# - Step 04 mein splash ke liye 12s wait + onboarding na dikhe to relaunch,
-#   aur dialog na khule to logcat se FATAL lines (crash ka saboot).
+# v2.5 changes (run #7 ki kami):
+# - Emulator ka Pixel Launcher hang ho kar "isn't responding" dialog
+#   dikhata hai jo har tap/dump block karta hai — Raees ka ANR nahi hai,
+#   Raees peeche theek chal raha tha (HUD + onboarding dikhe). dismiss_anr
+#   har step se pehle "Wait" dabata hai.
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -64,6 +63,48 @@ PYEOF
   adb shell input tap $coords
 }
 
+tap_text() {
+  # $1 = exact node text, e.g. Wait — dump se center nikaal kar tap karo
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    if node.get('text', '') == want:
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            sys.exit(0)
+sys.exit(1)
+PYEOF
+)
+  if [ -z "$coords" ]; then echo "tap_text: $1 NOT FOUND"; return 1; fi
+  echo "tap text '$1' at $coords"
+  adb shell input tap $coords
+}
+
+dismiss_anr() {
+  # Emulator ka Pixel Launcher kabhi kabhi hang ho jata hai aur us ka
+  # "isn't responding" dialog screen par aa kar har tap aur dump block
+  # karta hai (run #7: tamam dumps mein sirf ye dialog tha). Raees ka
+  # ANR nahi hai — Pixel Launcher emulator ka apna system app hai.
+  # Dialog mile to "Wait" dabao taake wo recover ho jaye.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 0
+  if grep -q "isn't responding" /tmp/dump.xml 2>/dev/null; then
+    echo "ANR dialog found, tapping Wait"
+    tap_text "Wait" || true
+    sleep 3
+  fi
+}
+
 grant_all() {
   for p in android.permission.RECORD_AUDIO android.permission.POST_NOTIFICATIONS android.permission.CALL_PHONE android.permission.SEND_SMS android.permission.READ_SMS android.permission.READ_CONTACTS android.permission.READ_CALENDAR android.permission.CAMERA android.permission.ACCESS_FINE_LOCATION android.permission.ACCESS_COARSE_LOCATION android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_AUDIO android.permission.SCHEDULE_EXACT_ALARM; do
     adb shell pm grant "$PKG" "$p" 2>/dev/null || true
@@ -92,11 +133,13 @@ adb shell pm list packages | grep "$PKG" || { echo "PACKAGE NOT FOUND AFTER INST
 
 echo "== granting permissions =="
 grant_all
+dismiss_anr
 
 echo "== 01 main HUD (onboarding skipped) =="
 skip_onboarding
 adb shell am start -n "$PKG/.MainActivity"
 sleep 15
+dismiss_anr
 shot 01-hud-main
 dump_ui 01-hud-main
 
@@ -104,14 +147,17 @@ dump_ui 01-hud-main
 # intent deliver karta hai lekin MainActivity aage nahi aati — is liye
 # Packs PEHLE karo, jab MainActivity step 01 se pehle se aage hai.
 echo "== 03 packs via HUD button (before launcher) =="
+dismiss_anr
 tap_id btnDownloadModel || echo "btnDownloadModel tap failed"
 sleep 6
+dismiss_anr
 shot 03-packs
 dump_ui 03-packs
 
 echo "== 02 launcher home =="
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 8
+dismiss_anr
 shot 02-launcher-home
 dump_ui 02-launcher-home
 
@@ -119,6 +165,7 @@ echo "== 04 onboarding permissions dialog (fresh state) =="
 adb shell pm clear "$PKG"
 adb shell am start -n "$PKG/.MainActivity"
 sleep 12
+dismiss_anr
 # Agar onboarding screen nahi aayi (run #6 mein kaala screen + launcher
 # wapas aaya tha), to MainActivity dobara launch karo.
 adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
@@ -127,14 +174,17 @@ if ! grep -q "btnPermissions" /tmp/dump04.xml 2>/dev/null; then
   echo "onboarding not showing, relaunching MainActivity"
   adb shell am start -n "$PKG/.MainActivity"
   sleep 8
+  dismiss_anr
 fi
 for attempt in 1 2 3; do
+  dismiss_anr
   adb shell input swipe 540 1800 540 600 300
   sleep 3
   if tap_id btnPermissions; then break; fi
   echo "btnPermissions tap attempt $attempt failed, retrying"
 done
 sleep 4
+dismiss_anr
 shot 04-onboarding-permissions
 dump_ui 04-onboarding-permissions
 # Agar dialog phir bhi nahi khula, to crash ka saboot logcat se lo.
@@ -145,11 +195,13 @@ grant_all
 skip_onboarding
 adb shell am start -n "$PKG/.MainActivity"
 sleep 8
+dismiss_anr
 shot 05-hud-after-onboarding
 dump_ui 05-hud-after-onboarding
 
 echo "== 06 compose HUD =="
 echo "ComposeHudActivity has no UI entry point in the app (dead code) — no separate screen; HUD shot kept as record"
+dismiss_anr
 shot 06-compose-hud-unreachable
 dump_ui 06-compose-hud-unreachable
 
