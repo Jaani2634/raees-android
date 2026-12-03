@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit
  * 1. Bundled packs: knowledge packs (Pakistan GK, Islamic, health, tech)
  *    install ke sath assets me aate hain, download nahi chahiye.
  * 2. Download packs: bade models (Whisper, Qwen, Gemma, Phi-3, Kokoro,
- *    Piper, Vosk). Sirf Wi-Fi par download hote hain, pause/resume
- *    hota hai, aur load karne se pehle RAM check hota hai.
+ *    Piper, Vosk). Wi-Fi par seedha, mobile data par confirm karke,
+ *    pause/resume hota hai, aur load karne se pehle RAM check hota hai.
  * Download online hota hai, run offline hota hai.
  * Offline maps is list me NAHI hain.
  */
@@ -188,8 +188,8 @@ object PacksManager {
     }
 
     /**
-     * Download shuru karo. Wi-Fi-only: mobile data par download nahi hota.
-     * Jagah kam ho to false wapas, download nahi hota.
+     * Download shuru karo. wifiOnly true ho to mobile data par download
+     * nahi hota. Jagah kam ho to false wapas, download nahi hota.
      * RAM kam ho to bhi false (pack load nahi hoga, download bekar hai).
      */
     fun download(context: Context, pack: Pack, wifiOnly: Boolean = true): Boolean {
