@@ -87,10 +87,21 @@
                     android:textColor="@color/jarvis_amber"
                     android:textSize="12sp" />
 
+                <ImageView
+                    android:id="@+id/launcherWeatherIcon"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="4dp"
+                    android:contentDescription="@string/launcher_weather_loading"
+                    android:src="@drawable/ic_weather_sun"
+                    android:tint="@color/jarvis_cyan"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/launcherWeather"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:gravity="center"
                     android:text="@string/launcher_weather_loading"
                     android:textColor="@color/jarvis_cyan"
@@ -241,5 +252,15 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:nestedScrollingEnabled="false" />
+
+        <TextView
+            android:id="@+id/launcherStatusLine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:textColor="@color/jarvis_cyan_dim"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
