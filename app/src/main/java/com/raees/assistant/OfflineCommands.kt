@@ -55,8 +55,11 @@ object OfflineCommands {
             lower.contains("gaana") || lower.contains("music") || lower.contains("song chalao") || lower.contains("play") || lower.contains("گانا") -> playMusic(context, narrator)
             lower.contains("search") || lower.contains("تلاش") -> doSearch(context, text, narrator, isOnline)
             lower.startsWith("kholo") || lower.startsWith("open") || lower.startsWith("کھولو") -> openApp(context, text, narrator)
-            lower.contains("torch on") || lower.contains("flash on") || lower.contains("torch jalao") || lower.contains("ٹارچ") -> setTorch(context, true, narrator)
-            lower.contains("torch off") || lower.contains("flash off") || lower.contains("torch band") -> setTorch(context, false, narrator)
+            // Torch: OFF wali shartein PEHLE, warna "ٹارچ بند کرو" bhi ON
+            // branch me phans jata hai (bare "ٹارچ" ON se pehle check hota tha).
+            lower.contains("torch off") || lower.contains("flash off") || lower.contains("torch band") || lower.contains("ٹارچ بند") || lower.contains("ٹارچ آف") || lower.contains("batti band") || lower.contains("light off") -> setTorch(context, false, narrator)
+            lower.contains("torch on") || lower.contains("flash on") || lower.contains("torch jalao") || lower.contains("ٹارچ جلاو") || lower.contains("ٹارچ آن") -> setTorch(context, true, narrator)
+            lower.contains("torch") || lower.contains("flash") || lower.contains("ٹارچ") || lower.contains("batti") || lower.contains("light") -> toggleTorch(context, narrator)
             lower.contains("alarm") || lower.contains("الارم") -> setAlarm(context, lower, narrator)
             lower.contains("time") || lower.contains("waqt") || lower.contains("وقت") -> tellTime(context, narrator)
             lower.contains("notification") || lower.contains("notifications parho") -> readNotifications(narrator)
@@ -383,16 +386,41 @@ object OfflineCommands {
         return Outcome.Done("Search khol diya")
     }
 
+    /**
+     * App ka naam aur label normalize karo: lowercase, sirf letters aur
+     * digits rakho, khali lafz (app, ko, karo, please, kholo) hatao, phir
+     * baghair space ke joro. "Whats app kholo" bhi "whatsapp" ban jata hai,
+     * aur "google maps" bhi "maps" se mil jata hai.
+     */
+    private fun normalizeAppText(s: String): String {
+        val stop = setOf(
+            "app", "ko", "karo", "kar", "please", "kholo", "open", "کھولو",
+            "khol", "kholna", "the", "zara", "mujhe", "chahiye", "bhi"
+        )
+        return s.lowercase()
+            .replace(Regex("[^a-z0-9\u0600-\u06FF ]"), " ")
+            .split(" ")
+            .filter { it.isNotBlank() && it !in stop }
+            .joinToString("")
+    }
+
     private fun openApp(context: Context, original: String, narrator: TaskNarrator): Outcome {
-        val name = original.replace("kholo", "", ignoreCase = true)
-            .replace("open", "", ignoreCase = true).trim()
-        narrator.started("App khol raha hun: $name")
+        val display = original.replace("kholo", "", ignoreCase = true)
+            .replace("open", "", ignoreCase = true)
+            .replace("کھولو", "").trim()
+        val name = normalizeAppText(display)
+        narrator.started("App khol raha hun: $display")
+        if (name.isBlank()) {
+            narrator.failed("Kaunsi app kholun, naam bolein")
+            return Outcome.Done("Kaunsi app kholun, naam bolein")
+        }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(intent, 0)
         for (info in apps) {
             val label = info.loadLabel(pm).toString()
-            if (label.lowercase().contains(name.lowercase())) {
+            val normLabel = normalizeAppText(label)
+            if (normLabel.contains(name) || name.contains(normLabel)) {
                 val launch = pm.getLaunchIntentForPackage(info.activityInfo.packageName)
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -403,8 +431,13 @@ object OfflineCommands {
                 }
             }
         }
-        narrator.failed("Ye app nahi mili: $name")
-        return Outcome.Done("Ye app nahi mili: $name")
+        narrator.failed("Ye app nahi mili: $display")
+        return Outcome.Done("Ye app nahi mili: $display")
+    }
+
+    /** Bare "torch" ya "ٹارچ": maujooda state ko palto. */
+    private fun toggleTorch(context: Context, narrator: TaskNarrator): Outcome {
+        return setTorch(context, !TokenStore.isTorchOn(context), narrator)
     }
 
     private fun setTorch(context: Context, on: Boolean, narrator: TaskNarrator): Outcome {
@@ -417,6 +450,7 @@ object OfflineCommands {
                 return Outcome.Done("Is phone me torch nahi hai")
             }
             cm.setTorchMode(id, on)
+            TokenStore.setTorchOn(context, on)
             val msg = if (on) "Torch on hai" else "Torch off hai"
             narrator.finished(msg)
             Outcome.Done(msg)
