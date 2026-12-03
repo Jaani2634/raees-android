@@ -94,7 +94,7 @@ class IntruderCaptureService : Service() {
             nm.createNotificationChannel(channel)
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentTitle("Raees security")
             .setContentText("Access ki koshish record ho rahi hai")
             .setOngoing(true)
