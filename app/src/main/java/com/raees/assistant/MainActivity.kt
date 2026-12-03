@@ -114,7 +114,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 val ok = BackupHelper.importData(this, JSONObject(text))
                 Toast.makeText(
                     this,
-                    if (ok) R.string.restore_done else "Restore nahi ho saka",
+                    if (ok) getString(R.string.restore_done) else "Restore nahi ho saka",
                     Toast.LENGTH_SHORT
                 ).show()
                 if (ok) recreate()
@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 if (!webTriedFallback && request?.isForMainFrame == true) {
                     webTriedFallback = true
-                    binding.webDashboard.loadUrl(TokenStore.getServer(this))
+                    binding.webDashboard.loadUrl(TokenStore.getServer(this@MainActivity))
                 }
             }
         }
@@ -1395,7 +1395,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 runOnUiThread {
                     Toast.makeText(
                         this,
-                        if (ok) R.string.llm_ready else "Model download nahi ho saka, WiFi check karein",
+                        if (ok) getString(R.string.llm_ready) else "Model download nahi ho saka, WiFi check karein",
                         Toast.LENGTH_LONG
                     ).show()
                     showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)

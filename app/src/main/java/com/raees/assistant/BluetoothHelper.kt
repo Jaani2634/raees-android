@@ -88,7 +88,16 @@ object BluetoothHelper {
                     if (a2dp != null) {
                         try {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                done = a2dp.setActiveDevice(device)
+                                try {
+                                    // setActiveDevice API 29-30 me public tha, API 31+
+                                    // me public API se hata diya gaya, is liye
+                                    // reflection se call karte hain (connect ki tarah).
+                                    val setActive = a2dp.javaClass.getMethod(
+                                        "setActiveDevice", BluetoothDevice::class.java
+                                    )
+                                    done = setActive.invoke(a2dp, device) as? Boolean ?: false
+                                } catch (e: Exception) {
+                                }
                             }
                         } catch (e: Exception) {
                         }

@@ -125,7 +125,6 @@ object OrganizeEngine {
             ApplicationInfo.CATEGORY_AUDIO -> "Music"
             ApplicationInfo.CATEGORY_NEWS -> "News"
             ApplicationInfo.CATEGORY_MAPS -> "Maps"
-            ApplicationInfo.CATEGORY_SHOPPING -> "Shopping"
             else -> "Baaki Apps"
         }
     }

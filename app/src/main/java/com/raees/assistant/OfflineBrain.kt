@@ -3,9 +3,9 @@ package com.raees.assistant
 import android.content.Context
 import android.os.StatFs
 import android.util.Log
-import net.ladenthin.llama.InferenceParameters
+import net.ladenthin.llama.parameters.InferenceParameters
 import net.ladenthin.llama.LlamaModel
-import net.ladenthin.llama.ModelParameters
+import net.ladenthin.llama.parameters.ModelParameters
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File

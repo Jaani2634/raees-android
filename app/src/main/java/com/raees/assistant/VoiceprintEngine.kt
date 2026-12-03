@@ -273,7 +273,7 @@ object VoiceprintEngine {
         return try {
             val model = Model(helper.modelDir().absolutePath)
             val spkModel = org.vosk.SpeakerModel(spkModelDir(context).absolutePath)
-            val recognizer = Recognizer(model, spkModel, SAMPLE_RATE.toFloat())
+            val recognizer = Recognizer(model, SAMPLE_RATE.toFloat(), spkModel)
             try {
                 var offset = 0
                 while (offset < pcm.size) {

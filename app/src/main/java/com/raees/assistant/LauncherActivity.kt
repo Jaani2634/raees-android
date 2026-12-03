@@ -1,6 +1,6 @@
 package com.raees.assistant
 
-import android.app.RoleManager
+import android.app.role.RoleManager
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -72,6 +72,17 @@ class LauncherActivity : AppCompatActivity() {
                 addWidgetView(view, widgetHelper.pendingWidgetId())
             }
         }
+    }
+
+    private val roleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        // RoleManager.requestRole API me maujood nahi hai, is liye
+        // createRequestRoleIntent ka nateeja yahan check karte hain.
+        val roleManager = getSystemService(RoleManager::class.java)
+        val granted = roleManager?.isRoleHeld(RoleManager.ROLE_HOME) == true
+        val msg = if (granted) "Raees launcher default ban gaya" else "Default launcher nahi badla"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     private val widgetConfigureLauncher = registerForActivityResult(
@@ -232,12 +243,7 @@ class LauncherActivity : AppCompatActivity() {
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
                 !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
             ) {
-                roleManager.requestRole(
-                    RoleManager.ROLE_HOME, this, mainExecutor
-                ) { granted ->
-                    val msg = if (granted) "Raees launcher default ban gaya" else "Default launcher nahi badla"
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                }
+                roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                 return
             }
         }
