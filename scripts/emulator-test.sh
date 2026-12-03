@@ -67,12 +67,13 @@ grant_all() {
 
 skip_onboarding() {
   # Debug APK hai, is liye run-as se prefs likh sakte hain.
-  # NOTE: shared_prefs folder pehli launch se pehle nahi hota — mkdir LAZMI hai,
-  # warna cat fail hota hai aur onboarding skip nahi hoti (run #3 ki ghalti).
+  # NOTE (run #4): mkdir kaam karta hai, lekin printf PIPE se `cat >` likhna
+  # fail hota hai (adb shell stdin forwarding run-as ke sath nahi chalti).
+  # Is liye base64 echo use karo — stdin bilkul nahi, sirf aik quoted string.
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   sleep 2
   adb shell run-as "$PKG" mkdir -p /data/data/com.raees.assistant/shared_prefs 2>/dev/null || echo "WARN: mkdir shared_prefs failed"
-  printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' '<map>' '<boolean name="onboarded" value="true" />' '<string name="speech_lang">ur</string>' '<string name="voice_gender">auto</string>' '</map>' | adb shell run-as "$PKG" sh -c 'cat > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml' 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
+  adb shell run-as "$PKG" sh -c 'echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz4KPG1hcD4KPGJvb2xlYW4gbmFtZT0ib25ib2FyZGVkIiB2YWx1ZT0idHJ1ZSIgLz4KPHN0cmluZyBuYW1lPSJzcGVlY2hfbGFuZyI+dXI8L3N0cmluZz4KPHN0cmluZyBuYW1lPSJ2b2ljZV9nZW5kZXIiPmF1dG88L3N0cmluZz4KPC9tYXA+Cg== | base64 -d > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml' 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
   adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml 2>/dev/null || echo "WARN: prefs readback failed"
 }
 
@@ -108,9 +109,12 @@ echo "== 04 onboarding permissions dialog (fresh state) =="
 adb shell pm clear "$PKG"
 adb shell am start -n "$PKG/.MainActivity"
 sleep 8
-adb shell input swipe 540 1800 540 600 300
-sleep 2
-tap_id btnPermissions || echo "btnPermissions tap failed"
+for attempt in 1 2 3; do
+  adb shell input swipe 540 1800 540 600 300
+  sleep 3
+  if tap_id btnPermissions; then break; fi
+  echo "btnPermissions tap attempt $attempt failed, retrying"
+done
 sleep 4
 shot 04-onboarding-permissions
 dump_ui 04-onboarding-permissions
