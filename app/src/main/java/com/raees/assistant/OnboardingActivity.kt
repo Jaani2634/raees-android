@@ -39,8 +39,20 @@ class OnboardingActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         setContentView(R.layout.activity_onboarding)
 
+        try {
+            setupOnboarding()
+        } catch (e: Exception) {
+            // Setup ka ek hissa phata to app na mare: seedha main screen par jao.
+            Toast.makeText(this, "Setup me masla aaya, seedha main screen khol raha hoon.", Toast.LENGTH_LONG).show()
+            SettingsStore.setOnboarded(this, true)
+            finish()
+        }
+    }
+
+    private fun setupOnboarding() {
         // Locked branding, shown exactly as it is, never editable.
         findViewById<TextView>(R.id.onboardingBrand).text = Branding.brandText(this)
 
