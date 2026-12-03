@@ -67,9 +67,13 @@ grant_all() {
 
 skip_onboarding() {
   # Debug APK hai, is liye run-as se prefs likh sakte hain.
+  # NOTE: shared_prefs folder pehli launch se pehle nahi hota — mkdir LAZMI hai,
+  # warna cat fail hota hai aur onboarding skip nahi hoti (run #3 ki ghalti).
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   sleep 2
+  adb shell run-as "$PKG" mkdir -p /data/data/com.raees.assistant/shared_prefs 2>/dev/null || echo "WARN: mkdir shared_prefs failed"
   printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' '<map>' '<boolean name="onboarded" value="true" />' '<string name="speech_lang">ur</string>' '<string name="voice_gender">auto</string>' '</map>' | adb shell run-as "$PKG" sh -c 'cat > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml' 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
+  adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml 2>/dev/null || echo "WARN: prefs readback failed"
 }
 
 echo "== installing APK =="
