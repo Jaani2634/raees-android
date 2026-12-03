@@ -36,17 +36,23 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Rename APK with version
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/raees-v0.1.2.apk
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.1
-          name: Raees Android v0.1.1
+          tag_name: v0.1.2
+          name: Raees Android v0.1.2
           body: |
             Raees Android app: Jarvis HUD assistant + launcher.
-            v0.1.1 fix: fresh install par khali server se startup crash
-            (RaeesApi.health "/api/health" bina scheme ke) theek hua.
-            Ab default server live hai aur ghalat URL kabhi crash nahi karega.
+            v0.1.2: startup hardening. Koi bhi ek hissa (TTS, WebView,
+            scheduler, intruder check) fail ho to app band nahi hogi.
+            Crash ho bhi jaye to wajah phone me save hogi aur agli dafa
+            khulte hi share karne ka option aayega, laptop ya bug report
+            ke baghair. File ka naam version wala hai taake purani APK
+            se ghalti na ho.
             Install karein, token likhein, permissions allow karein.
             Offline model pehli dafa WiFi par app se download hota hai.
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/raees-v0.1.2.apk
           fail_on_unmatched_files: true
