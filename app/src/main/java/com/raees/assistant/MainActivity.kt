@@ -912,6 +912,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             hint = "PIN likhein"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         DialogHelper.builder(this)
             .setTitle("PIN se confirm karein")
@@ -1050,6 +1052,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             hint = "PIN likhein (4-6 digit)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         DialogHelper.builder(this)
             .setTitle(if (SecurityManager.hasPin(this)) "PIN change karein" else "App PIN set karein")
@@ -1078,6 +1082,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             hint = "PIN likhein"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         DialogHelper.builder(this)
             .setTitle("App lock hai, PIN likhein")
@@ -1144,6 +1150,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             hint = getString(R.string.intruder_whatsapp_hint)
             inputType = android.text.InputType.TYPE_CLASS_PHONE
             setText(IntruderEngine.getWhatsAppNumber(this@MainActivity))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1153,6 +1161,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         fun actionButton(text: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 this.text = text
+                // Plain Button theme ka halka background + halka text leta hai,
+                // kaale dialog par parha nahi jata (run #9). Is liye dark
+                // panel + halka text seedha set karo.
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_panel))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
                 setOnClickListener { onClick() }
                 layout.addView(this)
             }
@@ -1303,10 +1316,14 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         val tokenInput = EditText(this).apply {
             hint = getString(R.string.token_hint)
             setText(TokenStore.getToken(this@MainActivity))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         val serverInput = EditText(this).apply {
             hint = getString(R.string.server_title)
             setText(TokenStore.getServer(this@MainActivity))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text_dim))
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1317,6 +1334,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         fun actionButton(text: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 this.text = text
+                // Plain Button theme ka halka background + halka text leta hai,
+                // kaale dialog par parha nahi jata (run #9). Is liye dark
+                // panel + halka text seedha set karo.
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_panel))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
                 setOnClickListener { onClick() }
                 layout.addView(this)
             }
