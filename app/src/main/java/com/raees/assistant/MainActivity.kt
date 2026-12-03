@@ -16,6 +16,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import android.view.View
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -148,12 +149,16 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         LanguageHelper.applyLocale(LanguageHelper.getLocaleTag(this))
         ThemeHelper.applyMode(ThemeHelper.getMode(this))
         super.onCreate(savedInstanceState)
+        // Crash handler sab se pehle: aage kuch bhi phate to wajah phone me save ho.
+        CrashLog.install(this)
         // v7 onboarding: pehli dafa install ke baad setup dikhao.
         if (!SettingsStore.isOnboarded(this)) {
             startActivity(Intent(this, OnboardingActivity::class.java))
         }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // Pichli dafa crash hua tha to log share karne ka option dikhao.
+        CrashLog.showIfPresent(this)
 
         // Lock screen par dikhana: proactive ya routine se khule to lock screen par dikhe.
         if (intent?.getBooleanExtra("show_on_lockscreen", false) == true) {
@@ -180,46 +185,52 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         narrator = TaskNarrator(this)
         vosk = VoskHelper(this)
-        setupTts()
-        setupWebView()
+        safeRun("tts") { setupTts() }
+        safeRun("webview") { setupWebView() }
         setupButtons()
         setupBackHandling()
         checkServerHealth()
 
-        networkMonitor = NetworkMonitor(this) { online ->
-            runOnUiThread {
-                isOnline = online
-                binding.serverText.text =
-                    if (online) getString(R.string.status_online) else getString(R.string.status_offline)
-                binding.serverText.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (online) R.color.jarvis_green else R.color.jarvis_amber
+        safeRun("monitor") {
+            networkMonitor = NetworkMonitor(this) { online ->
+                runOnUiThread {
+                    isOnline = online
+                    binding.serverText.text =
+                        if (online) getString(R.string.status_online) else getString(R.string.status_offline)
+                    binding.serverText.setTextColor(
+                        ContextCompat.getColor(
+                            this,
+                            if (online) R.color.jarvis_green else R.color.jarvis_amber
+                        )
                     )
-                )
+                }
             }
-        }
-        networkMonitor?.start()
+            networkMonitor?.start()
 
-        registerReceiver(wakeReceiver, IntentFilter(VoiceService.ACTION_WAKE_WORD), RECEIVER_NOT_EXPORTED)
+            registerReceiver(wakeReceiver, IntentFilter(VoiceService.ACTION_WAKE_WORD), RECEIVER_NOT_EXPORTED)
+        }
 
         // Khudkaar kaam schedule: routines, proactive, habits, reminders, raat summary, auto backup.
-        RoutineScheduler.scheduleAll(this)
-        ProactiveScheduler.scheduleAll(this)
-        HabitEngine.scheduleHabitChecks(this)
-        ReminderEngine.scheduleCalendarReminders(this)
-        scheduleDailySummary()
-        scheduleAutoBackup()
-        showOrganizeSuggestion()
+        safeRun("schedulers") {
+            RoutineScheduler.scheduleAll(this)
+            ProactiveScheduler.scheduleAll(this)
+            HabitEngine.scheduleHabitChecks(this)
+            ReminderEngine.scheduleCalendarReminders(this)
+            scheduleDailySummary()
+            scheduleAutoBackup()
+        }
+        safeRun("organize") { showOrganizeSuggestion() }
 
         // Remote commands: laptop/dashboard se phone par song chalana.
-        RemoteCommandPoller.schedule(this)
-        RemoteCommandPoller.pollNow(this)
-        registerReceiver(
-            remoteSpeakReceiver,
-            IntentFilter(RemoteCommandPoller.ACTION_REMOTE_SPEAK),
-            RECEIVER_NOT_EXPORTED
-        )
+        safeRun("remote-commands") {
+            RemoteCommandPoller.schedule(this)
+            RemoteCommandPoller.pollNow(this)
+            registerReceiver(
+                remoteSpeakReceiver,
+                IntentFilter(RemoteCommandPoller.ACTION_REMOTE_SPEAK),
+                RECEIVER_NOT_EXPORTED
+            )
+        }
 
         intent?.getStringExtra("proactive_text")?.let { proactiveText ->
             addChatMessage("RAEES", proactiveText)
@@ -231,7 +242,16 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
 
         // Koi unseen intruder koshish ho to app khulte hi yaad dilayein.
-        checkPendingIntruderReminder()
+        safeRun("intruder") { checkPendingIntruderReminder() }
+    }
+
+    /** Startup ka ek hissa fail ho to poori app na mare: log karo, aage badho. */
+    private fun safeRun(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.e("RaeesStartup", "$name failed", e)
+        }
     }
 
     /** Server ki /api/branding se byline sync karo (future update ka rasta). */
@@ -1115,16 +1135,20 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     /** App khulte hi unseen intruder koshish yaad dilayein. */
     private fun checkPendingIntruderReminder() {
         Thread {
-            val count = IntruderEngine.unacknowledgedCount(this)
-            if (count > 0) {
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Raees security alert")
-                        .setMessage("Kisi ne aapke mobile ka access lene ki koshish ki thi ($count dafa). Intruder gallery me photo aur screenshot dekhein.")
-                        .setPositiveButton("Gallery dekhein") { _, _ -> showIntruderGalleryDialog() }
-                        .setNegativeButton("Band karein", null)
-                        .show()
+            try {
+                val count = IntruderEngine.unacknowledgedCount(this)
+                if (count > 0) {
+                    runOnUiThread {
+                        AlertDialog.Builder(this)
+                            .setTitle("Raees security alert")
+                            .setMessage("Kisi ne aapke mobile ka access lene ki koshish ki thi ($count dafa). Intruder gallery me photo aur screenshot dekhein.")
+                            .setPositiveButton("Gallery dekhein") { _, _ -> showIntruderGalleryDialog() }
+                            .setNegativeButton("Band karein", null)
+                            .show()
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e("RaeesStartup", "Intruder check failed", e)
             }
         }.start()
     }
