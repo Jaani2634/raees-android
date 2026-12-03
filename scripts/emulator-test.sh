@@ -5,11 +5,14 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2.5 changes (run #7 ki kami):
-# - Emulator ka Pixel Launcher hang ho kar "isn't responding" dialog
-#   dikhata hai jo har tap/dump block karta hai — Raees ka ANR nahi hai,
-#   Raees peeche theek chal raha tha (HUD + onboarding dikhe). dismiss_anr
-#   har step se pehle "Wait" dabata hai.
+# v2.6 changes (round 2 — baaki checklist):
+# - Step 07 Settings dialog, step 08 notification shade (Always listen
+#   foreground service on kar ke), step 09 offline mode (airplane mode).
+# - Live voice commands emulator mein test nahi ho sakte — mic nahi hai,
+#   aur handleVoiceText sirf STT callbacks (Google/Vosk) se call hota hai.
+#   Torch matching logic v0.1.5 mein simulation se verify hai aur v0.1.6
+#   mein OfflineCommands.kt change nahi hua; Vosk model download run #8
+#   mein verify hai. Live voice asli phone par check hogi.
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -204,6 +207,39 @@ echo "ComposeHudActivity has no UI entry point in the app (dead code) — no sep
 dismiss_anr
 shot 06-compose-hud-unreachable
 dump_ui 06-compose-hud-unreachable
+
+echo "== 07 settings dialog =="
+dismiss_anr
+tap_id btnSettings || echo "btnSettings tap failed"
+sleep 4
+shot 07-settings
+dump_ui 07-settings
+adb shell input keyevent 4
+sleep 2
+
+echo "== 08 notification shade (always-listen foreground service) =="
+dismiss_anr
+tap_id switchAlwaysListen || echo "switchAlwaysListen tap failed"
+sleep 5
+adb shell input swipe 540 0 540 1400 300
+sleep 3
+shot 08-notification-shade
+adb shell dumpsys notification 2>/dev/null | grep -i -A3 "raees" | head -n 20 || true
+adb shell input keyevent 4
+sleep 2
+
+echo "== 09 offline mode (airplane mode on) =="
+adb shell settings put global airplane_mode_on 1 >/dev/null 2>&1
+adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1
+sleep 5
+adb shell am start -n "$PKG/.MainActivity"
+sleep 8
+dismiss_anr
+shot 09-offline-mode
+dump_ui 09-offline-mode
+adb shell settings put global airplane_mode_on 0 >/dev/null 2>&1
+adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1
+sleep 2
 
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
