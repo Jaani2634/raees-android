@@ -4,6 +4,10 @@ name: Build Raees APK
 # pehle emulator (sandbox) mein verify ho, phir hi release banegi aur
 # link user ko jayega. Is liye "Publish release" step yahan nahi hai.
 # Release tabhi banegi jab sandbox checklist pass ho, alag commit se.
+# APK ko artifacts/v0.1.6 branch par bhi push kiya jata hai taake sandbox
+# use raw URL se download kar sake (artifact download ke liye GitHub auth
+# chahiye jo sandbox par nahi hai). Ye branch TEMPORARY hai, verify ke
+# baad delete karni hai.
 on:
   push:
     branches: [main]
@@ -42,3 +46,15 @@ jobs:
           name: raees-v0.1.6-apk
           path: app/build/outputs/apk/debug/raees-v0.1.6.apk
           if-no-files-found: error
+
+      - name: Push APK to artifacts branch (sandbox download)
+        run: |
+          cp app/build/outputs/apk/debug/raees-v0.1.6.apk /tmp/raees-v0.1.6.apk
+          git config user.name "raees-builder"
+          git config user.email "builder@raees.local"
+          git checkout --orphan artifacts/v0.1.6
+          git rm -rf . --quiet || true
+          cp /tmp/raees-v0.1.6.apk ./raees-v0.1.6.apk
+          git add raees-v0.1.6.apk
+          git commit -m "Raees v0.1.6 APK for sandbox verification (temporary, delete after test)"
+          git push -f origin artifacts/v0.1.6
