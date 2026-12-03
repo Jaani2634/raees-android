@@ -15,6 +15,7 @@ object TokenStore {
     private const val KEY_ALWAYS_LISTEN = "always_listen"
     private const val KEY_MODEL_STATE = "model_state"
     private const val KEY_REMOTE_COMMANDS = "remote_commands"
+    private const val KEY_TORCH_ON = "torch_on"
 
     // Portability (v7): server URL onboarding ya Settings se badla ja sakta
     // hai, lekin default LIVE server hai taake fresh install bina kuch likhe
@@ -70,4 +71,12 @@ object TokenStore {
 
     fun isRemoteCommands(context: Context): Boolean =
         prefs(context).getBoolean(KEY_REMOTE_COMMANDS, true)
+
+    /** Torch ki shared state: Launcher tile aur voice command dono yahi parhte hain. */
+    fun setTorchOn(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_TORCH_ON, on).apply()
+    }
+
+    fun isTorchOn(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_TORCH_ON, false)
 }
