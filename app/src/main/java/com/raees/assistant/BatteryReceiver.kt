@@ -31,7 +31,7 @@ class BatteryReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle("Battery low hai")
             .setContentText("Battery $level% reh gayi hai, power save on kar dun? Settings kholein.")
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
