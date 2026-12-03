@@ -37,22 +37,29 @@ jobs:
           if-no-files-found: error
 
       - name: Rename APK with version
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/raees-v0.1.2.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/raees-v0.1.3.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.2
-          name: Raees Android v0.1.2
+          tag_name: v0.1.3
+          name: Raees Android v0.1.3
           body: |
             Raees Android app: Jarvis HUD assistant + launcher.
-            v0.1.2: startup hardening. Koi bhi ek hissa (TTS, WebView,
-            scheduler, intruder check) fail ho to app band nahi hogi.
-            Crash ho bhi jaye to wajah phone me save hogi aur agli dafa
-            khulte hi share karne ka option aayega, laptop ya bug report
-            ke baghair. File ka naam version wala hai taake purani APK
-            se ghalti na ho.
+            v0.1.3 fixes:
+            - Launcher mockup jaisa: bara title, time/date/weather row,
+              bara 300dp reactor, mic button, waveform, 4-column app grid.
+            - Mobile data par download: Wi-Fi na ho to confirm dialog,
+              haan par mobile data se download hota hai.
+            - Download offline model button seedha Vosk model download karta
+              hai, progress ke sath, koi Wi-Fi pabandi nahi.
+            - Voice: Vosk offline STT pehle, Google sirf fallback.
+            - Torch: OFF pehle check hota hai, bare torch par toggle,
+              launcher aur voice command ki shared state.
+            - App kholo: naam normalize karke milao, ghalat sunai bhi khulta hai.
+            - Dashboard button ka text ab aik line me aata hai.
+            - Pehli dafa launcher khule to default launcher banane ka
+              dialog, steps ke sath.
             Install karein, token likhein, permissions allow karein.
-            Offline model pehli dafa WiFi par app se download hota hai.
-          files: app/build/outputs/apk/debug/raees-v0.1.2.apk
+          files: app/build/outputs/apk/debug/raees-v0.1.3.apk
           fail_on_unmatched_files: true
