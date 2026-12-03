@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -84,7 +85,7 @@ class PacksActivity : AppCompatActivity() {
             addText("${pack.name}\n${pack.feature}\nInstalled - $count entries, offline kaam karta hai")
         }
         // ---- Download packs ----
-        addText("Download wale - sirf Wi-Fi par, pause/resume hota hai", 18f, 16)
+        addText("Download wale - Wi-Fi par seedha, mobile data par pooch kar, pause/resume hota hai", 18f, 16)
         for (pack in PacksManager.PACKS) {
             val installed = PacksManager.isInstalled(this, pack)
             val state = PacksManager.downloadState(pack.id)
@@ -149,23 +150,36 @@ class PacksActivity : AppCompatActivity() {
                     val dl = Button(this).apply {
                         text = getString(R.string.packs_download)
                         setOnClickListener {
-                            if (!NetworkMonitor.isWifiConnected(this@PacksActivity)) {
-                                Toast.makeText(this@PacksActivity, R.string.packs_wifi_only, Toast.LENGTH_LONG).show()
-                                return@setOnClickListener
+                            // Download shuru karo. Wi-Fi na ho to pehle mobile
+                            // data par confirm karo, seedha mana nahi karna.
+                            val startDownload: (Boolean) -> Unit = { allowMobile ->
+                                if (!PacksManager.ramOkForPack(this@PacksActivity, pack)) {
+                                    Toast.makeText(this@PacksActivity, R.string.packs_ram_low, Toast.LENGTH_LONG).show()
+                                } else {
+                                    val ok = PacksManager.download(
+                                        this@PacksActivity, pack,
+                                        wifiOnly = !allowMobile
+                                    )
+                                    if (!ok) {
+                                        Toast.makeText(this@PacksActivity, R.string.packs_no_space, Toast.LENGTH_LONG).show()
+                                    } else {
+                                        polling = true
+                                        handler.post(poller)
+                                        Toast.makeText(this@PacksActivity, R.string.packs_download_started, Toast.LENGTH_SHORT).show()
+                                    }
+                                    refreshList()
+                                }
                             }
-                            if (!PacksManager.ramOkForPack(this@PacksActivity, pack)) {
-                                Toast.makeText(this@PacksActivity, R.string.packs_ram_low, Toast.LENGTH_LONG).show()
-                                return@setOnClickListener
-                            }
-                            val ok = PacksManager.download(this@PacksActivity, pack)
-                            if (!ok) {
-                                Toast.makeText(this@PacksActivity, R.string.packs_no_space, Toast.LENGTH_LONG).show()
+                            if (NetworkMonitor.isWifiConnected(this@PacksActivity)) {
+                                startDownload(false)
                             } else {
-                                polling = true
-                                handler.post(poller)
-                                Toast.makeText(this@PacksActivity, R.string.packs_download_started, Toast.LENGTH_SHORT).show()
+                                AlertDialog.Builder(this@PacksActivity)
+                                    .setTitle("Mobile data par download karein?")
+                                    .setMessage("${pack.name} - Size ~${pack.sizeMb} MB. Mobile data par download hoga.")
+                                    .setPositiveButton("Download karein") { _, _ -> startDownload(true) }
+                                    .setNegativeButton("Radd karein", null)
+                                    .show()
                             }
-                            refreshList()
                         }
                     }
                     buttons.addView(dl)
