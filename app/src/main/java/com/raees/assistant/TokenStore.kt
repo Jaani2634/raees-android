@@ -16,10 +16,13 @@ object TokenStore {
     private const val KEY_MODEL_STATE = "model_state"
     private const val KEY_REMOTE_COMMANDS = "remote_commands"
 
-    // Portability (v7): koi hardcoded server nahi. Server URL onboarding me
-    // user likhta hai ya Settings se badalta hai. Khali ho to app offline
-    // dikhata hai aur server mangta hai, ghalat server par nahi jata.
-    const val DEFAULT_SERVER = ""
+    // Portability (v7): server URL onboarding ya Settings se badla ja sakta
+    // hai, lekin default LIVE server hai taake fresh install bina kuch likhe
+    // kaam kare. Khali default ne 3 Dec ko har fresh install par crash karwaya
+    // tha (RaeesApi.health me "/api/health" bina scheme ke), is liye default
+    // kabhi khali nahi hona chahiye. RaeesApi phir bhi har URL normalize karta
+    // hai aur khali/ghalat URL par kabhi exception nahi phenkta.
+    const val DEFAULT_SERVER = "https://raees.pheonixshop.store"
 
     private fun prefs(context: Context) =
         EncryptedSharedPreferences.create(
