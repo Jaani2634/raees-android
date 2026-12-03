@@ -1,5 +1,9 @@
 name: Build Raees APK
 
+# v0.1.6: sirf artifact banta hai, PUBLIC RELEASE NAHI. Plan ka rule hai:
+# pehle emulator (sandbox) mein verify ho, phir hi release banegi aur
+# link user ko jayega. Is liye "Publish release" step yahan nahi hai.
+# Release tabhi banegi jab sandbox checklist pass ho, alag commit se.
 on:
   push:
     branches: [main]
@@ -29,29 +33,12 @@ jobs:
       - name: Build debug APK
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
 
+      - name: Rename APK with version
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/raees-v0.1.6.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: raees-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: raees-v0.1.6-apk
+          path: app/build/outputs/apk/debug/raees-v0.1.6.apk
           if-no-files-found: error
-
-      - name: Rename APK with version
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/raees-v0.1.5.apk
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.5
-          name: Raees Android v0.1.5
-          body: |
-            Raees Android app: Jarvis HUD assistant + launcher.
-            v0.1.5 fixes:
-            - Torch ab Urdu mein bhi off hoti hai: STT wali "اف"/"ان"
-              spelling se match karta hai, aur "torch af"/"torch of"
-              Roman variants bhi hain.
-            - Permissions dialog ab parha jata hai: dark background aur
-              poora dialog Roman Urdu mein (title, reasons, buttons).
-            Install karein, token likhein, permissions allow karein.
-          files: app/build/outputs/apk/debug/raees-v0.1.5.apk
-          fail_on_unmatched_files: true
