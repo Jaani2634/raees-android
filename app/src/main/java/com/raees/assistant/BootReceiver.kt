@@ -48,7 +48,7 @@ class BootReceiver : BroadcastReceiver() {
             val notification = NotificationCompat.Builder(context, "raees_boot")
                 .setContentTitle("Raees")
                 .setContentText("Sunna shuru karne ke liye tap karein")
-                .setSmallIcon(R.drawable.ic_raees)
+                .setSmallIcon(R.drawable.ic_raees_notif)
                 .setContentIntent(pending)
                 .setAutoCancel(true)
                 .build()
