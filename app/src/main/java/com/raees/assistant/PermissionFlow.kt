@@ -13,7 +13,7 @@ import androidx.core.content.ContextCompat
 
 /**
  * Raees v7 permission flow: professional app ki tarah, har permission
- * se pehle us ka reason English me samjhaya jata hai, phir permission
+ * se pehle us ka reason Roman Urdu me samjhaya jata hai, phir permission
  * mangi jati hai. Permissions milne ke baad hi un se juda kaam start
  * hota hai. Jo permission na mile, us ka feature band rehta hai aur
  * user ko saaf bataya jata hai ke kyun band hai.
@@ -49,52 +49,52 @@ object PermissionFlow {
     val RUNTIME_PERMISSIONS: List<PermissionItem> = listOf(
         PermissionItem(
             Manifest.permission.RECORD_AUDIO,
-            "Microphone is needed to hear your voice commands.",
+            "Microphone aap ki awaz sunne ke liye chahiye.",
             "Voice listening is off. You can still type in chat."
         ),
         PermissionItem(
             Manifest.permission.POST_NOTIFICATIONS,
-            "Notifications are needed for reminders, alerts and update notices.",
+            "Notifications reminders, alerts aur update ki khabar ke liye chahiye.",
             "No reminders or update alerts will be shown."
         ),
         PermissionItem(
             Manifest.permission.CALL_PHONE,
-            "Phone permission is needed to make calls when you ask.",
+            "Phone ki permission call karne ke liye chahiye, jab aap kahein.",
             "Calling from Raees is off. You can still dial manually."
         ),
         PermissionItem(
             Manifest.permission.READ_SMS,
-            "SMS permission is needed to read your messages when you ask.",
+            "SMS parhne ki permission aap ke messages parhne ke liye chahiye, jab aap kahein.",
             "Reading SMS is off."
         ),
         PermissionItem(
             Manifest.permission.SEND_SMS,
-            "SMS permission is needed to send a message only when you confirm it.",
+            "SMS bhejne ki permission sirf tab chahiye jab aap confirm karein.",
             "Sending SMS from Raees is off."
         ),
         PermissionItem(
             Manifest.permission.READ_CONTACTS,
-            "Contacts are needed to speak the caller name instead of just a number.",
+            "Contacts caller ka naam bolne ke liye chahiye, sirf number ki bajaye.",
             "Caller names will not be spoken, only numbers will show."
         ),
         PermissionItem(
             Manifest.permission.READ_CALENDAR,
-            "Calendar access is needed for event reminders.",
+            "Calendar ki permission event reminders ke liye chahiye.",
             "Calendar reminders are off."
         ),
         PermissionItem(
             Manifest.permission.CAMERA,
-            "Camera is needed for intruder capture and camera questions.",
+            "Camera intruder ki photo aur camera sawalon ke liye chahiye.",
             "Camera features are off."
         ),
         PermissionItem(
             Manifest.permission.BLUETOOTH_CONNECT,
-            "Bluetooth is needed to connect to your paired devices.",
+            "Bluetooth aap ke paired devices se jodne ke liye chahiye.",
             "Bluetooth control is off."
         ),
         PermissionItem(
             Manifest.permission.ACCESS_FINE_LOCATION,
-            "Location is needed for WiFi and Bluetooth scanning on Android.",
+            "Location Android par WiFi aur Bluetooth scan ke liye chahiye.",
             "WiFi and Bluetooth auto-connect are off."
         )
     )
@@ -107,7 +107,7 @@ object PermissionFlow {
 
     fun mediaPermissionItem(): PermissionItem = PermissionItem(
         MEDIA_AUDIO_PERMISSION,
-        "Storage permission is needed to play songs from your phone.",
+        "Storage ki permission aap ke phone se gaane chalane ke liye chahiye.",
         "Music playback is off."
     )
 
