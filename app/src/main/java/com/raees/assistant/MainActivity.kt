@@ -25,6 +25,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -476,7 +477,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             startActivity(Intent(this, LauncherActivity::class.java))
         }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
-        binding.btnDownloadModel.setOnClickListener { startActivity(Intent(this, PacksActivity::class.java)) }
+        binding.btnDownloadModel.setOnClickListener { downloadOfflineModel() }
         binding.switchAlwaysListen.isChecked = TokenStore.isAlwaysListen(this)
         binding.switchAlwaysListen.setOnCheckedChangeListener { _, checked ->
             onAlwaysListenChanged(checked)
@@ -516,6 +517,46 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.hudRoot.visibility = View.VISIBLE
     }
 
+    /**
+     * Offline model seedha yahin se download karo, PacksActivity khole
+     * baghair. Is me koi Wi-Fi pabandi nahi hai, mobile data par bhi
+     * chalta hai. Model pehle se ho to wahi batao.
+     */
+    private fun downloadOfflineModel() {
+        val helper = vosk ?: return
+        if (helper.modelExists()) {
+            showStatus(getString(R.string.model_already), ReactorView.ReactorState.IDLE)
+            return
+        }
+        val sizeMb = VoiceLanguages.getOfflineModel(this).sizeMb
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            setPadding(48, 32, 48, 16)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.offline_model_title))
+            .setMessage(getString(R.string.model_downloading) + " (~$sizeMb MB)")
+            .setView(progressBar)
+            .setNegativeButton("Peeche") { d, _ -> d.dismiss() }
+            .setCancelable(true)
+            .create()
+        dialog.show()
+        helper.downloadModel(
+            onProgress = { p -> runOnUiThread { progressBar.progress = p } },
+            onDone = { ok ->
+                runOnUiThread {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (ok) {
+                        showStatus(getString(R.string.model_downloaded), ReactorView.ReactorState.IDLE)
+                    } else {
+                        showStatus(getString(R.string.model_download_failed), ReactorView.ReactorState.IDLE)
+                    }
+                }
+            }
+        )
+    }
+
     private fun requestMicAndListen() {
         val needed = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -539,10 +580,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.reactor.setState(ReactorView.ReactorState.LISTENING)
         binding.waveform.setActive(true)
         binding.statusText.text = getString(R.string.status_listening)
-        if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
-            startGoogleListening()
-        } else if (vosk?.modelExists() == true) {
+        // Offline pehle: Vosk model ho to usi se suno, slow data par Google
+        // STT ghalat sunta hai. Google sirf fallback hai, jab model na ho.
+        if (vosk?.modelExists() == true) {
             startVoskListening()
+        } else if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
+            startGoogleListening()
         } else if (!isOnline) {
             showStatus(getString(R.string.no_model), ReactorView.ReactorState.IDLE)
             listening = false
