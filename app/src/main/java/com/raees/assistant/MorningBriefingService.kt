@@ -36,7 +36,7 @@ class MorningBriefingService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Subah briefing")
             .setContentText("Raees briefing bol raha hai")
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification)
@@ -48,10 +48,19 @@ class MorningBriefingService : Service() {
             "Aaj ka idea: ${IdeaEngine.todayIdeaText(this)}"
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val urdu = tts?.setLanguage(Locale("ur", "PK"))
-                if (urdu == TextToSpeech.LANG_MISSING_DATA || urdu == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.setLanguage(Locale.US)
+                // Wahi voice picker jo MainActivity use karta hai: behtareen
+                // quality wali Urdu voice, warna default. Pehle seedha
+                // setLanguage hota tha, is liye briefing robotic lagti thi.
+                val ok = VoiceSettings.applyTo(
+                    tts!!, "ur-PK", SettingsStore.getVoiceGender(this)
+                )
+                if (!ok) {
+                    val urdu = tts?.setLanguage(Locale("ur", "PK"))
+                    if (urdu == TextToSpeech.LANG_MISSING_DATA || urdu == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts?.setLanguage(Locale.US)
+                    }
                 }
+                tts?.setSpeechRate(0.95f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
