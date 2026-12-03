@@ -173,7 +173,7 @@ class PacksActivity : AppCompatActivity() {
                             if (NetworkMonitor.isWifiConnected(this@PacksActivity)) {
                                 startDownload(false)
                             } else {
-                                AlertDialog.Builder(this@PacksActivity)
+                                DialogHelper.builder(this@PacksActivity)
                                     .setTitle("Mobile data par download karein?")
                                     .setMessage("${pack.name} - Size ~${pack.sizeMb} MB. Mobile data par download hoga.")
                                     .setPositiveButton("Download karein") { _, _ -> startDownload(true) }
