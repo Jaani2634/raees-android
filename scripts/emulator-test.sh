@@ -67,13 +67,17 @@ grant_all() {
 
 skip_onboarding() {
   # Debug APK hai, is liye run-as se prefs likh sakte hain.
-  # NOTE (run #4): mkdir kaam karta hai, lekin printf PIPE se `cat >` likhna
-  # fail hota hai (adb shell stdin forwarding run-as ke sath nahi chalti).
-  # Is liye base64 echo use karo — stdin bilkul nahi, sirf aik quoted string.
+  # NOTE (run #5): base64 bhi fail hua — wajah quoting hai, base64 nahi.
+  # `adb shell` arguments ko space se jor kar device shell ko bhejta hai,
+  # is liye local single quotes khatam ho jate hain aur device shell `|`
+  # ko pipe samajh leta hai (run-as ki bajaye shell user se likhne ki
+  # koshish hoti hai -> Permission denied). FIX: poora remote command
+  # double quotes mein EIK argument bana kar bhejo, taake single quotes
+  # device tak sahi pohanchain.
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   sleep 2
   adb shell run-as "$PKG" mkdir -p /data/data/com.raees.assistant/shared_prefs 2>/dev/null || echo "WARN: mkdir shared_prefs failed"
-  adb shell run-as "$PKG" sh -c 'echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz4KPG1hcD4KPGJvb2xlYW4gbmFtZT0ib25ib2FyZGVkIiB2YWx1ZT0idHJ1ZSIgLz4KPHN0cmluZyBuYW1lPSJzcGVlY2hfbGFuZyI+dXI8L3N0cmluZz4KPHN0cmluZyBuYW1lPSJ2b2ljZV9nZW5kZXIiPmF1dG88L3N0cmluZz4KPC9tYXA+Cg== | base64 -d > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml' 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
+  adb shell "run-as $PKG sh -c 'echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz4KPG1hcD4KPGJvb2xlYW4gbmFtZT0ib25ib2FyZGVkIiB2YWx1ZT0idHJ1ZSIgLz4KPHN0cmluZyBuYW1lPSJzcGVlY2hfbGFuZyI+dXI8L3N0cmluZz4KPHN0cmluZyBuYW1lPSJ2b2ljZV9nZW5kZXIiPmF1dG88L3N0cmluZz4KPC9tYXA+Cg== | base64 -d > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml'" 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
   adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml 2>/dev/null || echo "WARN: prefs readback failed"
 }
 
@@ -87,7 +91,7 @@ grant_all
 echo "== 01 main HUD (onboarding skipped) =="
 skip_onboarding
 adb shell am start -n "$PKG/.MainActivity"
-sleep 10
+sleep 15
 shot 01-hud-main
 dump_ui 01-hud-main
 
