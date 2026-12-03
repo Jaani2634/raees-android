@@ -5,7 +5,12 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2 changes (run #2 ki kamiyan):
+# v2.4 changes (run #6 ki kamiyan):
+# - Packs step launcher se PEHLE chalta hai — LauncherActivity ke baad
+#   `am start MainActivity` intent deliver karta hai lekin activity
+#   aage nahi aati, is liye button kabhi nahi milta tha.
+# - Step 04 mein splash ke liye 12s wait + onboarding na dikhe to relaunch,
+#   aur dialog na khule to logcat se FATAL lines (crash ka saboot).
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -95,24 +100,34 @@ sleep 15
 shot 01-hud-main
 dump_ui 01-hud-main
 
+# NOTE (run #6): LauncherActivity dikhane ke baad `am start MainActivity`
+# intent deliver karta hai lekin MainActivity aage nahi aati — is liye
+# Packs PEHLE karo, jab MainActivity step 01 se pehle se aage hai.
+echo "== 03 packs via HUD button (before launcher) =="
+tap_id btnDownloadModel || echo "btnDownloadModel tap failed"
+sleep 6
+shot 03-packs
+dump_ui 03-packs
+
 echo "== 02 launcher home =="
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 8
 shot 02-launcher-home
 dump_ui 02-launcher-home
 
-echo "== 03 packs via HUD button =="
-adb shell am start -n "$PKG/.MainActivity"
-sleep 6
-tap_id btnDownloadModel || echo "btnDownloadModel tap failed"
-sleep 6
-shot 03-packs
-dump_ui 03-packs
-
 echo "== 04 onboarding permissions dialog (fresh state) =="
 adb shell pm clear "$PKG"
 adb shell am start -n "$PKG/.MainActivity"
-sleep 8
+sleep 12
+# Agar onboarding screen nahi aayi (run #6 mein kaala screen + launcher
+# wapas aaya tha), to MainActivity dobara launch karo.
+adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+adb pull /sdcard/window_dump.xml /tmp/dump04.xml >/dev/null 2>&1
+if ! grep -q "btnPermissions" /tmp/dump04.xml 2>/dev/null; then
+  echo "onboarding not showing, relaunching MainActivity"
+  adb shell am start -n "$PKG/.MainActivity"
+  sleep 8
+fi
 for attempt in 1 2 3; do
   adb shell input swipe 540 1800 540 600 300
   sleep 3
@@ -122,6 +137,8 @@ done
 sleep 4
 shot 04-onboarding-permissions
 dump_ui 04-onboarding-permissions
+# Agar dialog phir bhi nahi khula, to crash ka saboot logcat se lo.
+adb logcat -d 2>/dev/null | grep -i "FATAL\|AndroidRuntime" | tail -n 20 || true
 
 echo "== 05 HUD after fresh state (onboarding skipped again) =="
 grant_all
