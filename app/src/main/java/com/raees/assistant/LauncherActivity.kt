@@ -1,7 +1,6 @@
 package com.raees.assistant
 
 import android.app.role.RoleManager
-import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -11,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -111,12 +111,13 @@ class LauncherActivity : AppCompatActivity() {
             insets
         }
 
-        // System wallpaper background, taake launcher phone jesa lage.
+        // Launcher background: apni dark HUD photo, taake launcher hamesha
+        // mockup jaisa lage, chahe system wallpaper kuch bhi ho.
         try {
-            val wallpaper = WallpaperManager.getInstance(this).drawable
-            if (wallpaper != null) binding.launcherRoot.background = wallpaper
+            binding.launcherRoot.background =
+                androidx.core.content.ContextCompat.getDrawable(this, R.drawable.launcher_bg)
         } catch (e: Exception) {
-            // Wallpaper na mile to dark background rehta hai.
+            // Drawable na mile to dark background rehta hai.
         }
 
         widgetHelper = WidgetHelper(this)
@@ -159,7 +160,23 @@ class LauncherActivity : AppCompatActivity() {
         loadRecent()
         loadFolders()
         updateDate()
+        updateStatusLine()
         loadWeather()
+    }
+
+    /** Neeche status line: version, neural link, battery. Mockup jaisi feel. */
+    private fun updateStatusLine() {
+        val battery = try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (e: Exception) {
+            -1
+        }
+        binding.launcherStatusLine.text = if (battery >= 0) {
+            getString(R.string.launcher_status_line, BuildConfig.VERSION_NAME, battery)
+        } else {
+            "JARVIS ${BuildConfig.VERSION_NAME} • NEURAL LINK: ACTIVE • SECURE"
+        }
     }
 
     private fun updateDate() {
@@ -174,13 +191,25 @@ class LauncherActivity : AppCompatActivity() {
             val w = OfflineUtils.weatherNow(this)
             runOnUiThread {
                 if (w != null) {
-                    binding.launcherWeather.text = w
+                    binding.launcherWeather.text = w.text
+                    binding.launcherWeatherIcon.setImageResource(weatherIconFor(w.code))
+                    binding.launcherWeatherIcon.visibility = View.VISIBLE
                     weatherLoaded = true
                 } else {
                     binding.launcherWeather.text = getString(R.string.launcher_weather_fail)
                 }
             }
         }.start()
+    }
+
+    /** WMO weather code se icon: suraj, badal, barish, baraf, dhund. */
+    private fun weatherIconFor(code: Int): Int = when (code) {
+        0 -> R.drawable.ic_weather_sun
+        1, 2, 3 -> R.drawable.ic_weather_cloud
+        45, 48 -> R.drawable.ic_weather_fog
+        51, 53, 55, 61, 63, 65, 95 -> R.drawable.ic_weather_rain
+        71, 73, 75 -> R.drawable.ic_weather_snow
+        else -> R.drawable.ic_weather_cloud
     }
 
     // ---------------- Tiles ----------------
@@ -279,7 +308,7 @@ class LauncherActivity : AppCompatActivity() {
         if (isDefaultLauncher()) return
         if (widgetPrefs().getBoolean("default_launcher_asked", false)) return
         widgetPrefs().edit().putBoolean("default_launcher_asked", true).apply()
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.default_launcher_title))
             .setMessage(getString(R.string.default_launcher_steps))
             .setPositiveButton(getString(R.string.btn_set_default_launcher)) { _, _ ->
@@ -408,7 +437,7 @@ class LauncherActivity : AppCompatActivity() {
             getString(R.string.action_uninstall),
             getString(R.string.action_info)
         )
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(app.label)
             .setItems(options) { _, which ->
                 when (which) {
@@ -447,7 +476,7 @@ class LauncherActivity : AppCompatActivity() {
                 text = "${folder.name} (${folder.apps.size})"
                 setOnClickListener { showFolderContents(folder) }
                 setOnLongClickListener {
-                    AlertDialog.Builder(this@LauncherActivity)
+                    DialogHelper.builder(this@LauncherActivity)
                         .setTitle(getString(R.string.action_delete_folder))
                         .setMessage(folder.name)
                         .setPositiveButton("Delete karein") { _, _ ->
@@ -465,7 +494,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun showNewFolderDialog() {
         val input = EditText(this).apply { hint = getString(R.string.folder_name_hint) }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.btn_new_folder))
             .setView(input)
             .setPositiveButton("Banao") { _, _ ->
@@ -486,7 +515,7 @@ class LauncherActivity : AppCompatActivity() {
             return
         }
         val names = folders.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.action_folder))
             .setItems(names) { _, which ->
                 FolderStore.addToFolder(this, names[which], app.packageName)
@@ -511,7 +540,7 @@ class LauncherActivity : AppCompatActivity() {
             return
         }
         val names = apps.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(folder.name)
             .setItems(names) { _, which ->
                 launchApp(apps[which])
