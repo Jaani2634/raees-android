@@ -106,7 +106,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, channelId)
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_raees)
+            .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
