@@ -5,13 +5,14 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2.8 changes (round 4 — ANR dobara aane par retry + alarm check):
-# - dismiss_anr v2: 3 dafa retry; doosri dafa bhi mile to "Close app"
-#   (hung launcher mar kar dobara start hota hai). Har shot se pehle
-#   dobara dismiss.
-# - Step 10: clock set se pehle `dumpsys alarm | grep raees` (alarm
-#   scheduled hai ya nahi, kab ka hai), wait 90s se 180s (inexact alarm
-#   batch ho sakta hai).
+# v2.9 changes (round 5 — ANR loop ka hal + alarm window ka hal):
+# - Install ke baad Pixel Launcher disable (pm disable-user) — run #12
+#   mein "Wait" dabane ke chand second baad ANR wapas aa jata tha, is
+#   liye tap_id ke dump mein sirf ANR tree aata tha aur har button
+#   NOT FOUND hota tha. Home humein chahiye hi nahi.
+# - Step 10: clock 14:01 par (13:00 alarm ki +1h window se guzar jaye,
+#   overdue alarm foran fire hoga); alarm ki poori entry clock set se
+#   PEHLE dikhao.
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -147,6 +148,16 @@ echo "== installing APK =="
 adb install -r app/build/outputs/apk/debug/app-debug.apk || { echo "INSTALL FAILED"; exit 1; }
 adb shell pm list packages | grep "$PKG" || { echo "PACKAGE NOT FOUND AFTER INSTALL"; exit 1; }
 
+echo "== disabling Pixel Launcher (ANR loop) =="
+# Run #12: Pixel Launcher musalsal hang ho raha tha — "Wait" dabane ke
+# chand second baad ANR dialog wapas aa jata tha, is liye tap_id ke
+# dump mein sirf ANR tree aata tha aur har button NOT FOUND hota tha.
+# Launcher ko disable kar do (home humein chahiye hi nahi — har screen
+# `am start` se khulti hai); dismiss_anr safety net rehta hai.
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher 2>&1 || echo "WARN: launcher disable failed, force-stop se kaam chalega"
+adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
+sleep 3
+
 echo "== granting permissions =="
 grant_all
 dismiss_anr
@@ -261,19 +272,22 @@ adb shell svc wifi enable >/dev/null 2>&1
 adb shell svc data enable >/dev/null 2>&1
 sleep 3
 
-echo "== 10 scheduled notification (clock to 12:59, wait for 13:00) =="
+echo "== 10 scheduled notification (clock past the 13:00 window) =="
 # 13:00 wali ProactiveScheduler notification mic ke baghair bhi post
 # hoti hai — is se scheduler + icon dono check hote hain. Emulator ki
-# tareekh Dec 3 hai, is liye clock 12:59 par set karo.
-# v2.8: pehle alarm check karo (scheduled hai ya nahi), phir 180s wait
-# (inexact alarm batch ho sakta hai), phir shade + dumpsys.
+# tareekh Dec 3 hai.
+# v2.9: run #12 ke dumpsys se pata chala ke PROACTIVE alarm scheduled
+# HAI, lekin us ki window +1h hai (inexact alarm) — is liye 90s/180s
+# wait se notification nahi aayi. Clock seedha 14:01 par set karo
+# (window 13:00-14:00 se guzar jaye, alarm overdue ho kar foran fire
+# hoga), phir 60s wait, shade + dumpsys. Alarm ki poori entry bhi dikhao.
 adb root >/dev/null 2>&1 || true
 adb wait-for-device
 adb shell settings put global auto_time 0 >/dev/null 2>&1
 adb shell settings put global auto_timezone 0 >/dev/null 2>&1
-adb shell date 120312592026.00 >/dev/null 2>&1 && echo "clock set to 12:59" || echo "WARN: clock set failed"
-adb shell dumpsys alarm 2>/dev/null | grep -i -B1 -A2 "raees" | head -n 30 || echo "WARN: no raees alarm in dumpsys"
-sleep 180
+adb shell dumpsys alarm 2>/dev/null | grep -A6 "PROACTIVE" | head -n 12 || echo "WARN: no PROACTIVE alarm in dumpsys"
+adb shell date 120314012026.00 >/dev/null 2>&1 && echo "clock set to 14:01" || echo "WARN: clock set failed"
+sleep 60
 dismiss_anr
 adb shell input swipe 540 0 540 1400 300
 sleep 3
