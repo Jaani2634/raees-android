@@ -36,7 +36,12 @@ object OfflineCommands {
     private var mediaPlayer: MediaPlayer? = null
 
     fun tryHandle(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Outcome {
-        val lower = text.lowercase().trim()
+        // Alif-madda normalize karo: Urdu STT "off" ko "اف" aur "on" ko "ان"
+        // likhta hai (plain alif), jabke "آف"/"آن" mein alif-madda hota hai.
+        // Normalize ke baghair "ٹارچ اف کرو" OFF se match nahi hota tha aur
+        // toggle branch torch ON kar deta tha. 'آ' sirf torch wali lines
+        // mein hai, is liye baaki branches par koi asar nahi.
+        val lower = text.lowercase().trim().replace('آ', 'ا')
 
         return when {
             lower.contains("call") || lower.contains("phone lagao") || lower.contains("کال") -> doCall(context, lower, narrator)
@@ -57,8 +62,8 @@ object OfflineCommands {
             lower.startsWith("kholo") || lower.startsWith("open") || lower.startsWith("کھولو") -> openApp(context, text, narrator)
             // Torch: OFF wali shartein PEHLE, warna "ٹارچ بند کرو" bhi ON
             // branch me phans jata hai (bare "ٹارچ" ON se pehle check hota tha).
-            lower.contains("torch off") || lower.contains("flash off") || lower.contains("torch band") || lower.contains("ٹارچ بند") || lower.contains("ٹارچ آف") || lower.contains("batti band") || lower.contains("light off") -> setTorch(context, false, narrator)
-            lower.contains("torch on") || lower.contains("flash on") || lower.contains("torch jalao") || lower.contains("ٹارچ جلاو") || lower.contains("ٹارچ آن") -> setTorch(context, true, narrator)
+            lower.contains("torch off") || lower.contains("torch af") || lower.contains("torch of") || lower.contains("flash off") || lower.contains("torch band") || lower.contains("ٹارچ بند") || lower.contains("ٹارچ اف") || lower.contains("batti band") || lower.contains("light off") -> setTorch(context, false, narrator)
+            lower.contains("torch on") || lower.contains("flash on") || lower.contains("torch jalao") || lower.contains("ٹارچ جلاو") || lower.contains("ٹارچ ان") -> setTorch(context, true, narrator)
             lower.contains("torch") || lower.contains("flash") || lower.contains("ٹارچ") || lower.contains("batti") || lower.contains("light") -> toggleTorch(context, narrator)
             lower.contains("alarm") || lower.contains("الارم") -> setAlarm(context, lower, narrator)
             lower.contains("time") || lower.contains("waqt") || lower.contains("وقت") -> tellTime(context, narrator)
