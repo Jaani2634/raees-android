@@ -154,7 +154,11 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/btn_dashboard" />
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="@string/btn_dashboard"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnLauncher"
@@ -162,7 +166,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="@string/btn_launcher" />
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="@string/btn_launcher"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnSettings"
@@ -170,7 +178,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="@string/btn_settings" />
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="@string/btn_settings"
+                android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
 
