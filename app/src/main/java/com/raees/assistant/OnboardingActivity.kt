@@ -1,7 +1,6 @@
 package com.raees.assistant
 
 import android.content.pm.PackageManager
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -10,7 +9,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 
 /**
  * Raees v7 onboarding: first-run setup after install.
@@ -106,7 +104,7 @@ class OnboardingActivity : AppCompatActivity() {
         // mein plain dialog safed background par halka text dikhata tha,
         // jo parha nahi jata tha. Dark background par halka text aur cyan
         // buttons saaf dikhte hain.
-        val dialog = AlertDialog.Builder(this)
+        val dialog = DialogHelper.builder(this)
             .setTitle("Raees ko ye permissions kyun chahiye")
             .setMessage(reasons.toString())
             .setPositiveButton("Aage barhein") { _, _ ->
@@ -114,9 +112,7 @@ class OnboardingActivity : AppCompatActivity() {
             }
             .setNegativeButton("Abhi rehne dein", null)
             .show()
-        dialog.window?.setBackgroundDrawable(
-            ColorDrawable(ContextCompat.getColor(this, R.color.jarvis_bg))
-        )
+        DialogHelper.darkWindow(dialog)
     }
 
     override fun onRequestPermissionsResult(
