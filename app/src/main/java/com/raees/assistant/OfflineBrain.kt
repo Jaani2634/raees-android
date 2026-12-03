@@ -226,7 +226,7 @@ object LiteBrain {
         qrReply(lower)?.let { return it }
         if (lower.contains("mausam") || lower.contains("weather")) {
             val w = OfflineUtils.weatherNow(context)
-            if (w != null) return w
+            if (w != null) return w.text
             return "Mausam online chahiye, abhi offline hun. Internet aate hi bata dunga."
         }
         OfflineUtils.searchBundledKnowledge(context, lower)?.let { return it }
