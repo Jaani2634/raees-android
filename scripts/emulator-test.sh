@@ -5,14 +5,11 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2.6 changes (round 2 — baaki checklist):
-# - Step 07 Settings dialog, step 08 notification shade (Always listen
-#   foreground service on kar ke), step 09 offline mode (airplane mode).
-# - Live voice commands emulator mein test nahi ho sakte — mic nahi hai,
-#   aur handleVoiceText sirf STT callbacks (Google/Vosk) se call hota hai.
-#   Torch matching logic v0.1.5 mein simulation se verify hai aur v0.1.6
-#   mein OfflineCommands.kt change nahi hua; Vosk model download run #8
-#   mein verify hai. Live voice asli phone par check hogi.
+# v2.7 changes (round 3 — Settings fix re-test + notification/offline sahi tareeqe se):
+# - Step 09: airplane mode ki bajaye svc wifi/data disable + cold start.
+# - Step 10: emulator clock 12:59 par set kar ke 13:00 wali scheduler
+#   notification ka wait — mic ke baghair bhi post hoti hai, is se
+#   scheduler + notification icon dono check hote hain.
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -228,17 +225,40 @@ adb shell dumpsys notification 2>/dev/null | grep -i -A3 "raees" | head -n 20 ||
 adb shell input keyevent 4
 sleep 2
 
-echo "== 09 offline mode (airplane mode on) =="
-adb shell settings put global airplane_mode_on 1 >/dev/null 2>&1
-adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1
-sleep 5
+echo "== 09 offline mode (network off, cold start) =="
+# Run #9 mein airplane mode se network band hi nahi hua tha (WiFi icon
+# on raha) aur activity pehle se chal rahi thi. Is dafa svc se WiFi/data
+# seedha band karo aur app ko cold start do, taake health check
+# network ke baghair chale.
+adb shell svc wifi disable >/dev/null 2>&1
+adb shell svc data disable >/dev/null 2>&1
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+sleep 3
 adb shell am start -n "$PKG/.MainActivity"
-sleep 8
+sleep 15
 dismiss_anr
 shot 09-offline-mode
 dump_ui 09-offline-mode
-adb shell settings put global airplane_mode_on 0 >/dev/null 2>&1
-adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1
+adb shell svc wifi enable >/dev/null 2>&1
+adb shell svc data enable >/dev/null 2>&1
+sleep 3
+
+echo "== 10 scheduled notification (clock to 12:59, wait for 13:00) =="
+# 13:00 wali ProactiveScheduler notification mic ke baghair bhi post
+# hoti hai — is se scheduler + icon dono check hote hain. Emulator ki
+# tareekh Dec 3 hai, is liye clock 12:59 par set karo.
+adb root >/dev/null 2>&1 || true
+adb wait-for-device
+adb shell settings put global auto_time 0 >/dev/null 2>&1
+adb shell settings put global auto_timezone 0 >/dev/null 2>&1
+adb shell date 120312592026.00 >/dev/null 2>&1 && echo "clock set to 12:59" || echo "WARN: clock set failed"
+sleep 90
+dismiss_anr
+adb shell input swipe 540 0 540 1400 300
+sleep 3
+shot 10-scheduled-notification
+adb shell dumpsys notification 2>/dev/null | grep -i -A2 "raees" | head -n 20 || true
+adb shell input keyevent 4
 sleep 2
 
 echo "== app alive check =="
