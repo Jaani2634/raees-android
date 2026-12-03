@@ -66,6 +66,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var networkMonitor: NetworkMonitor? = null
     private var isOnline = false
     private var listening = false
+    /** Token ki yaad ek session me aik dafa bolni hai, har query par nahi. */
+    private var tokenNagShown = false
     private var webTriedFallback = false
     private var webTokenInjected = false
     private lateinit var narrator: TaskNarrator
@@ -220,7 +222,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             scheduleDailySummary()
             scheduleAutoBackup()
         }
-        safeRun("organize") { showOrganizeSuggestion() }
+        safeRun("organize") { maybeNotifyOrganizeSuggestion() }
+
+        // Organize notification tap ki ho to dialog on-demand dikhao.
+        if (intent?.getBooleanExtra("show_organize", false) == true) {
+            safeRun("organize-dialog") { showOrganizeSuggestion() }
+        }
 
         // Remote commands: laptop/dashboard se phone par song chalana.
         safeRun("remote-commands") {
@@ -301,7 +308,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             UpdateChecker.markChecked(this)
             if (!UpdateChecker.isUpdateAvailable(this, info)) return@Thread
             runOnUiThread {
-                AlertDialog.Builder(this)
+                DialogHelper.builder(this)
                     .setTitle(getString(R.string.update_available) + " " + info.versionName)
                     .setMessage(
                         if (info.changelog.isNotBlank()) info.changelog
@@ -344,10 +351,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun showOrganizeSuggestion() {
-        if (!SafetyPolicy.isCategoryOn(this, SafetyPolicy.CAT_ORGANIZE)) return
+        // On-demand dialog: sirf tab jab user notification tap kare ya
+        // Settings se organize khole. Launch par khud se kabhi nahi.
         val suggestions = OrganizeEngine.analyze(this)
         val first = suggestions.firstOrNull() ?: return
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.organize_title))
             .setMessage("${first.title}\n${first.detail}")
             .setPositiveButton("Haan, karo") { _, _ ->
@@ -365,6 +373,28 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .show()
     }
 
+    /**
+     * v0.1.6: organize suggestion launch par khud se dialog nahi dikhata.
+     * Din me aik dafa aik dismissible notification aati hai, tap karne
+     * par dialog khulta hai. Band karna ho to Settings > Automatic work
+     * se Organize off karein.
+     */
+    private fun maybeNotifyOrganizeSuggestion() {
+        if (!SafetyPolicy.isCategoryOn(this, SafetyPolicy.CAT_ORGANIZE)) return
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        val prefs = getSharedPreferences("raees_launcher", Context.MODE_PRIVATE)
+        if (prefs.getString("organize_last_day", "") == today) return
+        val suggestions = OrganizeEngine.analyze(this)
+        val first = suggestions.firstOrNull() ?: return
+        prefs.edit().putString("organize_last_day", today).apply()
+        NotificationHelper.showOrganize(
+            this,
+            getString(R.string.organize_notify_title),
+            getString(R.string.organize_notify_text, "${first.title} ${first.detail}")
+        )
+    }
+
     override fun onUserInteraction() {
         super.onUserInteraction()
         SecurityManager.markActive(this)
@@ -374,6 +404,18 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         super.onResume()
         if (SecurityManager.needsPinUnlock(this)) {
             showPinUnlockDialog()
+        }
+    }
+
+    /**
+     * Notification tap (organize suggestion) jab app pehle se khuli ho:
+     * onCreate nahi chalta, is liye yahan extra parho.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("show_organize", false)) {
+            safeRun("organize-dialog") { showOrganizeSuggestion() }
         }
     }
 
@@ -398,6 +440,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         runOnUiThread {
+                            binding.statusText.text = getString(R.string.status_speaking)
                             binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
                             binding.waveform.setActive(true)
                         }
@@ -534,7 +577,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             progress = 0
             setPadding(48, 32, 48, 16)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = DialogHelper.builder(this)
             .setTitle(getString(R.string.offline_model_title))
             .setMessage(getString(R.string.model_downloading) + " (~$sizeMb MB)")
             .setView(progressBar)
@@ -542,6 +585,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .setCancelable(true)
             .create()
         dialog.show()
+        DialogHelper.darkWindow(dialog)
         helper.downloadModel(
             onProgress = { p -> runOnUiThread { progressBar.progress = p } },
             onDone = { ok ->
@@ -771,7 +815,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 if (!TokenStore.hasToken(this)) {
                     val msg = "Pehle settings me Raees token likhein"
                     addChatMessage("RAEES", msg)
-                    speak(msg)
+                    // Token ki yaad ek session me aik dafa: har voice query
+                    // par bolna "keys interrupting" jaisa lagta tha.
+                    if (!tokenNagShown) {
+                        tokenNagShown = true
+                        speak(msg)
+                    }
                     showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                     return
                 }
@@ -794,7 +843,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun showSmsConfirmDialog(number: String, text: String) {
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.sms_confirm))
             .setMessage("$number\n\n$text")
             .setPositiveButton("Bhejein") { _, _ ->
@@ -864,7 +913,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("PIN se confirm karein")
             .setView(pinInput)
             .setPositiveButton("Confirm karein") { _, _ ->
@@ -892,7 +941,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         val names = methods.map { it.second }.toTypedArray()
         val current = methods.indexOfFirst { it.first == SecurityManager.getConfirmMethod(this) }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("Sensitive confirm ka tareeqa")
             .setMessage(BiometricAuth.biometricStatusText(this))
             .setSingleChoiceItems(names, current) { dialog, which ->
@@ -910,11 +959,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             textSize = 16f
             setPadding(48, 24, 48, 24)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = DialogHelper.builder(this)
             .setTitle("Awaz verify karein")
             .setView(statusView)
             .setNegativeButton("Radd karein") { _, _ -> onResult(false) }
             .show()
+        DialogHelper.darkWindow(dialog)
         VoiceprintEngine.verify(this) { result ->
             runOnUiThread {
                 when (result) {
@@ -944,7 +994,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     /** Voiceprint enrollment: 3 dafa "Raees" bolein. */
     private fun showEnrollDialog() {
         if (!VoiceprintEngine.spkModelExists(this)) {
-            AlertDialog.Builder(this)
+            DialogHelper.builder(this)
                 .setTitle("Speaker model chahiye")
                 .setMessage("Voiceprint ke liye pehle 13 MB ka speaker model download hoga. WiFi par karein.")
                 .setPositiveButton("Download karein") { _, _ ->
@@ -976,7 +1026,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             textSize = 16f
             setPadding(48, 24, 48, 24)
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("Awaz enroll karein")
             .setView(statusView)
             .setNegativeButton("Radd karein", null)
@@ -1001,7 +1051,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(if (SecurityManager.hasPin(this)) "PIN change karein" else "App PIN set karein")
             .setView(pinInput)
             .setPositiveButton("Save karein") { _, _ ->
@@ -1029,7 +1079,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("App lock hai, PIN likhein")
             .setView(pinInput)
             .setCancelable(false)
@@ -1079,7 +1129,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     val verdict = if (entry.allowed) "allow" else "refuse"
                     "$date [${entry.who}] ${entry.action}: ${entry.detail} ($verdict)"
                 }
-                AlertDialog.Builder(this)
+                DialogHelper.builder(this)
                     .setTitle("Audit log")
                     .setMessage(text)
                     .setPositiveButton("Theek hai", null)
@@ -1121,7 +1171,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton("Intruder gallery dekhein") {
             showIntruderGalleryDialog()
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.intruder_title))
             .setView(layout)
             .setPositiveButton("Save karein") { _, _ ->
@@ -1156,7 +1206,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     val sent = if (r.sentToWhatsApp) "WhatsApp: bheja gaya" else "WhatsApp: nahi bheja"
                     "$date [${r.trigger}]$repeat, $photo, $shot, $sent"
                 }
-                AlertDialog.Builder(this)
+                DialogHelper.builder(this)
                     .setTitle(getString(R.string.intruder_gallery))
                     .setMessage(text)
                     .setPositiveButton("Aakhri wali WhatsApp par bhejein") { _, _ ->
@@ -1182,7 +1232,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 val count = IntruderEngine.unacknowledgedCount(this)
                 if (count > 0) {
                     runOnUiThread {
-                        AlertDialog.Builder(this)
+                        DialogHelper.builder(this)
                             .setTitle("Raees security alert")
                             .setMessage("Kisi ne aapke mobile ka access lene ki koshish ki thi ($count dafa). Intruder gallery me photo aur screenshot dekhein.")
                             .setPositiveButton("Gallery dekhein") { _, _ -> showIntruderGalleryDialog() }
@@ -1201,7 +1251,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         val langs = VoiceLanguages.ONLINE_LANGUAGES
         val names = langs.map { it.displayName }.toTypedArray()
         val current = langs.indexOf(VoiceLanguages.getOnlineLanguage(this)).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("Voice language (online)")
             .setSingleChoiceItems(names, current) { dialog, which ->
                 VoiceLanguages.setOnlineLanguage(this, langs[which].tag)
@@ -1217,7 +1267,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         val models = VoiceLanguages.OFFLINE_MODELS
         val names = models.map { "${it.displayName} (${it.sizeMb} MB)" }.toTypedArray()
         val current = models.indexOf(VoiceLanguages.getOfflineModel(this)).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle("Offline model language")
             .setMessage("Urdu, Punjabi aur Saraiki ka apna Vosk model nahi milta, is liye un ke liye Farsi model fallback hai. Saraiki ke liye Urdu fallback hai.")
             .setSingleChoiceItems(names, current) { dialog, which ->
@@ -1274,7 +1324,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(getString(R.string.btn_language)) {
             val langs = arrayOf("Urdu", "English")
             val current = if (LanguageHelper.getLocaleTag(this) == "en") 1 else 0
-            AlertDialog.Builder(this)
+            DialogHelper.builder(this)
                 .setTitle(getString(R.string.btn_language))
                 .setSingleChoiceItems(langs, current) { dialog, which ->
                     LanguageHelper.setLocale(this, if (which == 1) "en" else "ur")
@@ -1286,7 +1336,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(getString(R.string.btn_theme)) {
             val themes = arrayOf("System", "Dark", "Light")
             val current = ThemeHelper.getMode(this)
-            AlertDialog.Builder(this)
+            DialogHelper.builder(this)
                 .setTitle(getString(R.string.btn_theme))
                 .setSingleChoiceItems(themes, current) { dialog, which ->
                     ThemeHelper.setMode(this, which)
@@ -1397,7 +1447,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 Toast.makeText(this, "Device admin pehle se on hai", Toast.LENGTH_SHORT).show()
             }
         }
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.btn_settings))
             .setView(layout)
             .setPositiveButton("Save karein") { _, _ ->
@@ -1423,7 +1473,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         )
         val names = cats.map { it.second }.toTypedArray()
         val checked = cats.map { SafetyPolicy.isCategoryOn(this, it.first) }.toBooleanArray()
-        AlertDialog.Builder(this)
+        DialogHelper.builder(this)
             .setTitle(getString(R.string.automation_title))
             .setMessage(getString(R.string.automation_note))
             .setMultiChoiceItems(names, checked) { _, which, isChecked ->
