@@ -5,6 +5,11 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.10 changes (round 6 — home-app prefs cache + sahi din):
+# - skip_onboarding: likhne ke baad dobara force-stop (Pixel Launcher
+#   disable ke baad Raees home app hai; system use foran dobara start
+#   karta hai aur wo purani prefs cache kar leta hai).
+# - Step 10: clock Dec 4 14:01 par (alarm Dec 4 13:00 UTC ka hai).
 # v2.9 changes (round 5 — ANR loop ka hal + alarm window ka hal):
 # - Install ke baad Pixel Launcher disable (pm disable-user) — run #12
 #   mein "Wait" dabane ke chand second baad ANR wapas aa jata tha, is
@@ -141,6 +146,13 @@ skip_onboarding() {
   sleep 2
   adb shell run-as "$PKG" mkdir -p /data/data/com.raees.assistant/shared_prefs 2>/dev/null || echo "WARN: mkdir shared_prefs failed"
   adb shell "run-as $PKG sh -c 'echo PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiIHN0YW5kYWxvbmU9InllcyIgPz4KPG1hcD4KPGJvb2xlYW4gbmFtZT0ib25ib2FyZGVkIiB2YWx1ZT0idHJ1ZSIgLz4KPHN0cmluZyBuYW1lPSJzcGVlY2hfbGFuZyI+dXI8L3N0cmluZz4KPHN0cmluZyBuYW1lPSJ2b2ljZV9nZW5kZXIiPmF1dG88L3N0cmluZz4KPC9tYXA+Cg== | base64 -d > /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml'" 2>/dev/null && echo "onboarding skipped via prefs" || echo "WARN: prefs write failed, onboarding dikhega"
+  # v2.10: likhne ke BAAD dobara force-stop. Pixel Launcher disable ke
+  # baad Raees hi home app hai, is liye system force-stop ke foran baad
+  # LauncherActivity dobara start kar deta hai — wo process purani prefs
+  # (onboarded=false) cache kar leta hai aur `am start` usi ko milta hai.
+  # Dobara force-stop + 2s wait se home dobara NAYI file se start hota hai.
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  sleep 2
   adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_settings_v7.xml 2>/dev/null || echo "WARN: prefs readback failed"
 }
 
@@ -272,7 +284,7 @@ adb shell svc wifi enable >/dev/null 2>&1
 adb shell svc data enable >/dev/null 2>&1
 sleep 3
 
-echo "== 10 scheduled notification (clock past the 13:00 window) =="
+echo "== 10 scheduled notification (clock to Dec 4 14:01) =="
 # 13:00 wali ProactiveScheduler notification mic ke baghair bhi post
 # hoti hai — is se scheduler + icon dono check hote hain. Emulator ki
 # tareekh Dec 3 hai.
@@ -286,7 +298,7 @@ adb wait-for-device
 adb shell settings put global auto_time 0 >/dev/null 2>&1
 adb shell settings put global auto_timezone 0 >/dev/null 2>&1
 adb shell dumpsys alarm 2>/dev/null | grep -A6 "PROACTIVE" | head -n 12 || echo "WARN: no PROACTIVE alarm in dumpsys"
-adb shell date 120314012026.00 >/dev/null 2>&1 && echo "clock set to 14:01" || echo "WARN: clock set failed"
+adb shell date 120414012026.00 >/dev/null 2>&1 && echo "clock set to Dec 4 14:01" || echo "WARN: clock set failed"
 sleep 60
 dismiss_anr
 adb shell input swipe 540 0 540 1400 300
