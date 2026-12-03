@@ -1453,11 +1453,20 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun checkServerHealth() {
-        RaeesApi.health(TokenStore.getServer(this)) { ok ->
+        // Health check kabhi onCreate ko nahi maar sakta: 3 Dec ko khali
+        // server se yahin se crash hua tha. Fail ho to offline dikhao.
+        try {
+            RaeesApi.health(TokenStore.getServer(this)) { ok ->
+                runOnUiThread {
+                    isOnline = ok
+                    binding.serverText.text =
+                        if (ok) getString(R.string.status_online) else getString(R.string.status_offline)
+                }
+            }
+        } catch (e: Exception) {
             runOnUiThread {
-                isOnline = ok
-                binding.serverText.text =
-                    if (ok) getString(R.string.status_online) else getString(R.string.status_offline)
+                isOnline = false
+                binding.serverText.text = getString(R.string.status_offline)
             }
         }
     }
