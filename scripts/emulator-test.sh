@@ -5,11 +5,13 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
-# v2.7 changes (round 3 — Settings fix re-test + notification/offline sahi tareeqe se):
-# - Step 09: airplane mode ki bajaye svc wifi/data disable + cold start.
-# - Step 10: emulator clock 12:59 par set kar ke 13:00 wali scheduler
-#   notification ka wait — mic ke baghair bhi post hoti hai, is se
-#   scheduler + notification icon dono check hote hain.
+# v2.8 changes (round 4 — ANR dobara aane par retry + alarm check):
+# - dismiss_anr v2: 3 dafa retry; doosri dafa bhi mile to "Close app"
+#   (hung launcher mar kar dobara start hota hai). Har shot se pehle
+#   dobara dismiss.
+# - Step 10: clock set se pehle `dumpsys alarm | grep raees` (alarm
+#   scheduled hai ya nahi, kab ka hai), wait 90s se 180s (inexact alarm
+#   batch ho sakta hai).
 # - Main HUD tak pohanchne ke liye onboarding prefs se skip ki jati hai
 #   (debug APK, run-as se raees_settings_v7.xml mein onboarded=true).
 # - PacksActivity / ComposeHudActivity android:exported=false hain, is liye
@@ -95,14 +97,28 @@ dismiss_anr() {
   # "isn't responding" dialog screen par aa kar har tap aur dump block
   # karta hai (run #7: tamam dumps mein sirf ye dialog tha). Raees ka
   # ANR nahi hai — Pixel Launcher emulator ka apna system app hai.
-  # Dialog mile to "Wait" dabao taake wo recover ho jaye.
-  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
-  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 0
-  if grep -q "isn't responding" /tmp/dump.xml 2>/dev/null; then
-    echo "ANR dialog found, tapping Wait"
-    tap_text "Wait" || true
-    sleep 3
-  fi
+  # v2 (run #11): "Wait" ek dafa dabane se dialog wapas aa jata tha,
+  # is liye 3 dafa retry karo; doosri dafa bhi mile to "Close app" dabao
+  # (hung launcher mar jata hai, system use dobara start karta hai).
+  local i
+  for i in 1 2 3; do
+    adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
+    adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 0
+    if ! grep -q "isn't responding" /tmp/dump.xml 2>/dev/null; then
+      [ "$i" -gt 1 ] && echo "ANR cleared"
+      return 0
+    fi
+    if [ "$i" -eq 2 ]; then
+      echo "ANR dialog found again, tapping Close app"
+      tap_text "Close app" || true
+      sleep 5
+    else
+      echo "ANR dialog found, tapping Wait"
+      tap_text "Wait" || true
+      sleep 3
+    fi
+  done
+  echo "WARN: ANR still present after 3 tries"
 }
 
 grant_all() {
@@ -209,6 +225,7 @@ echo "== 07 settings dialog =="
 dismiss_anr
 tap_id btnSettings || echo "btnSettings tap failed"
 sleep 4
+dismiss_anr
 shot 07-settings
 dump_ui 07-settings
 adb shell input keyevent 4
@@ -218,6 +235,7 @@ echo "== 08 notification shade (always-listen foreground service) =="
 dismiss_anr
 tap_id switchAlwaysListen || echo "switchAlwaysListen tap failed"
 sleep 5
+dismiss_anr
 adb shell input swipe 540 0 540 1400 300
 sleep 3
 shot 08-notification-shade
@@ -247,12 +265,15 @@ echo "== 10 scheduled notification (clock to 12:59, wait for 13:00) =="
 # 13:00 wali ProactiveScheduler notification mic ke baghair bhi post
 # hoti hai — is se scheduler + icon dono check hote hain. Emulator ki
 # tareekh Dec 3 hai, is liye clock 12:59 par set karo.
+# v2.8: pehle alarm check karo (scheduled hai ya nahi), phir 180s wait
+# (inexact alarm batch ho sakta hai), phir shade + dumpsys.
 adb root >/dev/null 2>&1 || true
 adb wait-for-device
 adb shell settings put global auto_time 0 >/dev/null 2>&1
 adb shell settings put global auto_timezone 0 >/dev/null 2>&1
 adb shell date 120312592026.00 >/dev/null 2>&1 && echo "clock set to 12:59" || echo "WARN: clock set failed"
-sleep 90
+adb shell dumpsys alarm 2>/dev/null | grep -i -B1 -A2 "raees" | head -n 30 || echo "WARN: no raees alarm in dumpsys"
+sleep 180
 dismiss_anr
 adb shell input swipe 540 0 540 1400 300
 sleep 3
