@@ -58,7 +58,7 @@ class LauncherActivity : AppCompatActivity() {
     private var allApps: List<AppInfo> = emptyList()
     private lateinit var appAdapter: AppAdapter
     private lateinit var recentAdapter: RecentAdapter
-    private var torchOn = false
+    private var weatherLoaded = false
 
     private val widgetPickLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -136,7 +136,11 @@ class LauncherActivity : AppCompatActivity() {
         binding.launcherReactor.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
         }
+        binding.launcherMic.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+        }
         updateDate()
+        maybeAskDefaultLauncher()
     }
 
     override fun onStart() {
@@ -155,11 +159,28 @@ class LauncherActivity : AppCompatActivity() {
         loadRecent()
         loadFolders()
         updateDate()
+        loadWeather()
     }
 
     private fun updateDate() {
         val fmt = SimpleDateFormat(getString(R.string.date_format), Locale.getDefault())
         binding.launcherDate.text = fmt.format(Date())
+    }
+
+    /** Mausam (Rahim Yar Khan, Open-Meteo, koi key nahi). Offline ho to wahi likho. */
+    private fun loadWeather() {
+        if (weatherLoaded) return
+        Thread {
+            val w = OfflineUtils.weatherNow(this)
+            runOnUiThread {
+                if (w != null) {
+                    binding.launcherWeather.text = w
+                    weatherLoaded = true
+                } else {
+                    binding.launcherWeather.text = getString(R.string.launcher_weather_fail)
+                }
+            }
+        }.start()
     }
 
     // ---------------- Tiles ----------------
@@ -217,11 +238,14 @@ class LauncherActivity : AppCompatActivity() {
                 Toast.makeText(this, "Is phone me torch nahi hai", Toast.LENGTH_SHORT).show()
                 return
             }
-            torchOn = !torchOn
-            cm.setTorchMode(id, torchOn)
+            // Shared state: voice command (OfflineCommands.setTorch) bhi yahi
+            // parhta aur update karta hai, taake dono ka state aik ho.
+            val on = !TokenStore.isTorchOn(this)
+            cm.setTorchMode(id, on)
+            TokenStore.setTorchOn(this, on)
             Toast.makeText(
                 this,
-                if (torchOn) getString(R.string.cmd_flash_on) else getString(R.string.cmd_flash_off),
+                if (on) getString(R.string.cmd_flash_on) else getString(R.string.cmd_flash_off),
                 Toast.LENGTH_SHORT
             ).show()
         } catch (e: Exception) {
@@ -236,6 +260,34 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     // ---------------- Default launcher ----------------
+
+    private fun isDefaultLauncher(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            }
+        }
+        return false
+    }
+
+    /**
+     * Pehli dafa launcher khule aur default na ho to aik dafa clear dialog:
+     * steps batao aur button se requestDefaultLauncher chalao.
+     */
+    private fun maybeAskDefaultLauncher() {
+        if (isDefaultLauncher()) return
+        if (widgetPrefs().getBoolean("default_launcher_asked", false)) return
+        widgetPrefs().edit().putBoolean("default_launcher_asked", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.default_launcher_title))
+            .setMessage(getString(R.string.default_launcher_steps))
+            .setPositiveButton(getString(R.string.btn_set_default_launcher)) { _, _ ->
+                requestDefaultLauncher()
+            }
+            .setNegativeButton("Baad mein", null)
+            .show()
+    }
 
     private fun requestDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -287,8 +339,40 @@ class LauncherActivity : AppCompatActivity() {
             runOnUiThread {
                 allApps = apps
                 appAdapter.update(apps)
+                showAppGrid(apps)
             }
         }.start()
+    }
+
+    /** Mockup jaisa 4-column app grid: pehli 12 apps, icon upar naam neeche. */
+    private fun showAppGrid(apps: List<AppInfo>) {
+        binding.appGrid.removeAllViews()
+        val shown = apps.take(12)
+        val inflater = LayoutInflater.from(this)
+        shown.forEachIndexed { index, app ->
+            val cell = inflater.inflate(R.layout.item_app_grid, binding.appGrid, false) as ViewGroup
+            val icon = cell.findViewById<ImageView>(R.id.appIcon)
+            val name = cell.findViewById<TextView>(R.id.appName)
+            val sizePx = (48 * resources.displayMetrics.density).toInt()
+            icon.setImageDrawable(IconHelper.processIcon(this, app.icon, sizePx))
+            name.text = app.label
+            cell.setOnClickListener {
+                HapticHelper.tap(cell)
+                launchApp(app)
+            }
+            cell.setOnLongClickListener {
+                HapticHelper.longPress(cell)
+                showAppActions(app)
+                true
+            }
+            val row = index / 4
+            val col = index % 4
+            val params = GridLayout.LayoutParams(
+                GridLayout.spec(row), GridLayout.spec(col, 1f)
+            ).apply { width = 0 }
+            cell.layoutParams = params
+            binding.appGrid.addView(cell)
+        }
     }
 
     private fun loadRecent() {
