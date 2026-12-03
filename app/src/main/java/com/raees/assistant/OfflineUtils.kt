@@ -164,8 +164,10 @@ object OfflineUtils {
     }
 
     // ---------- Weather (online only, Open-Meteo, koi key nahi) ----------
-    // Returns "Rahim Yar Khan: 32C, saaf aasman" jaisa text, ya null offline ho.
-    fun weatherNow(context: Context, lat: Double = 28.42, lon: Double = 70.30): String? {
+    // WeatherInfo: text + WMO weather code (launcher icon ke liye).
+    data class WeatherInfo(val text: String, val code: Int)
+
+    fun weatherNow(context: Context, lat: Double = 28.42, lon: Double = 70.30): WeatherInfo? {
         return try {
             val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Asia%2FKarachi")
             val conn = url.openConnection() as HttpURLConnection
@@ -190,7 +192,7 @@ object OfflineUtils {
                 95 -> "toofan"
                 else -> "mausam maloom"
             }
-            "Abhi $temp C, $cond, nami $hum%, hawa $wind km/h (Open-Meteo, online)"
+            WeatherInfo("Abhi $temp C, $cond, nami $hum%, hawa $wind km/h (Open-Meteo, online)", code)
         } catch (e: Exception) {
             null
         }
