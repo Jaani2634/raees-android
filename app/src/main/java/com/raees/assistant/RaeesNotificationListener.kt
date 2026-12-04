@@ -1,5 +1,6 @@
 package com.raees.assistant
 
+import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -14,13 +15,17 @@ class RaeesNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         // v0.1.7 fix round 3: badge count har notification par, chahe
-        // title/text khaali ho. Shell se post ki hui notification ka
-        // title/text khaali hota hai, phir bhi wo unread hai. Is liye
-        // count pehle barhao; khaali title/text ka guard sirf history
+        // title/text khaali ho. Khaali title/text ka guard sirf history
         // list (NotificationStore.add) ke liye hai, count ke liye nahi.
-        // Run #50 mein yahi guard count se pehle return kar raha tha,
-        // is liye notification aane ke baad bhi koi badge nahi bana tha.
-        if (sbn.packageName != packageName) {
+        // v0.1.7 fix round 5: apne package ki notifications bhi count
+        // hoti hain (pehle `sbn.packageName != packageName` ki wajah se
+        // nahi hoti thi, is liye BadgeTestActivity se post ki hui
+        // notification par bhi badge nahi banta tha). Sirf ongoing
+        // (foreground service jesi persistent) notifications count
+        // nahi, warna VoiceService ki hamesha wali notification Raees
+        // icon par mustaqil badge laga deti. System dots ka bhi yehi
+        // rule hai: ongoing notification par dot nahi banta.
+        if (!isOngoing(notification)) {
             NotificationStore.incrementCount(sbn.packageName)
         }
         val extras = notification.extras
@@ -40,7 +45,11 @@ class RaeesNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
         NotificationStore.removeByKey(key)
-        if (sbn.packageName != packageName) {
+        // Jo notification count hui thi, usi ka count kam karo:
+        // ongoing wali kabhi count nahi hui thi, is liye us ki
+        // decrement bhi nahi.
+        val notification = sbn.notification ?: return
+        if (!isOngoing(notification)) {
             NotificationStore.decrementCount(sbn.packageName)
         }
     }
@@ -48,14 +57,23 @@ class RaeesNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         // Dobara connect ho to counts dobara banao (boot par 0 se shuru).
+        // Ongoing notifications is mein bhi nahi gini jati (upar dekho).
         try {
             for (sbn in activeNotifications ?: emptyArray()) {
-                if (sbn.packageName != packageName) {
+                val n = sbn.notification ?: continue
+                if (!isOngoing(n)) {
                     NotificationStore.setCount(sbn.packageName, NotificationStore.count(sbn.packageName) + 1)
                 }
             }
         } catch (e: Exception) {
         }
+    }
+
+    /** Ongoing notification (foreground service jesi persistent status). */
+    private fun isOngoing(notification: Notification): Boolean {
+        val flags = notification.flags
+        return (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+            (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
     }
 }
 
@@ -72,7 +90,9 @@ object NotificationStore {
     private const val MAX_ITEMS = 10
 
     // v0.1.7 badges: package -> unread count. Sirf is session ke liye,
-    // boot par 0 se shuru hota hai. Raees ki apni notifications count nahi.
+    // boot par 0 se shuru hota hai. Apne package ki notifications bhi
+    // count hoti hain (round 5 se), sirf ongoing (foreground service
+    // jesi persistent) notifications count nahi hoti.
     private val counts = HashMap<String, Int>()
 
     // v0.1.7 fix round 2: launcher ko live batana ke count badla, taake
