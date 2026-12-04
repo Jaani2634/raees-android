@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.1.7 live wallpaper info: Raees reactor live wallpaper. -->
+<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/live_wallpaper_desc"
+    android:thumbnail="@drawable/ic_raees"
+    android:settingsActivity="com.raees.assistant.LauncherActivity" />
