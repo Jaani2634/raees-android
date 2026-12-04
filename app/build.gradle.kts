@@ -12,8 +12,8 @@ android {
         applicationId = "com.raees.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.3.7"
+        versionCode = 11
+        versionName = "0.3.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // v0.1.7: Sherpa-ONNX native libs sirf phone ABIs ke liye.
         // x86/x86_64 emulator ke liye nahi, APK 80 MB halka rehta hai.
@@ -97,6 +97,14 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     // Fingerprint confirmation (BiometricPrompt) sensitive kaam se pehle.
     implementation("androidx.biometric:biometric:1.1.0")
+    // v0.1.8 Stage 2: openWakeWord (Apache 2.0, Maven Central) — custom
+    // "Raees" wake word, on-device. Model files (raees.onnx +
+    // melspectrogram.onnx + embedding_model.onnx) Colab se train hokar
+    // aayengi; jab tak nahi, Vosk keyword mode fallback chalta hai.
+    implementation("xyz.rementia:openwakeword:0.1.4")
+    // v0.1.8 Stage 2: coroutines (Flow collect, wake word engine).
+    // Version Room 2.6.1 / WorkManager 2.9.0 ke sath match karta hai.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
