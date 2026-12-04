@@ -14,4 +14,14 @@
     <color name="jarvis_green">#00E676</color>
     <color name="jarvis_red">#FF5252</color>
     <color name="jarvis_line">#12303F</color>
+    <!-- v0.1.7 color themes: 4 accents, ThemeHelper se chunte hain.
+         Cyan = default, Amber Gold, Emerald Green, Crimson Red. -->
+    <color name="jarvis_accent_amber">#FFB300</color>
+    <color name="jarvis_accent_emerald">#00E676</color>
+    <color name="jarvis_accent_crimson">#FF1744</color>
+    <!-- v0.1.7 wallpapers: static collection ke gradient rang. -->
+    <color name="wallpaper_teal">#062A33</color>
+    <color name="wallpaper_amber_dark">#2A1A02</color>
+    <color name="wallpaper_green_dark">#022A1A</color>
+    <color name="wallpaper_red_dark">#2A0208</color>
 </resources>
