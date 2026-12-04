@@ -2,9 +2,16 @@ name: Emulator Sandbox Test
 
 # GitHub sandbox: emulator GitHub ke runner par chalta hai (KVM hai),
 # is liye boot 1-2 minute mein hota hai, local VM ki tarah ghante nahi.
-# Har screen ka screenshot le kar artifacts/v0.1.6-shots branch par push
+# Har screen ka screenshot le kar artifacts/v0.1.7-shots branch par push
 # karta hai. Koi public release nahi banti. Ye branch TEMPORARY hai,
 # review ke baad delete karni hai.
+#
+# TEST BUILD NOTE (v0.1.7): is workflow me 1 GB brain model download
+# NAHI hota, is liye test APK halka (~320 MB) rehta hai aur emulator
+# tez chalta hai. Test build me brain model ki jagah LiteBrain chalta
+# hai, aur bundled Vosk + Piper packs phir bhi verify hote hain.
+# FULL build (build-apk.yml) me model download hota hai aur APK ~1.4 GB
+# banta hai. Dono ka farq plan file Section 12 me likha hai.
 on:
   push:
     branches: [main]
@@ -63,11 +70,11 @@ jobs:
           if [ ! -d emulator-shots ] || [ -z "$(ls -A emulator-shots)" ]; then echo "no screenshots, nothing to push"; exit 0; fi
           git config user.name "raees-builder"
           git config user.email "builder@raees.local"
-          git checkout --orphan artifacts/v0.1.6-shots
+          git checkout --orphan artifacts/v0.1.7-shots
           git rm -rf . --quiet || true
           mkdir -p shots
           cp emulator-shots/*.png shots/ 2>/dev/null || true
           cp emulator-shots/*.xml shots/ 2>/dev/null || true
           git add shots
-          git commit -m "Raees v0.1.6 emulator screenshots (temporary, delete after review)"
-          git push -f origin artifacts/v0.1.6-shots
+          git commit -m "Raees v0.1.7 emulator screenshots (temporary, delete after review)"
+          git push -f origin artifacts/v0.1.7-shots
