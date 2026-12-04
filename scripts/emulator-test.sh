@@ -21,6 +21,28 @@
 #   Aakhir mein notification cancel karo aur page 1 par wapas jao
 #   (step 23 ki page-1 shot theek aaye).
 #
+# v2.16 changes (fix round 6 - badges PROVE karo + test-flow fixes):
+# - Badges: BadgeTestActivity + showBadgeTest mein Log.d lines (tag
+#   RaeesBadgeTest) taake Run #56 wali gumshudgi tay ho sake (activity
+#   start hui thi, lekin "Badge test" record dumpsys mein nahi mila).
+#   Step 22 ab teeno saboot log karta hai: (a) logcat mein
+#   RaeesBadgeTest lines, (b) `cmd notification list` ka asal output,
+#   (c) notification shade ki shot 22-shade + dump. Koi aik bhi saboot
+#   mile to post prove hui aur badge check aage barhta hai.
+# - Step 19: widget picker ab close_widget_picker se band hota hai
+#   (aik back kaafi nahi tha, Run #56 mein picker step 21 tak khula tha).
+# - Step 21: double-tap se pehle picker band + launcher scroll-to-top
+#   (neeche scrolled state mein y=200 par grid icon aa jata tha, Run
+#   #53 mein Chrome icon par tap laga tha). Gesture ke baad saaf verdict
+#   line: lock attempt log mein mile to "lock attempt logged", warna
+#   "cannot test in emulator, real phone check" (app FAIL nahi).
+# - Step 15b/15d: applied shots settings dialog BAND hone ke baad +
+#   scroll-to-top, taake 5-column/64dp grid saaf dikhe (Run #56 mein
+#   dialog khula tha aur grid nazar hi nahi aaya). Grid prefs verify
+#   line bhi hai (grid_cols / icon_size_dp).
+# - Step 23: swipe se pehle scroll-to-top (homePager bounds na milne
+#   ki wajah scrolled-down state thi); bounds phir bhi na milen to
+#   23b shot phir bhi lo, khaali skip nahi.
 # v2.14 changes (fix round 4 — sirf step 22 badges, test only):
 # - Post syntax AOSP API 34 source se tay (NotificationShellCmd.java,
 #   android-14.0.0_r1): `post [flags] <tag> <text>`; -t/--title =
@@ -290,6 +312,42 @@ scroll_tap_text() {
   done
   echo "scroll_tap_text: '$1' NOT FOUND after scrolling"
   return 1
+}
+
+scroll_to_top() {
+  # v2.16: Launcher ScrollView ko upar le jao (step 15/21/22/23).
+  # Neeche scrolled state mein homePager aur grid dump mein aate hi
+  # nahi (Run #56: homePager bounds nahi mile, 15b/15d mein grid nahi
+  # dikha) aur y=200 par grid icon aa jata hai (Run #53: double-tap
+  # Chrome icon par laga tha). Neeche se upar swipe content ko neeche
+  # le jata hai, matlab list ke upar wali taraf.
+  local i
+  for i in 1 2 3; do
+    adb shell input swipe 540 600 540 1800 300
+    sleep 1
+    dismiss_anr
+  done
+}
+
+close_widget_picker() {
+  # v2.16: Step 19 ke baad "Choose widget" picker band karo. Aik back
+  # kaafi nahi tha (Run #56: picker step 21 ki shot mein bhi khula tha,
+  # is liye double-tap picker par laga, launcher par nahi). Dump mein
+  # "Choose widget" na dikhe to band samjho.
+  local i
+  for i in 1 2 3; do
+    adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
+    adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 0
+    if ! grep -q "Choose widget" /tmp/dump.xml 2>/dev/null; then
+      echo "widget picker closed"
+      return 0
+    fi
+    echo "widget picker still open, pressing back ($i/3)"
+    adb shell input keyevent 4
+    sleep 2
+    dismiss_anr
+  done
+  echo "WARN: widget picker still open after 3 backs"
 }
 
 first_icon_coords() {
@@ -701,11 +759,20 @@ dump_ui 15-grid-picker
 tap_visible_text "5 columns" || echo "5 columns tap failed"
 sleep 4
 dismiss_anr
+# v2.16: applied shot dialog BAND hone ke baad lo (Run #56 mein dialog
+# khula tha, grid nazar hi nahi aaya). Back se dialog band karo, phir
+# launcher kholo aur upar scroll karo taake grid dump mein aaye.
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
+scroll_to_top
 shot 15b-grid-5-applied
 dump_ui 15b-grid-5-applied
+echo "grid_cols in prefs:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "grid_cols" || echo "WARN: grid_cols not found in prefs"
 open_launcher_settings || echo "launcher settings reopen failed"
 tap_visible_text "ICON SIZE" || echo "Icon size button tap failed"
 sleep 3
@@ -715,12 +782,19 @@ dump_ui 15c-icon-size-picker
 tap_visible_text "64dp" || echo "64dp tap failed"
 sleep 4
 dismiss_anr
+# v2.16: 15b jesa, applied shot dialog band hone ke baad + scroll-to-top.
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
+scroll_to_top
 shot 15d-icon-64-applied
 dump_ui 15d-icon-64-applied
-# 4 columns + 48dp wapas lao (restore, shot nahi — aage wale shots
+echo "icon_size_dp in prefs:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "icon_size_dp" || echo "WARN: icon_size_dp not found in prefs"
+# 4 columns + 48dp wapas lao (restore, shot nahi, aage wale shots
 # mein grid wapas default nazar aayega).
 open_launcher_settings || echo "launcher settings reopen failed"
 tap_visible_text "GRID AUR ICON SIZE" || echo "Grid button tap failed"
@@ -833,8 +907,10 @@ sleep 5
 dismiss_anr
 shot 19-widget-picker
 dump_ui 19-widget-picker
-adb shell input keyevent 4
-sleep 2
+# v2.16: picker ko band karo (aik back kaafi nahi tha, Run #56 mein
+# picker step 21 ki shot mein bhi khula tha). Agar picker band na ho
+# to step 21 ka double-tap picker par lagta hai, launcher par nahi.
+close_widget_picker
 
 echo "== 20 backup JSON (v0.1.7) =="
 adb shell am start -n "$PKG/.MainActivity"
@@ -887,11 +963,17 @@ fi
 echo "== 21 double-tap lock (v0.1.7) =="
 # Double-tap lock default ON hai. Emulator mein Accessibility service
 # aur device admin dono off hote hain, is liye asal screen-off ki
-# bajaye "Lock ke liye pehle Accessibility..." toast aane ki umeed hai —
+# bajaye "Lock ke liye pehle Accessibility..." toast aane ki umeed hai,
 # toast + dump hi saboot hai, real screen-off sirf asli phone par.
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
 dismiss_anr
+# v2.16: pehle picker band hai ya nahi check karo (step 19 se khula reh
+# gaya to double-tap picker par lagta hai, launcher par nahi, Run #56).
+# Phir launcher upar scroll karo: neeche scrolled state mein y=200 par
+# grid icon aa jata hai (Run #53 mein Chrome icon par tap laga tha).
+close_widget_picker
+scroll_to_top
 adb shell input tap 540 200
 sleep 0.1
 adb shell input tap 540 200
@@ -899,7 +981,13 @@ sleep 3
 dismiss_anr
 shot 21-double-tap-lock
 dump_ui 21-double-tap-lock
-adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
+LOCK_LOG=$(adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true)
+echo "$LOCK_LOG"
+if [ -n "$LOCK_LOG" ]; then
+  echo "double-tap lock: lock attempt logged"
+else
+  echo "double-tap lock: gesture sent, no lock attempt in log - cannot test in emulator, real phone check"
+fi
 
 echo "== 22 notification badges (v0.1.7 fix round 5) =="
 # Shell-post rasta 3 rounds se kaam nahi kar raha, is liye hata diya:
@@ -951,9 +1039,28 @@ fi
 echo "posting badge test notification via BadgeTestActivity"
 adb shell am start -n "$PKG/.BadgeTestActivity" 2>&1 | head -n 3
 sleep 3
-# 4) Verify: notification waqai active hai? dumpsys mein "Badge test"
-# title dhoondo (retry loop, 3 dafa, 2s gap). Agar record nahi to
-# step FAIL likho aur badge check par mat jao.
+# 4) Verify, teeno saboot (v2.16): Run #56 mein sirf dumpsys grep tha
+# aur post ka faisla hi nahi ho saka. Ab: (a) logcat mein
+# BadgeTestActivity ki lines (onCreate/post/cancel), (b) `cmd
+# notification list` ka asal output, (c) notification shade ki shot +
+# dump. Koi aik bhi saboot mile to post prove hui.
+echo "--- RaeesBadgeTest logcat ---"
+adb logcat -d 2>/dev/null | grep "RaeesBadgeTest" | tail -n 20 || echo "no RaeesBadgeTest lines in logcat"
+echo "--- cmd notification list (raw) ---"
+LIST_OUT=$(adb shell cmd notification list 2>&1 || true)
+echo "$LIST_OUT"
+echo "--- end notification list ---"
+expand_shade
+shot 22-shade
+dump_ui 22-shade
+collapse_shade
+SHADE_OK=""
+if grep -qi "Badge test" "$SHOTS/22-shade.xml" 2>/dev/null; then
+  SHADE_OK="yes"
+  echo "badge test notification visible in shade"
+else
+  echo "badge test notification NOT in shade dump"
+fi
 POST_OK=""
 for i in 1 2 3; do
   if adb shell dumpsys notification 2>/dev/null | grep -qi "Badge test"; then
@@ -963,8 +1070,18 @@ for i in 1 2 3; do
   fi
   sleep 2
 done
+if [ -n "$SHADE_OK" ]; then
+  POST_OK="yes"
+  echo "badge test notification proved via shade"
+fi
+case "$LIST_OUT" in
+  *9001*)
+    POST_OK="yes"
+    echo "badge test notification in list (id 9001)"
+    ;;
+esac
 if [ -z "$POST_OK" ]; then
-  echo "FAIL: badge test notification not posted (no record after retries)"
+  echo "FAIL: badge test notification not posted (no record in dumpsys, list, or shade)"
   echo "badge check skipped: notification hi nahi aayi, is liye badge ka faisla nahi ho sakta"
 else
   adb shell dumpsys notification 2>/dev/null | grep -i -B2 -A2 "Badge test" | head -n 12 || true
@@ -973,6 +1090,7 @@ else
   adb shell am start -n "$PKG/.LauncherActivity"
   sleep 5
   dismiss_anr
+  scroll_to_top
   B=$(pager_bounds || true)
   if [ -z "$B" ]; then
     echo "WARN: homePager bounds not found, cannot swipe to page 2"
@@ -1045,11 +1163,18 @@ echo "== 23 homepage pages swipe + dots (v0.1.7 fix round 2) =="
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
 dismiss_anr
+# v2.16: swipe se pehle scroll-to-top (Run #56 mein launcher scrolled
+# down tha, is liye homePager bounds nahi mile aur 23b bana hi nahi).
+scroll_to_top
 shot 23-home-page1
 dump_ui 23-home-page1
 B=$(pager_bounds || true)
 if [ -z "$B" ]; then
   echo "WARN: homePager bounds not found, cannot swipe pages"
+  # v2.16: bounds na milen to bhi 23b shot lo (khaali skip nahi), taake
+  # grading ke paas saboot ho ke page 2 dikha ya nahi.
+  shot 23b-home-page2
+  dump_ui 23b-home-page2
 else
   set -- $B
   CY=$(( ($2 + $4) / 2 ))
