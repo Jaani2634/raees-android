@@ -13,6 +13,16 @@ class RaeesNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
+        // v0.1.7 fix round 3: badge count har notification par, chahe
+        // title/text khaali ho. Shell se post ki hui notification ka
+        // title/text khaali hota hai, phir bhi wo unread hai. Is liye
+        // count pehle barhao; khaali title/text ka guard sirf history
+        // list (NotificationStore.add) ke liye hai, count ke liye nahi.
+        // Run #50 mein yahi guard count se pehle return kar raha tha,
+        // is liye notification aane ke baad bhi koi badge nahi bana tha.
+        if (sbn.packageName != packageName) {
+            NotificationStore.incrementCount(sbn.packageName)
+        }
         val extras = notification.extras
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = extras.getCharSequence("android.text")?.toString().orEmpty()
@@ -25,10 +35,6 @@ class RaeesNotificationListener : NotificationListenerService() {
                 time = sbn.postTime
             )
         )
-        // v0.1.7 badges: har app ka unread count.
-        if (sbn.packageName != packageName) {
-            NotificationStore.incrementCount(sbn.packageName)
-        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
