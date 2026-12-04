@@ -97,6 +97,16 @@
             android:name=".PacksActivity"
             android:exported="false"
             android:label="Additional Functions Download" />
+
+        <!-- v0.1.7 fix round 5: badge test trigger, sirf debug builds.
+             exported=false, koi intent-filter nahi, sirf adb shell se
+             khulti hai. Release build mein kuch nahi karti. -->
+        <activity
+            android:name=".BadgeTestActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".OnboardingActivity"
             android:exported="false"
