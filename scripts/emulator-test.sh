@@ -5,6 +5,19 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.12 changes (round 8 — homepage paged grid + fix round 2):
+# - Step 14: font Rajdhani lagao (Orbitron nahi — brand pehle se Orbitron
+#   hai, is liye Orbitron select karne par kuch badalta hi nahi tha;
+#   Rajdhani se brand + labels ka farq dikhega), phir System default
+#   wapas lao.
+# - Step 20: 20b shot ab alag hai (SAVE ke baad wapas settings screen),
+#   backup JSON ka poora content log mein + keys ki ginti.
+# - Step 22: calendar package pehle dhoondo (emulator mein Google
+#   Calendar nahi hota), phir us par notification post karo + dumpsys
+#   se verify karo; badge live-refresh fix ke sath grid foran update hota hai.
+# - Steps 23-25: homepage pages swipe + dots, homepage se app kholo +
+#   wapas, dialog contrast shot.
+#
 # v2.11 changes (round 7 — HUD button fix + Stage 1 coverage):
 # - tap_visible_id / tap_visible_text / scroll_tap_id / scroll_tap_text:
 #   run #42 mein uiautomator dump mein fold ke neeche wale nodes hote hi
@@ -230,6 +243,28 @@ for node in tree.iter('node'):
             if y1 >= 200 and y2 <= 2280 and (y2 - y1) >= 40:
                 print((x1 + x2) // 2, (y1 + y2) // 2)
                 raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+}
+
+pager_bounds() {
+  # Homepage ViewPager2 ke bounds print karo: "x1 y1 x2 y2".
+  # Step 23 (page swipe) is se swipe ke coordinates nikalta hai.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PYEOF'
+import re, xml.etree.ElementTree as ET
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    raise SystemExit(1)
+for node in tree.iter('node'):
+    if node.get('resource-id', '').endswith('id/homePager'):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            print(' '.join(m.groups()))
+            raise SystemExit(0)
 raise SystemExit(1)
 PYEOF
 }
@@ -554,22 +589,37 @@ tap_visible_text "Cyan (default)" || echo "Cyan restore tap failed"
 sleep 6
 dismiss_anr
 
-echo "== 14 font picker + apply (v0.1.7) =="
+echo "== 14 font picker + apply (v0.1.7 fix round 2) =="
+# Rajdhani lagao — brand pehle se Orbitron hai, is liye Orbitron select
+# karne par brand pixel-identical rehta tha (Run #44). Rajdhani se brand
+# + labels ka farq dikhna chahiye (fix round 2: FontHelper.applyBrand
+# ab Rajdhani/Exo 2 ko brand par bhi lagata hai).
 open_launcher_settings || echo "launcher settings open failed"
 tap_visible_text "FONT" || echo "Font button tap failed"
 sleep 3
 dismiss_anr
 shot 14-font-picker
 dump_ui 14-font-picker
-# Orbitron (sci-fi) lagao — recreate() hota hai.
-tap_visible_text "Orbitron (sci-fi)" || echo "Orbitron tap failed"
+tap_visible_text "Rajdhani" || echo "Rajdhani tap failed"
 sleep 6
 dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
 dismiss_anr
-shot 14b-font-orbitron-applied
-dump_ui 14b-font-orbitron-applied
+shot 14b-font-rajdhani-applied
+dump_ui 14b-font-rajdhani-applied
+echo "font in prefs:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "font" || echo "WARN: font not found in prefs"
+# System default wapas lao, taake aage wale shots default look mein hon.
+open_launcher_settings || echo "launcher settings reopen failed"
+tap_visible_text "FONT" || echo "Font button tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "System default" || echo "System default tap failed"
+sleep 4
+dismiss_anr
+adb shell input keyevent 4
+sleep 2
 
 echo "== 15 grid + icon size (v0.1.7) =="
 open_launcher_settings || echo "launcher settings open failed"
@@ -725,10 +775,13 @@ dump_ui 20a-backup-picker
 tap_visible_text "SAVE" || tap_visible_text "Save" || echo "SAVE button tap failed"
 sleep 4
 dismiss_anr
+# v2.12: 20b pehle 20a ki duplicate thi (picker wesi hi khuli rehti thi).
+# Ab pehle wapas jao (settings screen), phir shot lo — alag screen.
+adb shell input keyevent 4
+sleep 3
+dismiss_anr
 shot 20b-backup-done
 dump_ui 20b-backup-done
-adb shell input keyevent 4
-sleep 2
 echo "backup file check:"
 adb shell ls -l /sdcard/Download/raees-backup.json /sdcard/Documents/raees-backup.json 2>/dev/null || echo "WARN: backup file not found in Download/Documents"
 BACKUP_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
@@ -737,7 +790,14 @@ if [ -z "$BACKUP_FILE" ]; then
 fi
 if [ -n "$BACKUP_FILE" ]; then
   echo "backup file: $BACKUP_FILE"
-  adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -o '"\(accent\|font\|hidden_apps\|icon_pack\|wallpaper_choice\|grid_cols\|badges_on\|double_tap_lock\)"[^,]*' || echo "WARN: expected keys missing in backup JSON"
+  # v2.12: poora JSON content log mein, taake checker keys + values
+  # dekh sake (Run #44 mein content verify hi nahi hua tha).
+  echo "BACKUP_JSON_BEGIN"
+  adb shell cat "$BACKUP_FILE" 2>/dev/null || echo "WARN: backup file read failed"
+  echo "BACKUP_JSON_END"
+  KEYS_OK=$(adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -c '"accent"\|"font"\|"hidden_apps"\|"icon_pack"\|"wallpaper_choice"\|"grid_cols"')
+  echo "backup keys found: $KEYS_OK / 6 (accent, font, hidden_apps, icon_pack, wallpaper_choice, grid_cols)"
+  adb pull "$BACKUP_FILE" "$SHOTS/20b-backup.json" >/dev/null 2>&1 && echo "backup pulled: 20b-backup.json" || true
 else
   echo "WARN: no backup file to verify"
 fi
@@ -759,16 +819,23 @@ shot 21-double-tap-lock
 dump_ui 21-double-tap-lock
 adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
 
-echo "== 22 notification badges (v0.1.7) =="
+echo "== 22 notification badges (v0.1.7 fix round 2) =="
 # Notification listener ko secure setting se on karo (emulator mein
 # user ko Settings mein ja kar on karna parta hai, yahan adb se hota hai),
 # phir Calendar ke liye test notification post karo, phir launcher grid
 # mein badge (amber dot + count) dekho.
 adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null && echo "notification listener enabled" || echo "WARN: listener enable failed"
 sleep 3
+# v2.12: pehle calendar package dhoondo. Emulator mein Google Calendar
+# nahi hota (Run #44 mein post shayad isi liye fail hui thi — package
+# hi nahi tha). Jo calendar mile us par post karo.
+CAL_PKG=$(adb shell pm list packages 2>/dev/null | grep -i "calendar" | head -n 1 | sed 's/package://' | tr -d '\r')
+if [ -z "$CAL_PKG" ]; then CAL_PKG="com.android.calendar"; fi
+echo "badge test package: $CAL_PKG"
 adb shell cmd notification help 2>&1 | head -n 15 || true
-adb shell cmd notification post -t raees-badge-test --title "Badge test" --text "Raees badge check" com.google.android.calendar 2>&1 || adb shell cmd notification post com.google.android.calendar "Badge test" 2>&1 || echo "WARN: notification post failed"
+adb shell cmd notification post -t raees-badge-test --title "Badge test" --text "Raees badge check" "$CAL_PKG" 2>&1 || adb shell cmd notification post "$CAL_PKG" "Badge test" 2>&1 || echo "WARN: notification post failed"
 sleep 3
+adb shell dumpsys notification 2>/dev/null | grep -i "raees-badge-test" | head -n 3 || echo "WARN: badge test notification not in dumpsys"
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
 dismiss_anr
@@ -789,6 +856,72 @@ for node in tree.iter('node'):
 if not found:
     print('no badgeCount nodes in dump (no badges shown)')
 PYEOF
+
+echo "== 23 homepage pages swipe + dots (v0.1.7 fix round 2) =="
+# Home par saari apps pages mein hain (ViewPager2). Page 1 ka shot,
+# phir pager par swipe kar ke page 2, dots indicator, phir wapas page 1.
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+shot 23-home-page1
+dump_ui 23-home-page1
+B=$(pager_bounds || true)
+if [ -z "$B" ]; then
+  echo "WARN: homePager bounds not found, cannot swipe pages"
+else
+  set -- $B
+  CY=$(( ($2 + $4) / 2 ))
+  X1=$(( $1 + ($3 - $1) * 85 / 100 ))
+  X2=$(( $1 + ($3 - $1) * 15 / 100 ))
+  echo "swiping pager left: $X1 $CY -> $X2 $CY"
+  adb shell input swipe $X1 $CY $X2 $CY 400
+  sleep 3
+  dismiss_anr
+  shot 23b-home-page2
+  dump_ui 23b-home-page2
+  echo "swiping pager right (back to page 1)"
+  adb shell input swipe $X2 $CY $X1 $CY 400
+  sleep 3
+  dismiss_anr
+  shot 23c-home-page1-back
+  dump_ui 23c-home-page1-back
+fi
+
+echo "== 24 open app from homepage + back (v0.1.7 fix round 2) =="
+# Homepage ke pehle page se app kholo (slide transition), phir back.
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+ICON_COORDS=$(first_icon_coords || true)
+if [ -z "$ICON_COORDS" ]; then
+  echo "WARN: no visible home icon to tap"
+else
+  echo "tapping first home icon at $ICON_COORDS"
+  adb shell input tap $ICON_COORDS
+  sleep 5
+  dismiss_anr
+  shot 24-app-opened
+  dump_ui 24-app-opened
+  adb shell input keyevent 4
+  sleep 3
+  dismiss_anr
+  shot 24b-back-to-launcher
+  dump_ui 24b-back-to-launcher
+fi
+
+echo "== 25 dialog contrast (v0.1.7 fix round 2) =="
+# Color theme dialog ke option texts halke hone chahiye (fix round 2:
+# textColorAlertDialogListItem = jarvis_text). Shot se visual check.
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "COLOR THEME" || echo "Color theme button tap failed"
+sleep 3
+dismiss_anr
+shot 25-dialog-contrast
+dump_ui 25-dialog-contrast
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+sleep 2
 
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
