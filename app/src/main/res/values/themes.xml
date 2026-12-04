@@ -19,6 +19,13 @@
         <item name="android:windowBackground">@color/jarvis_bg</item>
         <item name="android:textColorPrimary">@color/jarvis_text</item>
         <item name="android:textColorSecondary">@color/jarvis_text_dim</item>
+        <!-- v0.1.7 fix round 2: list item text (setItems / setSingleChoiceItems)
+             ka rang. Ye na ho to AppCompat ka default dark grey aata hai jo
+             kaale background par parha nahi jata (Run #44: Icon pack, Color
+             theme, Font, Wallpaper dialogs). jarvis_text #D6F4FF ka contrast
+             bg #02080F par 15:1 se upar hai (7:1 rule se upar). -->
+        <item name="textColorAlertDialogListItem">@color/jarvis_text</item>
+        <item name="android:textColorAlertDialogListItem">@color/jarvis_text</item>
         <item name="colorPrimary">@color/jarvis_cyan</item>
         <item name="colorAccent">@color/jarvis_cyan</item>
         <item name="buttonBarPositiveButtonStyle">@style/RaeesDialogButtonPositive</item>

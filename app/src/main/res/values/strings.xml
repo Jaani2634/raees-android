@@ -40,6 +40,7 @@
     <string name="launcher_weather_loading">Loading weather…</string>
     <string name="launcher_weather_fail">Weather nahi mila</string>
     <string name="quick_apps">Quick apps</string>
+    <string name="home_apps">Apps</string>
     <string name="default_launcher_title">Raees ko default launcher banayein</string>
     <string name="default_launcher_steps">Raees ko poora launcher banane ke liye: neeche Set default launcher dabayein, phir Raees chunein, phir Home dabayein to Raees launcher khulega.</string>
     <string name="call_confirm">Make a call?</string>
