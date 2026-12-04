@@ -1111,9 +1111,11 @@ else
   dump_ui 22-badges
   python3 - <<'PYEOF'
 import xml.etree.ElementTree as ET
-# Raees cell dhoondo (appName "Raees"), phir us ke cell mein badgeCount
-# node check karo. GONE badge dump mein hota hi nahi, is liye node ka
-# hona + text hi badge ka saboot hai.
+# Raees cell dhoondo (appName "Raees: Jarvis ai", installed label;
+# startswith is liye ke label grid mein wrap/truncate bhi ho to match
+# na toote), phir us ke cell mein badgeCount node check karo. GONE
+# badge dump mein hota hi nahi, is liye node ka hona + text hi badge
+# ka saboot hai.
 try:
     tree = ET.parse('emulator-shots/22-badges.xml')
 except Exception as e:
@@ -1127,7 +1129,7 @@ for p in root.iter():
 raees_badge = None
 raees_found = False
 for node in root.iter('node'):
-    if node.get('resource-id', '').endswith('id/appName') and (node.get('text') or '').strip() == 'Raees':
+    if node.get('resource-id', '').endswith('id/appName') and (node.get('text') or '').strip().startswith('Raees'):
         raees_found = True
         cell = parent.get(node)
         if cell is not None:
