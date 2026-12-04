@@ -41,6 +41,8 @@
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <!-- v0.1.7 live wallpaper: phone me ho to hi dikhe. -->
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 
     <queries>
         <intent>
@@ -225,6 +227,19 @@
             android:name=".MorningBriefingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- v0.1.7 Raees live wallpaper: reactor, battery bachata hai. -->
+        <service
+            android:name=".RaeesWallpaperService"
+            android:exported="true"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/raees_wallpaper" />
+        </service>
 
         <receiver android:name=".RoutineReceiver" android:exported="false" />
         <receiver android:name=".ProactiveReceiver" android:exported="false" />
