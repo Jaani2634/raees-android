@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.1.7 angular sci-fi frame (mockup jaisa): cut-corner panel,
+     cyan border + amber corner ticks. HUD buttons aur cards ka background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="48dp"
+    android:viewportWidth="120"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#0A1A26"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="1.5"
+        android:pathData="M10,0 L110,0 L120,10 L120,38 L110,48 L10,48 L0,38 L0,10 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB300"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="square"
+        android:pathData="M0,10 L0,0 L10,0 M110,0 L120,0 L120,10 M120,38 L120,48 L110,48 M10,48 L0,48 L0,38" />
+</vector>

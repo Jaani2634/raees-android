@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.1.7 static wallpaper 4: crimson glow. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/jarvis_bg" />
+    <item android:top="300dp" android:bottom="300dp" android:left="60dp" android:right="60dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="400dp"
+                android:startColor="#33FF1744"
+                android:endColor="#00FF1744" />
+        </shape>
+    </item>
+    <item android:top="420dp" android:bottom="420dp" android:left="140dp" android:right="140dp">
+        <shape android:shape="oval">
+            <stroke android:width="2dp" android:color="#FF1744" />
+        </shape>
+    </item>
+    <item android:top="520dp" android:bottom="520dp" android:left="220dp" android:right="220dp">
+        <shape android:shape="oval">
+            <solid android:color="#FF1744" />
+        </shape>
+    </item>
+</layer-list>
