@@ -13,6 +13,10 @@ app/build/
 *.keystore
 *.env
 
+# v0.1.7: 1 GB brain model repo me commit nahi hota. GitHub Actions
+# build waqt HuggingFace se download karke yahan daalta hai.
+app/src/main/assets/llama/
+
 # OS
 .DS_Store
 Thumbs.db
