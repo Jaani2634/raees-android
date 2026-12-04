@@ -5,6 +5,22 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
+# - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
+#   notification se notification hamesha caller (com.android.shell)
+#   par post hoti hai, shell ka koi grid icon nahi, is liye visual
+#   badge kabhi nahi ban sakta. Run #53 mein post verify hi nahi hui.
+# - Naya rasta: BadgeTestActivity (debug-only, non-exported) app ke
+#   apne package se "Badge test" notification post karti hai (channel
+#   raees_status, fixed id 9001). Listener apne package ki notifications
+#   bhi count karta hai (round 5 fix), sirf ongoing count nahi hoti.
+# - Step 22: listener binding verify (wesa hi), phir BadgeTestActivity
+#   start, dumpsys mein "Badge test" verify (retry 3x2s), launcher
+#   kholo, page 2 par swipe karo (Raees icon page 2 par hai), shot
+#   22-badges + dump, python se Raees cell ka badgeCount check karo.
+#   Aakhir mein notification cancel karo aur page 1 par wapas jao
+#   (step 23 ki page-1 shot theek aaye).
+#
 # v2.14 changes (fix round 4 — sirf step 22 badges, test only):
 # - Post syntax AOSP API 34 source se tay (NotificationShellCmd.java,
 #   android-14.0.0_r1): `post [flags] <tag> <text>`; -t/--title =
@@ -885,23 +901,23 @@ shot 21-double-tap-lock
 dump_ui 21-double-tap-lock
 adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
 
-echo "== 22 notification badges (v0.1.7 fix round 4) =="
-# AOSP API 34 se tay (NotificationShellCmd.java, android-14.0.0_r1):
-# - Sahi syntax: cmd notification post [flags] <tag> <text>
-# - -t/--title = TITLE hai, tag nahi. --tag aur --text options hain
-#   hi nahi. Galat option par NOTIFY_USAGE chhapta hai aur return 0
-#   milta hai, is liye `||` fallback chalta hi nahi. Run #52 mein
-#   yahi hua tha: --tag wali long-form ne usage chhapa, exit 0 diya,
-#   fallback skip hua, notification post hi nahi hui.
-# - Notification hamesha CALLER ke package par post hoti hai
-#   (enqueueNotificationWithTag(callingPackage, ...)). adb shell se
-#   caller com.android.shell hai. Kisi aur package (jaise Calendar)
-#   ke naam par post NAHI ho sakti: purana `post "$CAL_PKG" "Badge
-#   test"` mein CAL_PKG tag ban jata tha, target nahi. com.android
-#   .shell ka launcher mein koi icon nahi, is liye is post se visual
-#   badge kabhi nahi ban sakta. Is step ka kaam: listener binding +
-#   post + active verify karna. Visual badge ke liye grid app ki
-#   notification chahiye, jo shell se mumkin nahi.
+echo "== 22 notification badges (v0.1.7 fix round 5) =="
+# Shell-post rasta 3 rounds se kaam nahi kar raha, is liye hata diya:
+# - `cmd notification post` se notification hamesha caller ke package
+#   (adb shell se com.android.shell) par post hoti hai, aur shell ka
+#   launcher mein koi icon nahi, is liye is post se visual badge kabhi
+#   nahi ban sakta (AOSP source, round 4 report).
+# - Long-form options (--tag/--text) hain hi nahi; galat option par
+#   usage chhapta hai aur exit 0 milta hai, is liye fallback bhi nahi
+#   chalta tha. Run #53 mein post verify hi nahi hui thi.
+# Naya rasta: app khud apne package se notification post karti hai.
+# BadgeTestActivity (debug-only, non-exported) NotificationHelper se
+# "Badge test" notification post karti hai (channel raees_status, fixed
+# id 9001). Listener is ko com.raees.assistant ki notification ke tor
+# par dekhta hai aur count barhata hai; badge Raees ke icon par dikhta
+# hai (launcher page 2 par hai). Listener apne package ki notifications
+# bhi count karta hai (round 5 fix), sirf ongoing (foreground service
+# jesi) notifications count nahi hoti.
 LISTENER_CMP="com.raees.assistant/com.raees.assistant.RaeesNotificationListener"
 # 1) Listener on karo: pehle sahi API (allow_listener), phir setting
 # bhi set karo (donon ek hi grant karte hain).
@@ -930,23 +946,17 @@ if [ -z "$LISTENER_BOUND" ]; then
   echo "WARN: listener not in dumpsys after retries"
   adb shell dumpsys notification 2>/dev/null | grep -i -A8 "Notification listener" | head -n 14 || true
 fi
-# 3) Post: sahi syntax. -v se enqueue ke baad "posted:" + record dump
-# bhi aata hai, ya "warning: couldn't find notification" agar post
-# hua hi nahi. Har attempt ka output log mein aata hai.
-echo "posting badge test notification (API 34 syntax: post -t TITLE TAG TEXT)"
-adb shell cmd notification post -v -t "Badge test" raees-badge-test "Raees badge check" 2>&1 || echo "WARN: notification post command failed"
-sleep 2
-# 4) Verify: notification waqai active hai? cmd notification list +
-# dumpsys, retry loop (3 dafa, 2s gap), tag se. Agar record nahi to
+# 3) Post: BadgeTestActivity se (app ke apne package se). Debug-only
+# activity hai, release build mein kuch nahi karti.
+echo "posting badge test notification via BadgeTestActivity"
+adb shell am start -n "$PKG/.BadgeTestActivity" 2>&1 | head -n 3
+sleep 3
+# 4) Verify: notification waqai active hai? dumpsys mein "Badge test"
+# title dhoondo (retry loop, 3 dafa, 2s gap). Agar record nahi to
 # step FAIL likho aur badge check par mat jao.
 POST_OK=""
 for i in 1 2 3; do
-  if adb shell cmd notification list 2>/dev/null | grep -qi "raees-badge-test"; then
-    POST_OK="yes"
-    echo "badge test notification active (cmd notification list, try $i)"
-    break
-  fi
-  if adb shell dumpsys notification 2>/dev/null | grep -qi "raees-badge-test"; then
+  if adb shell dumpsys notification 2>/dev/null | grep -qi "Badge test"; then
     POST_OK="yes"
     echo "badge test notification active (dumpsys, try $i)"
     break
@@ -957,28 +967,76 @@ if [ -z "$POST_OK" ]; then
   echo "FAIL: badge test notification not posted (no record after retries)"
   echo "badge check skipped: notification hi nahi aayi, is liye badge ka faisla nahi ho sakta"
 else
-  adb shell dumpsys notification 2>/dev/null | grep -i -B1 -A2 "raees-badge-test" | head -n 10 || true
+  adb shell dumpsys notification 2>/dev/null | grep -i -B2 -A2 "Badge test" | head -n 12 || true
+  # 5) Launcher kholo, page 2 par jao (Raees icon page 2 par hai).
+  # Pehle right swipe (page 1 yaqeeni), phir left swipe (page 2).
   adb shell am start -n "$PKG/.LauncherActivity"
   sleep 5
   dismiss_anr
+  B=$(pager_bounds || true)
+  if [ -z "$B" ]; then
+    echo "WARN: homePager bounds not found, cannot swipe to page 2"
+  else
+    set -- $B
+    CY=$(( ($2 + $4) / 2 ))
+    X1=$(( $1 + ($3 - $1) * 85 / 100 ))
+    X2=$(( $1 + ($3 - $1) * 15 / 100 ))
+    echo "swiping pager right (ensure page 1): $X2 $CY -> $X1 $CY"
+    adb shell input swipe $X2 $CY $X1 $CY 400
+    sleep 2
+    echo "swiping pager left (to page 2): $X1 $CY -> $X2 $CY"
+    adb shell input swipe $X1 $CY $X2 $CY 400
+    sleep 3
+    dismiss_anr
+  fi
   shot 22-badges
   dump_ui 22-badges
   python3 - <<'PYEOF'
 import xml.etree.ElementTree as ET
+# Raees cell dhoondo (appName "Raees"), phir us ke cell mein badgeCount
+# node check karo. GONE badge dump mein hota hi nahi, is liye node ka
+# hona + text hi badge ka saboot hai.
 try:
     tree = ET.parse('emulator-shots/22-badges.xml')
 except Exception as e:
     print('badge dump parse failed:', e)
     raise SystemExit(0)
-found = False
-for node in tree.iter('node'):
-    if node.get('resource-id', '').endswith('id/badgeCount'):
-        print('badgeCount text=', repr(node.get('text')), 'bounds=', node.get('bounds'))
-        found = True
-if not found:
-    print('no badgeCount nodes in dump (no badges shown)')
+root = tree.getroot()
+parent = {}
+for p in root.iter():
+    for c in p:
+        parent[c] = p
+raees_badge = None
+raees_found = False
+for node in root.iter('node'):
+    if node.get('resource-id', '').endswith('id/appName') and (node.get('text') or '').strip() == 'Raees':
+        raees_found = True
+        cell = parent.get(node)
+        if cell is not None:
+            for d in cell.iter('node'):
+                if d.get('resource-id', '').endswith('id/badgeCount'):
+                    raees_badge = d.get('text')
+        break
+if not raees_found:
+    print('Raees icon not found on this page (page 2 expected)')
+elif raees_badge:
+    print('badge on Raees icon: text=', repr(raees_badge))
+else:
+    print('no badge on Raees icon (no badgeCount node in Raees cell)')
 PYEOF
-  echo "NOTE: is notification ka package com.android.shell hai (cmd notification hamesha caller ke package par post karta hai); is package ka launcher mein koi icon nahi, is liye is post se visual badge expected nahi. Visual badge sirf grid app ki notification se verify ho sakta hai, jo shell se mumkin nahi, is liye is step ka verdict INCONCLUSIVE hai, app FAIL nahi."
+  # 6) Safai: test notification hatao (count wapas 0), phir page 1 par
+  # wapas jao taake step 23 ki page-1 shot theek aaye.
+  adb shell am start -n "$PKG/.BadgeTestActivity" --ez cancel true 2>&1 | head -n 2 || true
+  sleep 2
+  B=$(pager_bounds || true)
+  if [ -n "$B" ]; then
+    set -- $B
+    CY=$(( ($2 + $4) / 2 ))
+    X1=$(( $1 + ($3 - $1) * 85 / 100 ))
+    X2=$(( $1 + ($3 - $1) * 15 / 100 ))
+    adb shell input swipe $X2 $CY $X1 $CY 400
+    sleep 2
+  fi
 fi
 
 echo "== 23 homepage pages swipe + dots (v0.1.7 fix round 2) =="
