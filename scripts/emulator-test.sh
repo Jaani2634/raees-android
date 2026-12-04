@@ -5,6 +5,27 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.14 changes (fix round 4 — sirf step 22 badges, test only):
+# - Post syntax AOSP API 34 source se tay (NotificationShellCmd.java,
+#   android-14.0.0_r1): `post [flags] <tag> <text>`; -t/--title =
+#   title hai, tag nahi; --tag aur --text options hain hi nahi.
+#   Galat option par NOTIFY_USAGE chhapta hai aur return 0 milta
+#   hai, is liye `||` fallback chalta hi nahi. Run #52 mein yahi
+#   hua tha, is liye notification post hi nahi hui thi.
+# - Notification hamesha caller ke package (adb shell se
+#   com.android.shell) par post hoti hai; Calendar ke naam par post
+#   NAHI ho sakti. Purana CAL_PKG wala tareeqa khatam: us mein CAL_PKG
+#   tag ban jata tha, target nahi. com.android.shell ka launcher mein
+#   koi icon nahi, is liye is post se visual badge expected nahi.
+#   Is liye step 22 ab: listener binding verify + post verify, phir
+#   shot/dump, aur verdict INCONCLUSIVE (app FAIL nahi) agar badge
+#   na dikhe.
+# - Listener: `cmd notification allow_listener` (sahi grant API) +
+#   settings get se setting verify + dumpsys retry loop (5x3s).
+# - Post: `-v` ke sath (enqueue ke baad "posted:" confirmation),
+#   phir verify retry loop (3x2s, cmd notification list + dumpsys).
+#   Agar record nahi to step FAIL likho aur badge check skip karo.
+#
 # v2.13 changes (fix round 3 — badges + backup):
 # - tap_visible_text: hardcoded 2300 limit khatam, ab asal display
 #   height (wm size, fallback 2400) use hoti hai. Run #50 mein SAF
@@ -864,42 +885,85 @@ shot 21-double-tap-lock
 dump_ui 21-double-tap-lock
 adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
 
-echo "== 22 notification badges (v0.1.7 fix round 3) =="
-# Notification listener ko secure setting se on karo (emulator mein
-# user ko Settings mein ja kar on karna parta hai, yahan adb se hota hai),
-# phir Calendar ke liye test notification post karo, phir launcher grid
-# mein badge (amber dot + count) dekho.
-adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null && echo "notification listener enabled" || echo "WARN: listener enable failed"
-sleep 3
-# v2.13: listener waqai bind hua ya nahi, dumpsys se check karo. Agar
-# nahi dikha to setting dobara lagao (system dobara bind karta hai).
-if adb shell dumpsys notification 2>/dev/null | grep -qi "RaeesNotificationListener"; then
-  echo "listener bound (dumpsys)"
-else
-  echo "WARN: listener not in dumpsys, re-setting"
-  adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null || true
-  sleep 5
-  adb shell dumpsys notification 2>/dev/null | grep -i "RaeesNotificationListener" | head -n 3 || echo "WARN: listener still not in dumpsys"
+echo "== 22 notification badges (v0.1.7 fix round 4) =="
+# AOSP API 34 se tay (NotificationShellCmd.java, android-14.0.0_r1):
+# - Sahi syntax: cmd notification post [flags] <tag> <text>
+# - -t/--title = TITLE hai, tag nahi. --tag aur --text options hain
+#   hi nahi. Galat option par NOTIFY_USAGE chhapta hai aur return 0
+#   milta hai, is liye `||` fallback chalta hi nahi. Run #52 mein
+#   yahi hua tha: --tag wali long-form ne usage chhapa, exit 0 diya,
+#   fallback skip hua, notification post hi nahi hui.
+# - Notification hamesha CALLER ke package par post hoti hai
+#   (enqueueNotificationWithTag(callingPackage, ...)). adb shell se
+#   caller com.android.shell hai. Kisi aur package (jaise Calendar)
+#   ke naam par post NAHI ho sakti: purana `post "$CAL_PKG" "Badge
+#   test"` mein CAL_PKG tag ban jata tha, target nahi. com.android
+#   .shell ka launcher mein koi icon nahi, is liye is post se visual
+#   badge kabhi nahi ban sakta. Is step ka kaam: listener binding +
+#   post + active verify karna. Visual badge ke liye grid app ki
+#   notification chahiye, jo shell se mumkin nahi.
+LISTENER_CMP="com.raees.assistant/com.raees.assistant.RaeesNotificationListener"
+# 1) Listener on karo: pehle sahi API (allow_listener), phir setting
+# bhi set karo (donon ek hi grant karte hain).
+adb shell cmd notification allow_listener "$LISTENER_CMP" 2>&1 || echo "WARN: allow_listener failed"
+adb shell settings put secure enabled_notification_listeners "$LISTENER_CMP" 2>/dev/null && echo "notification listener enabled" || echo "WARN: listener enable failed"
+sleep 2
+# Setting mein component hai ya nahi (seedha saboot):
+LISTENERS_SETTING=$(adb shell settings get secure enabled_notification_listeners 2>/dev/null | tr -d '\r' || true)
+echo "enabled_notification_listeners: $LISTENERS_SETTING"
+case "$LISTENERS_SETTING" in
+  *"$LISTENER_CMP"*) echo "listener in secure setting" ;;
+  *) echo "WARN: listener NOT in secure setting" ;;
+esac
+# 2) Binding dumpsys se confirm karo (retry loop, 15s tak). Agar na
+# mile to listeners section ka content chhapo taake format ka pata chale.
+LISTENER_BOUND=""
+for i in 1 2 3 4 5; do
+  if adb shell dumpsys notification 2>/dev/null | grep -qi "RaeesNotificationListener"; then
+    LISTENER_BOUND="yes"
+    echo "listener bound (dumpsys, try $i)"
+    break
+  fi
+  sleep 3
+done
+if [ -z "$LISTENER_BOUND" ]; then
+  echo "WARN: listener not in dumpsys after retries"
+  adb shell dumpsys notification 2>/dev/null | grep -i -A8 "Notification listener" | head -n 14 || true
 fi
-# v2.12: pehle calendar package dhoondo. Emulator mein Google Calendar
-# nahi hota (Run #44 mein post shayad isi liye fail hui thi — package
-# hi nahi tha). Jo calendar mile us par post karo.
-CAL_PKG=$(adb shell pm list packages 2>/dev/null | grep -i "calendar" | head -n 1 | sed 's/package://' | tr -d '\r')
-if [ -z "$CAL_PKG" ]; then CAL_PKG="com.android.calendar"; fi
-echo "badge test package: $CAL_PKG"
-# v2.13: -t short option is Android version par usage error deta hai
-# (Run #50 log), is liye long-form --tag/--title/--text use karo.
-adb shell cmd notification post --tag raees-badge-test --title "Badge test" --text "Raees badge check" "$CAL_PKG" 2>&1 || adb shell cmd notification post "$CAL_PKG" "Badge test" 2>&1 || echo "WARN: notification post failed"
-sleep 3
-# v2.13: verify package + tag dono se (pehle sirf tag se grep tha, aur
-# fallback post mein tag hota hi nahi tha, is liye grep khaali aata tha).
-adb shell dumpsys notification 2>/dev/null | grep -i "raees-badge-test\|$CAL_PKG" | head -n 5 || echo "WARN: badge test notification not in dumpsys"
-adb shell am start -n "$PKG/.LauncherActivity"
-sleep 5
-dismiss_anr
-shot 22-badges
-dump_ui 22-badges
-python3 - <<'PYEOF'
+# 3) Post: sahi syntax. -v se enqueue ke baad "posted:" + record dump
+# bhi aata hai, ya "warning: couldn't find notification" agar post
+# hua hi nahi. Har attempt ka output log mein aata hai.
+echo "posting badge test notification (API 34 syntax: post -t TITLE TAG TEXT)"
+adb shell cmd notification post -v -t "Badge test" raees-badge-test "Raees badge check" 2>&1 || echo "WARN: notification post command failed"
+sleep 2
+# 4) Verify: notification waqai active hai? cmd notification list +
+# dumpsys, retry loop (3 dafa, 2s gap), tag se. Agar record nahi to
+# step FAIL likho aur badge check par mat jao.
+POST_OK=""
+for i in 1 2 3; do
+  if adb shell cmd notification list 2>/dev/null | grep -qi "raees-badge-test"; then
+    POST_OK="yes"
+    echo "badge test notification active (cmd notification list, try $i)"
+    break
+  fi
+  if adb shell dumpsys notification 2>/dev/null | grep -qi "raees-badge-test"; then
+    POST_OK="yes"
+    echo "badge test notification active (dumpsys, try $i)"
+    break
+  fi
+  sleep 2
+done
+if [ -z "$POST_OK" ]; then
+  echo "FAIL: badge test notification not posted (no record after retries)"
+  echo "badge check skipped: notification hi nahi aayi, is liye badge ka faisla nahi ho sakta"
+else
+  adb shell dumpsys notification 2>/dev/null | grep -i -B1 -A2 "raees-badge-test" | head -n 10 || true
+  adb shell am start -n "$PKG/.LauncherActivity"
+  sleep 5
+  dismiss_anr
+  shot 22-badges
+  dump_ui 22-badges
+  python3 - <<'PYEOF'
 import xml.etree.ElementTree as ET
 try:
     tree = ET.parse('emulator-shots/22-badges.xml')
@@ -914,6 +978,8 @@ for node in tree.iter('node'):
 if not found:
     print('no badgeCount nodes in dump (no badges shown)')
 PYEOF
+  echo "NOTE: is notification ka package com.android.shell hai (cmd notification hamesha caller ke package par post karta hai); is package ka launcher mein koi icon nahi, is liye is post se visual badge expected nahi. Visual badge sirf grid app ki notification se verify ho sakta hai, jo shell se mumkin nahi, is liye is step ka verdict INCONCLUSIVE hai, app FAIL nahi."
+fi
 
 echo "== 23 homepage pages swipe + dots (v0.1.7 fix round 2) =="
 # Home par saari apps pages mein hain (ViewPager2). Page 1 ka shot,
