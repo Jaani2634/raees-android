@@ -30,6 +30,24 @@ android {
         noCompress("gguf", "onnx", "zip")
     }
 
+    // v0.1.8 fix round 1: libonnxruntime.so duplicate ka hal.
+    // Sherpa-onnx 1.13.3 apna libonnxruntime.so (1.24.3) bundle karta hai,
+    // aur openWakeWord 0.1.4 transitively onnxruntime-android 1.18.0 lata
+    // hai — MergeNativeLibs par dono takra gaye the (Build #158 / #66).
+    // Neeche explicit onnxruntime-android 1.24.3 dependency se Gradle
+    // transitive 1.18.0 ko upgrade karta hai, taake dono .so copies aik
+    // hi version (1.24.3) ki hon; phir pickFirst chahe koi bhi copy
+    // jeete, Sherpa (Piper TTS/VAD) aur openWakeWord dono ko 1.24.3
+    // milta hai. pickFirst ke baghair build fail hoti hai.
+    packaging {
+        jniLibs {
+            pickFirsts += "lib/arm64-v8a/libonnxruntime.so"
+            pickFirsts += "lib/armeabi-v7a/libonnxruntime.so"
+            pickFirsts += "lib/x86/libonnxruntime.so"
+            pickFirsts += "lib/x86_64/libonnxruntime.so"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -90,6 +108,16 @@ dependencies {
     // prebuilt AAR app/libs me hai (Maven Central par nahi milta).
     // License: k2-fsa/sherpa-onnx, Apache 2.0.
     implementation(files("libs/sherpa-onnx-1.13.3.aar"))
+    // v0.1.8 fix round 1: onnxruntime-android 1.24.3 EXPLICIT.
+    // Sherpa-onnx 1.13.3 Android ke liye onnxruntime 1.24.3 bundle
+    // karta hai (changelog #3494; AAR ke .so me VERS_1.24.3 bhi
+    // verify hua). openWakeWord 0.1.4 transitively 1.18.0 lata hai.
+    // Ye explicit line Gradle ko 1.18.0 se 1.24.3 par upgrade karwati
+    // hai, taake sherpa aur onnxruntime-android dono aik hi native
+    // version istemal karein. Step 3 ka EmbeddingHelper (MiniLM)
+    // bhi isi Java API (ai.onnxruntime) se chalega, is liye ye
+    // dependency hatao nahi — sirf version align kiya hai.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     // On-device memory (Room) aur raat ka summary job (WorkManager).
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
@@ -101,6 +129,8 @@ dependencies {
     // "Raees" wake word, on-device. Model files (raees.onnx +
     // melspectrogram.onnx + embedding_model.onnx) Colab se train hokar
     // aayengi; jab tak nahi, Vosk keyword mode fallback chalta hai.
+    // Note: ye lib transitively onnxruntime-android lata hai — version
+    // upar explicit 1.24.3 line se align hoti hai (fix round 1).
     implementation("xyz.rementia:openwakeword:0.1.4")
     // v0.1.8 Stage 2: coroutines (Flow collect, wake word engine).
     // Version Room 2.6.1 / WorkManager 2.9.0 ke sath match karta hai.
