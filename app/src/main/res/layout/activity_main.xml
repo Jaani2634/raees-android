@@ -70,11 +70,20 @@
             android:layout_gravity="center"
             android:layout_marginTop="8dp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/audio_signal"
+            android:textColor="@color/jarvis_cyan_dim"
+            android:textSize="11sp" />
+
         <com.raees.assistant.WaveformView
             android:id="@+id/waveform"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="4dp" />
+            android:layout_marginTop="2dp"
+            android:background="@drawable/frame_scifi" />
 
         <TextView
             android:id="@+id/heardText"
@@ -111,7 +120,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/btn_listen" />
+                android:text="@string/btn_listen" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
 
             <Button
                 android:id="@+id/btnStop"
@@ -119,7 +130,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="@string/btn_stop" />
+                android:text="@string/btn_stop" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
         </LinearLayout>
 
         <LinearLayout
@@ -140,7 +153,9 @@
                 android:id="@+id/btnDownloadModel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/btn_download_model" />
+                android:text="@string/btn_download_model" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
         </LinearLayout>
 
         <LinearLayout
@@ -158,7 +173,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="@string/btn_dashboard"
-                android:textSize="13sp" />
+                android:textSize="13sp" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
 
             <Button
                 android:id="@+id/btnLauncher"
@@ -170,7 +187,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="@string/btn_launcher"
-                android:textSize="13sp" />
+                android:textSize="13sp" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
 
             <Button
                 android:id="@+id/btnSettings"
@@ -182,7 +201,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="@string/btn_settings"
-                android:textSize="13sp" />
+                android:textSize="13sp" 
+                android:background="@drawable/frame_scifi"
+                android:textColor="@color/jarvis_cyan"/>
         </LinearLayout>
     </LinearLayout>
 

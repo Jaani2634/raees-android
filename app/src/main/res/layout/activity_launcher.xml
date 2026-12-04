@@ -116,21 +116,42 @@
             android:layout_gravity="center"
             android:layout_marginTop="8dp" />
 
-        <Button
+        <!-- v0.1.7 mockup jaisa gol mic button + state text. -->
+        <ImageButton
             android:id="@+id/launcherMic"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:layout_gravity="center"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/mic_bg"
+            android:contentDescription="@string/launcher_mic"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_mic" />
+
+        <TextView
+            android:id="@+id/launcherVoiceState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="@string/voice_state_idle"
+            android:textColor="@color/jarvis_cyan_dim"
+            android:textSize="12sp" />
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/tile_bg"
-            android:text="@string/launcher_mic"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="16sp" />
+            android:text="@string/audio_signal"
+            android:textColor="@color/jarvis_cyan_dim"
+            android:textSize="11sp" />
 
         <com.raees.assistant.WaveformView
             android:id="@+id/launcherWaveform"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="4dp" />
+            android:layout_marginTop="2dp"
+            android:background="@drawable/frame_scifi" />
 
         <TextView
             android:layout_width="match_parent"
@@ -181,6 +202,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/btn_set_default_launcher" />
+
+        <Button
+            android:id="@+id/btnLauncherSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_launcher_settings" />
 
         <TextView
             android:layout_width="match_parent"
