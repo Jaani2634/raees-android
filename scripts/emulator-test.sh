@@ -5,6 +5,25 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.13 changes (fix round 3 — badges + backup):
+# - tap_visible_text: hardcoded 2300 limit khatam, ab asal display
+#   height (wm size, fallback 2400) use hoti hai. Run #50 mein SAF
+#   picker ka SAVE button y2=2337 par tha, is liye "off-screen" keh
+#   kar tap hi nahi hua tha, back ne picker cancel kar diya aur
+#   backup file kabhi bani hi nahi.
+# - Step 20: backup file Download + Documents ke sath /sdcard root
+#   mein bhi dhoondo (find, maxdepth 2), phir BACKUP_JSON_BEGIN/END.
+# - Step 22: post command long-form options se (--tag/--title/--text;
+#   -t is Android version par usage error deta hai), listener binding
+#   dumpsys se verify karo, phir dumpsys mein package + tag se check.
+#   App fix bhi hai: listener mein count ab khaali title/text se
+#   pehle barhta hai (RaeesNotificationListener.kt).
+# - Step 24: back aik dafa, phir check karo ke launcher foreground
+#   mein hai ya nahi; agar Contacts ka tooltip khula ho to back
+#   dobara dabao.
+# - Step 17c: applied shot se pehle back dabao taake settings dialog
+#   band ho aur wallpaper saaf dikhe.
+#
 # v2.12 changes (round 8 — homepage paged grid + fix round 2):
 # - Step 14: font Rajdhani lagao (Orbitron nahi — brand pehle se Orbitron
 #   hai, is liye Orbitron select karne par kuch badalta hi nahi tha;
@@ -57,6 +76,14 @@ set -u
 PKG=com.raees.assistant
 SHOTS=emulator-shots
 mkdir -p "$SHOTS"
+
+# v2.13: asal display height (tap_visible_text ki off-screen guard
+# ke liye). Emulator 1080x2400 hai; hardcoded 2300 se neeche wale
+# buttons (jaise SAF picker ka SAVE, y2=2337) "off-screen" keh kar
+# tap hi nahi hote thay.
+DISP_H=$(adb shell wm size 2>/dev/null | sed -n 's/.*x\([0-9]*\).*/\1/p' | tr -d '\r' | head -n 1)
+if [ -z "$DISP_H" ]; then DISP_H=2400; fi
+echo "display height: $DISP_H"
 
 shot() {
   # $1 = screenshot name (bina .png)
@@ -128,14 +155,16 @@ PYEOF
 # uiautomator dump mein fold ke neeche wale nodes hote hi nahi (run #42:
 # 02 dump mein sirf 55 nodes thay, btnLauncherSettings maujood hi nahi
 # tha), is liye tap_id seedha NOT FOUND deta tha. Ye helpers pehle
-# check karte hain ke node screen ke andar hai (y2 <= 2300), phir tap.
+# check karte hain ke node screen ke andar hai (y2 <= display height),
+# phir tap. v2.13: limit hardcoded 2300 nahi, asal display height hai.
 tap_visible_id() {
   # $1 = view id suffix — sirf tab tap karo jab node screen ke andar ho
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
-  coords=$(python3 - "$1" <<'PYEOF'
+  coords=$(python3 - "$1" "$DISP_H" <<'PYEOF'
 import sys, re, xml.etree.ElementTree as ET
 want = sys.argv[1]
+disp_h = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2400
 try:
     tree = ET.parse('/tmp/dump.xml')
 except Exception:
@@ -147,7 +176,7 @@ for node in tree.iter('node'):
         m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
-            if y1 >= 0 and y2 <= 2300 and (y2 - y1) >= 20:
+            if y1 >= 0 and y2 <= disp_h and (y2 - y1) >= 20:
                 print((x1 + x2) // 2, (y1 + y2) // 2)
                 sys.exit(0)
             sys.exit(2)
@@ -165,9 +194,13 @@ tap_visible_text() {
   # $1 = exact node text — sirf tab tap karo jab node screen ke andar ho
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
   adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
-  coords=$(python3 - "$1" <<'PYEOF'
+  coords=$(python3 - "$1" "$DISP_H" <<'PYEOF'
 import sys, re, xml.etree.ElementTree as ET
 want = sys.argv[1]
+# v2.13: limit hardcoded 2300 nahi, asal display height hai (arg 2).
+# Run #50 mein SAF SAVE button y2=2337 par tha aur "off-screen" keh
+# kar tap hi nahi hua tha.
+disp_h = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2400
 try:
     tree = ET.parse('/tmp/dump.xml')
 except Exception:
@@ -178,7 +211,7 @@ for node in tree.iter('node'):
         m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
-            if y1 >= 0 and y2 <= 2300 and (y2 - y1) >= 20:
+            if y1 >= 0 and y2 <= disp_h and (y2 - y1) >= 20:
                 print((x1 + x2) // 2, (y1 + y2) // 2)
                 sys.exit(0)
             sys.exit(2)
@@ -733,6 +766,12 @@ dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
+# v2.13: launcher settings dialog abhi bhi khula rehta hai (Run #50
+# ki 17c shot mein dialog khula tha, background nazar nahi aaya tha),
+# is liye applied shot se pehle back dabao taake wallpaper saaf dikhe.
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
 shot 17c-wallpaper-applied
 dump_ui 17c-wallpaper-applied
 
@@ -788,6 +827,12 @@ BACKUP_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -
 if [ -z "$BACKUP_FILE" ]; then
   BACKUP_FILE=$(adb shell ls /sdcard/Documents/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
 fi
+# v2.13: SAF picker kahin aur bhi save kar sakta hai (jaise /sdcard
+# root). Agar upar dono jagah na mile to find se dhoondo.
+if [ -z "$BACKUP_FILE" ]; then
+  BACKUP_FILE=$(adb shell find /sdcard -maxdepth 2 -name "raees-backup.json" 2>/dev/null | tr -d '\r' | head -n 1)
+  if [ -n "$BACKUP_FILE" ]; then echo "backup found via find: $BACKUP_FILE"; fi
+fi
 if [ -n "$BACKUP_FILE" ]; then
   echo "backup file: $BACKUP_FILE"
   # v2.12: poora JSON content log mein, taake checker keys + values
@@ -819,23 +864,36 @@ shot 21-double-tap-lock
 dump_ui 21-double-tap-lock
 adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
 
-echo "== 22 notification badges (v0.1.7 fix round 2) =="
+echo "== 22 notification badges (v0.1.7 fix round 3) =="
 # Notification listener ko secure setting se on karo (emulator mein
 # user ko Settings mein ja kar on karna parta hai, yahan adb se hota hai),
 # phir Calendar ke liye test notification post karo, phir launcher grid
 # mein badge (amber dot + count) dekho.
 adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null && echo "notification listener enabled" || echo "WARN: listener enable failed"
 sleep 3
+# v2.13: listener waqai bind hua ya nahi, dumpsys se check karo. Agar
+# nahi dikha to setting dobara lagao (system dobara bind karta hai).
+if adb shell dumpsys notification 2>/dev/null | grep -qi "RaeesNotificationListener"; then
+  echo "listener bound (dumpsys)"
+else
+  echo "WARN: listener not in dumpsys, re-setting"
+  adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null || true
+  sleep 5
+  adb shell dumpsys notification 2>/dev/null | grep -i "RaeesNotificationListener" | head -n 3 || echo "WARN: listener still not in dumpsys"
+fi
 # v2.12: pehle calendar package dhoondo. Emulator mein Google Calendar
 # nahi hota (Run #44 mein post shayad isi liye fail hui thi — package
 # hi nahi tha). Jo calendar mile us par post karo.
 CAL_PKG=$(adb shell pm list packages 2>/dev/null | grep -i "calendar" | head -n 1 | sed 's/package://' | tr -d '\r')
 if [ -z "$CAL_PKG" ]; then CAL_PKG="com.android.calendar"; fi
 echo "badge test package: $CAL_PKG"
-adb shell cmd notification help 2>&1 | head -n 15 || true
-adb shell cmd notification post -t raees-badge-test --title "Badge test" --text "Raees badge check" "$CAL_PKG" 2>&1 || adb shell cmd notification post "$CAL_PKG" "Badge test" 2>&1 || echo "WARN: notification post failed"
+# v2.13: -t short option is Android version par usage error deta hai
+# (Run #50 log), is liye long-form --tag/--title/--text use karo.
+adb shell cmd notification post --tag raees-badge-test --title "Badge test" --text "Raees badge check" "$CAL_PKG" 2>&1 || adb shell cmd notification post "$CAL_PKG" "Badge test" 2>&1 || echo "WARN: notification post failed"
 sleep 3
-adb shell dumpsys notification 2>/dev/null | grep -i "raees-badge-test" | head -n 3 || echo "WARN: badge test notification not in dumpsys"
+# v2.13: verify package + tag dono se (pehle sirf tag se grep tha, aur
+# fallback post mein tag hota hi nahi tha, is liye grep khaali aata tha).
+adb shell dumpsys notification 2>/dev/null | grep -i "raees-badge-test\|$CAL_PKG" | head -n 5 || echo "WARN: badge test notification not in dumpsys"
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
 dismiss_anr
@@ -887,7 +945,7 @@ else
   dump_ui 23c-home-page1-back
 fi
 
-echo "== 24 open app from homepage + back (v0.1.7 fix round 2) =="
+echo "== 24 open app from homepage + back (v0.1.7 fix round 3) =="
 # Homepage ke pehle page se app kholo (slide transition), phir back.
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
@@ -903,8 +961,23 @@ else
   shot 24-app-opened
   dump_ui 24-app-opened
   adb shell input keyevent 4
-  sleep 3
+  sleep 2
   dismiss_anr
+  # v2.13: Contacts ka pehli dafa wala coach-mark tooltip aik back
+  # kha jata hai (Run #50 mein 24b launcher par wapas nahi aaya tha).
+  # Is liye check karo: agar foreground mein abhi bhi Raees launcher
+  # nahi, to back dobara dabao. Agar launcher aa gaya to dobara nahi.
+  TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
+  echo "after first back: $TOP_FOCUS"
+  case "$TOP_FOCUS" in
+    *"$PKG"*) echo "back to launcher after first back" ;;
+    *)
+      echo "still in other app, pressing back again"
+      adb shell input keyevent 4
+      sleep 3
+      dismiss_anr
+      ;;
+  esac
   shot 24b-back-to-launcher
   dump_ui 24b-back-to-launcher
 fi
