@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Raees</string>
+    <string name="app_label">Raees: Jarvis ai</string>
     <string name="app_tagline">Your own Jarvis</string>
     <string name="boot_line_1">RAEES CORE ONLINE</string>
     <string name="boot_line_2">VOICE LINK READY</string>
