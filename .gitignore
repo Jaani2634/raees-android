@@ -17,6 +17,15 @@ app/build/
 # build waqt HuggingFace se download karke yahan daalta hai.
 app/src/main/assets/llama/
 
+# v0.1.7: bade binaries (Sherpa AAR, Piper voices, Vosk model) GitHub
+# web upload ki 25 MB limit ki wajah se split parts (.part-*) mein
+# commit hote hain. Reassembled files kabhi commit nahi hoti, build
+# waqt workflow unhe parts se jor kar sha256 se verify karta hai.
+app/libs/sherpa-onnx-1.13.3.aar
+app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx
+app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip
+app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip
+
 # OS
 .DS_Store
 Thumbs.db
