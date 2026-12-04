@@ -35,6 +35,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Bade binaries GitHub web upload ki 25 MB limit ki wajah se
+      # split parts mein commit hote hain (har part 20 MB). Build se
+      # pehle unhe dobara jor kar sha256 se verify kiya jata hai.
+      # Parts: sherpa AAR 57 MB, aegis onnx 64 MB, fasih zip 67 MB,
+      # vosk zip 41 MB. Reassembled files kabhi commit nahi hoti
+      # (.gitignore mein hain).
+      - name: Reassemble split binaries
+        run: |
+          set -e
+          cat app/libs/sherpa-onnx-1.13.3.aar.part-* > app/libs/sherpa-onnx-1.13.3.aar
+          cat app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx.part-* > app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx
+          cat app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip.part-* > app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip
+          cat app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip.part-* > app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip
+          echo "243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6  app/libs/sherpa-onnx-1.13.3.aar" | sha256sum -c -
+          echo "6099ab31643baed02941c11cb42d817fb52025a77503c01752adda686080e694  app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx" | sha256sum -c -
+          echo "b733d09b600cacf16d912742adc95d5f9c45c1e084455e1a936ca2beba8c7b50  app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip" | sha256sum -c -
+          echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip" | sha256sum -c -
+          ls -la app/libs/sherpa-onnx-1.13.3.aar app/src/main/assets/tts/ app/src/main/assets/vosk/
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
