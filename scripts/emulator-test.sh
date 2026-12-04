@@ -5,6 +5,19 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.11 changes (round 7 — HUD button fix + Stage 1 coverage):
+# - tap_visible_id / tap_visible_text / scroll_tap_id / scroll_tap_text:
+#   run #42 mein uiautomator dump mein fold ke neeche wale nodes hote hi
+#   nahi thay (02 dump mein sirf 55 nodes, btnLauncherSettings ghayab),
+#   is liye step 11-12 ki screens kabhi khuli hi nahi. Ab pehle scroll
+#   kar ke dhoondo, phir tap karo; off-screen node par tap nahi.
+# - Step 08: shade swipe se nahi, `cmd statusbar expand-notifications`
+#   se kholo (run #42 mein swipe se shade khuli hi nahi thi).
+# - Step 04: chhota swipe (overshoot kam, Step 2 title aadha kata hua
+#   nazar na aaye).
+# - Steps 11-22: Stage 1 ki baqi screens — icon pack, themes, fonts,
+#   grid + icon size, hide/unhide, wallpaper, live wallpaper, widgets,
+#   backup JSON, double-tap lock, badges. Har step ka shot + dump hai.
 # v2.10 changes (round 6 — home-app prefs cache + sahi din):
 # - skip_onboarding: likhne ke baad dobara force-stop (Pixel Launcher
 #   disable ke baad Raees home app hai; system use foran dobara start
@@ -96,6 +109,180 @@ PYEOF
   if [ -z "$coords" ]; then echo "tap_text: $1 NOT FOUND"; return 1; fi
   echo "tap text '$1' at $coords"
   adb shell input tap $coords
+}
+
+# v2.11: screen ke andar nazar aane wale node par hi tap karo.
+# uiautomator dump mein fold ke neeche wale nodes hote hi nahi (run #42:
+# 02 dump mein sirf 55 nodes thay, btnLauncherSettings maujood hi nahi
+# tha), is liye tap_id seedha NOT FOUND deta tha. Ye helpers pehle
+# check karte hain ke node screen ke andar hai (y2 <= 2300), phir tap.
+tap_visible_id() {
+  # $1 = view id suffix — sirf tab tap karo jab node screen ke andar ho
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    rid = node.get('resource-id', '')
+    if rid.endswith('id/' + want):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 0 and y2 <= 2300 and (y2 - y1) >= 20:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                sys.exit(0)
+            sys.exit(2)
+sys.exit(1)
+PYEOF
+)
+  rc=$?
+  if [ $rc -eq 2 ]; then echo "tap_visible_id: $1 off-screen"; return 1; fi
+  if [ -z "$coords" ]; then echo "tap_visible_id: $1 NOT FOUND"; return 1; fi
+  echo "tap visible $1 at $coords"
+  adb shell input tap $coords
+}
+
+tap_visible_text() {
+  # $1 = exact node text — sirf tab tap karo jab node screen ke andar ho
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    if node.get('text', '') == want:
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 0 and y2 <= 2300 and (y2 - y1) >= 20:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                sys.exit(0)
+            sys.exit(2)
+sys.exit(1)
+PYEOF
+)
+  rc=$?
+  if [ $rc -eq 2 ]; then echo "tap_visible_text: $1 off-screen"; return 1; fi
+  if [ -z "$coords" ]; then echo "tap_visible_text: $1 NOT FOUND"; return 1; fi
+  echo "tap visible text '$1' at $coords"
+  adb shell input tap $coords
+}
+
+scroll_tap_id() {
+  # $1 = view id suffix — neeche scroll kar ke dhoondo, phir tap karo.
+  # Launcher ScrollView hai; fold ke neeche wale buttons dump mein aate
+  # hi nahi, is liye seedha tap_id hamesha fail hota tha (run #42 step 11).
+  local i
+  for i in 1 2 3 4 5 6; do
+    if tap_visible_id "$1"; then return 0; fi
+    echo "scroll_tap_id: $1 nahi mila, swipe $i/6"
+    adb shell input swipe 540 1800 540 700 300
+    sleep 1
+    dismiss_anr
+  done
+  echo "scroll_tap_id: $1 NOT FOUND after scrolling"
+  return 1
+}
+
+scroll_tap_text() {
+  # $1 = exact node text — neeche scroll kar ke dhoondo, phir tap karo.
+  local i
+  for i in 1 2 3 4 5 6; do
+    if tap_visible_text "$1"; then return 0; fi
+    echo "scroll_tap_text: '$1' nahi mila, swipe $i/6"
+    adb shell input swipe 540 1800 540 700 300
+    sleep 1
+    dismiss_anr
+  done
+  echo "scroll_tap_text: '$1' NOT FOUND after scrolling"
+  return 1
+}
+
+first_icon_coords() {
+  # Launcher grid ke pehle poori tarah nazar aane wale app icon ka center
+  # print karo (hide-app test ke long-press ke liye). stdout par "x y".
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PYEOF'
+import re, xml.etree.ElementTree as ET
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    raise SystemExit(1)
+for node in tree.iter('node'):
+    rid = node.get('resource-id', '')
+    if rid.endswith('id/appIcon'):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 200 and y2 <= 2280 and (y2 - y1) >= 40:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+}
+
+dialog_title() {
+  # Kholay hue AlertDialog ka title print karo (hide-app test mein app ka
+  # naam nikaalne ke liye). AppCompat AlertDialog ka title id app ke
+  # package mein hota hai (com.raees.assistant:id/alertTitle), android:
+  # wala nahi — run #42 ke dump se verify.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PYEOF'
+import xml.etree.ElementTree as ET
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    raise SystemExit(1)
+for node in tree.iter('node'):
+    if node.get('resource-id', '').endswith('id/alertTitle'):
+        print(node.get('text', ''))
+        raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+}
+
+open_launcher_settings() {
+  # Launcher settings dialog kholo aur check karo ke khul gaya.
+  adb shell am start -n "$PKG/.LauncherActivity"
+  sleep 4
+  dismiss_anr
+  scroll_tap_id btnLauncherSettings || { echo "launcher settings button not found"; return 1; }
+  sleep 3
+  dismiss_anr
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  if grep -q "Launcher settings" /tmp/dump.xml 2>/dev/null; then
+    echo "launcher settings dialog open"
+    return 0
+  fi
+  echo "WARN: launcher settings dialog not confirmed in dump"
+  return 1
+}
+
+expand_shade() {
+  # Notification shade swipe se nahi, seedha system command se kholo
+  # (run #42 mein swipe se shade khuli hi nahi thi).
+  adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || adb shell input swipe 540 0 540 1400 300
+  sleep 3
+}
+
+collapse_shade() {
+  adb shell cmd statusbar collapse >/dev/null 2>&1 || adb shell input keyevent 4
+  sleep 2
 }
 
 dismiss_anr() {
@@ -217,7 +404,7 @@ if ! grep -q "btnPermissions" /tmp/dump04.xml 2>/dev/null; then
 fi
 for attempt in 1 2 3; do
   dismiss_anr
-  adb shell input swipe 540 1800 540 600 300
+  adb shell input swipe 540 1700 540 900 300
   sleep 3
   if tap_id btnPermissions; then break; fi
   echo "btnPermissions tap attempt $attempt failed, retrying"
@@ -256,15 +443,17 @@ sleep 2
 
 echo "== 08 notification shade (always-listen foreground service) =="
 dismiss_anr
+adb shell am start -n "$PKG/.MainActivity"
+sleep 5
+dismiss_anr
 tap_id switchAlwaysListen || echo "switchAlwaysListen tap failed"
 sleep 5
 dismiss_anr
-adb shell input swipe 540 0 540 1400 300
-sleep 3
+expand_shade
 shot 08-notification-shade
+dump_ui 08-notification-shade
 adb shell dumpsys notification 2>/dev/null | grep -i -A3 "raees" | head -n 20 || true
-adb shell input keyevent 4
-sleep 2
+collapse_shade
 
 echo "== 09 offline mode (network off, cold start) =="
 # Run #9 mein airplane mode se network band hi nahi hua tha (WiFi icon
@@ -309,27 +498,297 @@ adb shell input keyevent 4
 sleep 2
 
 echo "== 11 launcher settings dialog (v0.1.7) =="
-# Launcher settings: icon pack, theme, font, grid, hide, badges, wallpaper.
-adb shell am start -n "$PKG/.LauncherActivity"
-sleep 6
-dismiss_anr
-tap_id btnLauncherSettings || echo "btnLauncherSettings tap failed"
-sleep 3
-dismiss_anr
+# v2.11: run #42 mein btnLauncherSettings fold ke neeche tha aur dump
+# mein aata hi nahi tha, is liye dialog kabhi khula hi nahi. Ab
+# open_launcher_settings scroll kar ke dhoondta hai.
+open_launcher_settings || echo "launcher settings open failed"
 shot 11-launcher-settings
 dump_ui 11-launcher-settings
+adb shell input keyevent 4
+sleep 2
 
-echo "== 12 wallpaper gallery (v0.1.7) =="
-# Dialog ke andar "Wallpaper" button dabao, gallery khulegi.
-tap_text "Wallpaper" || echo "Wallpaper button tap failed"
+# NOTE: Material3 Button textAllCaps ki wajah se dump mein BUTTON ka text
+# UPPERCASE aata hai (run #42 ki 07 dump: 'MAKE BACKUP', 'LAUNCHER
+# SETTINGS'), jabke strings.xml mein mixed case hai. Is liye neeche
+# settings dialog ke BUTTONS ko UPPERCASE se tap karo. List items
+# (setItems / setSingleChoiceItems) TextView hote hain, un ka text
+# jaisa hai waisa hi rehta hai ("Amber Gold", "5 columns", "64dp",
+# "Reactor Cyan", "Home screen", "Hide karein").
+echo "== 12 icon pack list (v0.1.7) =="
+# Emulator mein koi icon pack installed nahi hota — list mein sirf
+# "System icons" aur "Play Store se icon pack lo" hone chahiye. Play
+# Store wala option NAHI dabana (emulator mein Play Store nahi hai).
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "ICON PACK" || echo "Icon pack button tap failed"
 sleep 3
 dismiss_anr
-shot 12-wallpaper-gallery
-dump_ui 12-wallpaper-gallery
+shot 12-icon-pack-list
+dump_ui 12-icon-pack-list
 adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
 sleep 2
+
+echo "== 13 themes: 4 presets + apply (v0.1.7) =="
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "COLOR THEME" || echo "Color theme button tap failed"
+sleep 3
+dismiss_anr
+shot 13-themes
+dump_ui 13-themes
+# Amber Gold lagao — recreate() hota hai, launcher dobara start hota hai.
+tap_visible_text "Amber Gold" || echo "Amber Gold tap failed"
+sleep 6
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+shot 13b-theme-amber-applied
+dump_ui 13b-theme-amber-applied
+# Cyan (default) wapas lao, taake aage wale shots default look mein hon.
+open_launcher_settings || echo "launcher settings reopen failed"
+tap_visible_text "COLOR THEME" || echo "Color theme button tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "Cyan (default)" || echo "Cyan restore tap failed"
+sleep 6
+dismiss_anr
+
+echo "== 14 font picker + apply (v0.1.7) =="
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "FONT" || echo "Font button tap failed"
+sleep 3
+dismiss_anr
+shot 14-font-picker
+dump_ui 14-font-picker
+# Orbitron (sci-fi) lagao — recreate() hota hai.
+tap_visible_text "Orbitron (sci-fi)" || echo "Orbitron tap failed"
+sleep 6
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+shot 14b-font-orbitron-applied
+dump_ui 14b-font-orbitron-applied
+
+echo "== 15 grid + icon size (v0.1.7) =="
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "GRID AUR ICON SIZE" || echo "Grid button tap failed"
+sleep 3
+dismiss_anr
+shot 15-grid-picker
+dump_ui 15-grid-picker
+tap_visible_text "5 columns" || echo "5 columns tap failed"
+sleep 4
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+shot 15b-grid-5-applied
+dump_ui 15b-grid-5-applied
+open_launcher_settings || echo "launcher settings reopen failed"
+tap_visible_text "ICON SIZE" || echo "Icon size button tap failed"
+sleep 3
+dismiss_anr
+shot 15c-icon-size-picker
+dump_ui 15c-icon-size-picker
+tap_visible_text "64dp" || echo "64dp tap failed"
+sleep 4
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+shot 15d-icon-64-applied
+dump_ui 15d-icon-64-applied
+# 4 columns + 48dp wapas lao (restore, shot nahi — aage wale shots
+# mein grid wapas default nazar aayega).
+open_launcher_settings || echo "launcher settings reopen failed"
+tap_visible_text "GRID AUR ICON SIZE" || echo "Grid button tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "4 columns" || echo "4 columns restore tap failed"
+sleep 3
+dismiss_anr
+open_launcher_settings || echo "launcher settings reopen failed"
+tap_visible_text "ICON SIZE" || echo "Icon size button tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "48dp" || echo "48dp restore tap failed"
+sleep 3
+dismiss_anr
+adb shell input keyevent 4
+sleep 2
+
+echo "== 16 hide apps + unhide (v0.1.7) =="
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+ICON_COORDS=$(first_icon_coords || true)
+if [ -z "$ICON_COORDS" ]; then
+  echo "WARN: no visible app icon found for long-press"
+else
+  echo "long-pressing first grid icon at $ICON_COORDS"
+  adb shell input swipe $ICON_COORDS $ICON_COORDS 900
+  sleep 3
+  dismiss_anr
+  shot 16a-hide-menu
+  dump_ui 16a-hide-menu
+  HIDDEN_LABEL="$(dialog_title || true)"
+  echo "hide menu for app: $HIDDEN_LABEL"
+  tap_visible_text "Hide karein" || echo "Hide karein tap failed"
+  sleep 4
+  dismiss_anr
+  shot 16-hide-apps
+  dump_ui 16-hide-apps
+  echo "hidden_apps in prefs:"
+  adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "hidden" || echo "WARN: hidden_apps not found in prefs"
+  # Wapas lao: settings dialog se unhide list kholo.
+  open_launcher_settings || echo "launcher settings open failed"
+  tap_visible_text "CHHUPI HUI APPS WAPAS LAO" || echo "Unhide button tap failed"
+  sleep 3
+  dismiss_anr
+  shot 16b-unhide-list
+  dump_ui 16b-unhide-list
+  if [ -n "$HIDDEN_LABEL" ]; then
+    tap_visible_text "$HIDDEN_LABEL" || echo "unhide tap failed for $HIDDEN_LABEL"
+    sleep 3
+    dismiss_anr
+  else
+    echo "WARN: HIDDEN_LABEL empty, skipping unhide tap"
+  fi
+  adb shell input keyevent 4
+  sleep 2
+  adb shell am start -n "$PKG/.LauncherActivity"
+  sleep 4
+  dismiss_anr
+  shot 16c-app-unhidden
+  dump_ui 16c-app-unhidden
+fi
+
+echo "== 17 wallpaper gallery + apply (v0.1.7) =="
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "WALLPAPER" || echo "Wallpaper button tap failed"
+sleep 3
+dismiss_anr
+shot 17-wallpaper-gallery
+dump_ui 17-wallpaper-gallery
+tap_visible_text "Reactor Cyan" || echo "Reactor Cyan tap failed"
+sleep 3
+dismiss_anr
+shot 17b-wallpaper-target
+dump_ui 17b-wallpaper-target
+tap_visible_text "Home screen" || echo "Home screen tap failed"
+sleep 4
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+shot 17c-wallpaper-applied
+dump_ui 17c-wallpaper-applied
+
+echo "== 18 live wallpaper picker (v0.1.7) =="
+open_launcher_settings || echo "launcher settings open failed"
+tap_visible_text "LIVE WALLPAPER LAGAO" || echo "Live wallpaper button tap failed"
+sleep 5
+dismiss_anr
+shot 18-live-wallpaper-picker
+dump_ui 18-live-wallpaper-picker
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+sleep 2
+
+echo "== 19 widget picker (v0.1.7) =="
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_tap_id btnAddWidget || echo "Add widget button tap failed"
+sleep 5
+dismiss_anr
+shot 19-widget-picker
+dump_ui 19-widget-picker
+adb shell input keyevent 4
+sleep 2
+
+echo "== 20 backup JSON (v0.1.7) =="
+adb shell am start -n "$PKG/.MainActivity"
+sleep 5
+dismiss_anr
+tap_id btnSettings || echo "btnSettings tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "MAKE BACKUP" || echo "Make backup tap failed"
+sleep 4
+dismiss_anr
+shot 20a-backup-picker
+dump_ui 20a-backup-picker
+tap_visible_text "SAVE" || tap_visible_text "Save" || echo "SAVE button tap failed"
+sleep 4
+dismiss_anr
+shot 20b-backup-done
+dump_ui 20b-backup-done
+adb shell input keyevent 4
+sleep 2
+echo "backup file check:"
+adb shell ls -l /sdcard/Download/raees-backup.json /sdcard/Documents/raees-backup.json 2>/dev/null || echo "WARN: backup file not found in Download/Documents"
+BACKUP_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
+if [ -z "$BACKUP_FILE" ]; then
+  BACKUP_FILE=$(adb shell ls /sdcard/Documents/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
+fi
+if [ -n "$BACKUP_FILE" ]; then
+  echo "backup file: $BACKUP_FILE"
+  adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -o '"\(accent\|font\|hidden_apps\|icon_pack\|wallpaper_choice\|grid_cols\|badges_on\|double_tap_lock\)"[^,]*' || echo "WARN: expected keys missing in backup JSON"
+else
+  echo "WARN: no backup file to verify"
+fi
+
+echo "== 21 double-tap lock (v0.1.7) =="
+# Double-tap lock default ON hai. Emulator mein Accessibility service
+# aur device admin dono off hote hain, is liye asal screen-off ki
+# bajaye "Lock ke liye pehle Accessibility..." toast aane ki umeed hai —
+# toast + dump hi saboot hai, real screen-off sirf asli phone par.
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+adb shell input tap 540 200
+sleep 0.1
+adb shell input tap 540 200
+sleep 3
+dismiss_anr
+shot 21-double-tap-lock
+dump_ui 21-double-tap-lock
+adb logcat -d 2>/dev/null | grep -i "lockScreen\|lock screen\|GLOBAL_ACTION_LOCK" | tail -n 10 || true
+
+echo "== 22 notification badges (v0.1.7) =="
+# Notification listener ko secure setting se on karo (emulator mein
+# user ko Settings mein ja kar on karna parta hai, yahan adb se hota hai),
+# phir Calendar ke liye test notification post karo, phir launcher grid
+# mein badge (amber dot + count) dekho.
+adb shell settings put secure enabled_notification_listeners "com.raees.assistant/com.raees.assistant.RaeesNotificationListener" 2>/dev/null && echo "notification listener enabled" || echo "WARN: listener enable failed"
+sleep 3
+adb shell cmd notification help 2>&1 | head -n 15 || true
+adb shell cmd notification post -t raees-badge-test --title "Badge test" --text "Raees badge check" com.google.android.calendar 2>&1 || adb shell cmd notification post com.google.android.calendar "Badge test" 2>&1 || echo "WARN: notification post failed"
+sleep 3
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+shot 22-badges
+dump_ui 22-badges
+python3 - <<'PYEOF'
+import xml.etree.ElementTree as ET
+try:
+    tree = ET.parse('emulator-shots/22-badges.xml')
+except Exception as e:
+    print('badge dump parse failed:', e)
+    raise SystemExit(0)
+found = False
+for node in tree.iter('node'):
+    if node.get('resource-id', '').endswith('id/badgeCount'):
+        print('badgeCount text=', repr(node.get('text')), 'bounds=', node.get('bounds'))
+        found = True
+if not found:
+    print('no badgeCount nodes in dump (no badges shown)')
+PYEOF
 
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
