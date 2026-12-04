@@ -34,4 +34,14 @@ object ThemeHelper {
         }
         AppCompatDelegate.setDefaultNightMode(nightMode)
     }
+
+    // v0.1.7 color themes: accent LauncherPrefs me save hota hai,
+    // aik hi jagah se (ThemeHelper sirf delegate karta hai).
+    fun getAccent(context: Context): String = LauncherPrefs.getAccent(context)
+
+    fun setAccent(context: Context, accent: String) {
+        LauncherPrefs.setAccent(context, accent)
+    }
+
+    fun accentColor(context: Context): Int = LauncherPrefs.accentColor(context)
 }

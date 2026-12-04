@@ -1,7 +1,9 @@
 package com.raees.assistant
 
 import android.app.role.RoleManager
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,7 +18,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -28,6 +32,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -59,6 +64,10 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var appAdapter: AppAdapter
     private lateinit var recentAdapter: RecentAdapter
     private var weatherLoaded = false
+    // v0.1.7: icon pack cache + double-tap lock detector.
+    private var iconPackMapping: Map<String, String> = emptyMap()
+    private var iconPackPkg: String = ""
+    private lateinit var doubleTapDetector: GestureDetector
 
     private val widgetPickLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -111,25 +120,24 @@ class LauncherActivity : AppCompatActivity() {
             insets
         }
 
-        // Launcher background: apni dark HUD photo, taake launcher hamesha
-        // mockup jaisa lage, chahe system wallpaper kuch bhi ho.
-        try {
-            binding.launcherRoot.background =
-                androidx.core.content.ContextCompat.getDrawable(this, R.drawable.launcher_bg)
-        } catch (e: Exception) {
-            // Drawable na mile to dark background rehta hai.
-        }
+        // Launcher background: gallery se chuna hua wallpaper, default
+        // dark HUD photo, taake launcher hamesha mockup jaisa lage.
+        applyLauncherBackground()
 
         widgetHelper = WidgetHelper(this)
         setupTiles()
         setupDrawer()
         setupFolders()
         setupWidgets()
+        // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
+        // launcher home screen hai, is liye yahan bhi.
+        BundledPacks.prepareAllInBackground(this)
 
         binding.btnOpenRaees.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
         }
         binding.btnSetDefaultLauncher.setOnClickListener { requestDefaultLauncher() }
+        binding.btnLauncherSettings.setOnClickListener { showLauncherSettingsDialog() }
         binding.btnAddWidget.setOnClickListener {
             widgetPickLauncher.launch(widgetHelper.pickWidget())
         }
@@ -139,6 +147,17 @@ class LauncherActivity : AppCompatActivity() {
         }
         binding.launcherMic.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+        }
+        // v0.1.7: khali jagah par double tap = screen lock.
+        doubleTapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (LauncherPrefs.doubleTapLockOn(this@LauncherActivity)) lockScreenNow()
+                return true
+            }
+        })
+        binding.root.setOnTouchListener { _, event ->
+            doubleTapDetector.onTouchEvent(event)
+            false
         }
         updateDate()
         maybeAskDefaultLauncher()
@@ -156,12 +175,43 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyLauncherBackground()
         loadApps()
         loadRecent()
         loadFolders()
         updateDate()
         updateStatusLine()
         loadWeather()
+    }
+
+    /** Gallery se chuna hua launcher background lagao. */
+    private fun applyLauncherBackground() {
+        try {
+            binding.launcherRoot.background =
+                ContextCompat.getDrawable(this, WallpaperStore.launcherBackgroundRes(this))
+        } catch (e: Exception) {
+            // Drawable na mile to dark background rehta hai.
+        }
+    }
+
+    /** Double-tap lock: pehle Accessibility, phir device admin. */
+    private fun lockScreenNow() {
+        if (RaeesAccessibilityService.lockScreen()) {
+            Toast.makeText(this, "Screen lock kar di", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ScreenLockHelper.isAdmin(this)) {
+            try {
+                val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+                dpm.lockNow()
+                Toast.makeText(this, "Screen lock kar di", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, R.string.lock_need_access, Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(this, R.string.lock_need_access, Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
     }
 
     /** Neeche status line: version, neural link, battery. Mockup jaisi feel. */
@@ -358,12 +408,32 @@ class LauncherActivity : AppCompatActivity() {
             val pm = packageManager
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val infos: List<ResolveInfo> = pm.queryIntentActivities(intent, 0)
-            val apps = infos.map {
-                AppInfo(
-                    it.loadLabel(pm).toString(),
-                    it.activityInfo.packageName,
-                    it.loadIcon(pm)
-                )
+            // v0.1.7: hidden apps gayab, icon pack ka icon pehle.
+            val hidden = LauncherPrefs.hiddenApps(this@LauncherActivity)
+            val packPkg = LauncherPrefs.getIconPack(this@LauncherActivity)
+            if (packPkg != iconPackPkg) {
+                iconPackMapping = if (packPkg.isBlank()) emptyMap()
+                else IconPackManager.loadMapping(this@LauncherActivity, packPkg)
+                iconPackPkg = packPkg
+            }
+            val mapping = iconPackMapping
+            val apps = infos.mapNotNull {
+                val pkg = it.activityInfo.packageName
+                if (hidden.contains(pkg)) {
+                    null
+                } else {
+                    val component = ComponentName(pkg, it.activityInfo.name)
+                    val packIcon = if (packPkg.isNotBlank()) {
+                        IconPackManager.packIcon(this@LauncherActivity, packPkg, mapping, component)
+                    } else {
+                        null
+                    }
+                    AppInfo(
+                        it.loadLabel(pm).toString(),
+                        pkg,
+                        packIcon ?: it.loadIcon(pm)
+                    )
+                }
             }.sortedBy { it.label.lowercase() }
             runOnUiThread {
                 allApps = apps
@@ -373,18 +443,35 @@ class LauncherActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Mockup jaisa 4-column app grid: pehli 12 apps, icon upar naam neeche. */
+    /** Mockup jaisa app grid: columns + icon size + labels settings se. */
     private fun showAppGrid(apps: List<AppInfo>) {
+        val cols = LauncherPrefs.getGridCols(this)
+        val iconDp = LauncherPrefs.getIconSizeDp(this)
+        val labels = LauncherPrefs.labelsOn(this)
+        val badges = LauncherPrefs.badgesOn(this)
         binding.appGrid.removeAllViews()
-        val shown = apps.take(12)
+        binding.appGrid.columnCount = cols
+        val shown = apps.take(cols * 3)
         val inflater = LayoutInflater.from(this)
         shown.forEachIndexed { index, app ->
             val cell = inflater.inflate(R.layout.item_app_grid, binding.appGrid, false) as ViewGroup
             val icon = cell.findViewById<ImageView>(R.id.appIcon)
             val name = cell.findViewById<TextView>(R.id.appName)
-            val sizePx = (48 * resources.displayMetrics.density).toInt()
+            val badge = cell.findViewById<TextView>(R.id.badgeCount)
+            val sizePx = (iconDp * resources.displayMetrics.density).toInt()
             icon.setImageDrawable(IconHelper.processIcon(this, app.icon, sizePx))
+            icon.layoutParams.width = sizePx
+            icon.layoutParams.height = sizePx
             name.text = app.label
+            name.visibility = if (labels) View.VISIBLE else View.GONE
+            // v0.1.7 badges: unread count, amber dot.
+            val count = if (badges) NotificationStore.count(app.packageName) else 0
+            if (count > 0) {
+                badge.text = if (count > 99) "99+" else count.toString()
+                badge.visibility = View.VISIBLE
+            } else {
+                badge.visibility = View.GONE
+            }
             cell.setOnClickListener {
                 HapticHelper.tap(cell)
                 launchApp(app)
@@ -394,8 +481,8 @@ class LauncherActivity : AppCompatActivity() {
                 showAppActions(app)
                 true
             }
-            val row = index / 4
-            val col = index % 4
+            val row = index / cols
+            val col = index % cols
             val params = GridLayout.LayoutParams(
                 GridLayout.spec(row), GridLayout.spec(col, 1f)
             ).apply { width = 0 }
@@ -426,17 +513,30 @@ class LauncherActivity : AppCompatActivity() {
         val intent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
+        // App khul gayi to us ka badge clear.
+        NotificationStore.clearCount(app.packageName)
         FolderStore.recordRecent(this, app.packageName)
         loadRecent()
     }
 
     private fun showAppActions(app: AppInfo) {
-        val options = arrayOf(
-            getString(R.string.action_open),
-            getString(R.string.action_folder),
-            getString(R.string.action_uninstall),
-            getString(R.string.action_info)
-        )
+        val canHide = app.packageName != packageName
+        val options = if (canHide) {
+            arrayOf(
+                getString(R.string.action_open),
+                getString(R.string.action_folder),
+                getString(R.string.action_uninstall),
+                getString(R.string.action_info),
+                getString(R.string.hide_app)
+            )
+        } else {
+            arrayOf(
+                getString(R.string.action_open),
+                getString(R.string.action_folder),
+                getString(R.string.action_uninstall),
+                getString(R.string.action_info)
+            )
+        }
         DialogHelper.builder(this)
             .setTitle(app.label)
             .setItems(options) { _, which ->
@@ -456,6 +556,11 @@ class LauncherActivity : AppCompatActivity() {
                             Uri.parse("package:${app.packageName}")
                         )
                         startActivity(intent)
+                    }
+                    4 -> {
+                        LauncherPrefs.hideApp(this, app.packageName)
+                        Toast.makeText(this, getString(R.string.app_hidden, app.label), Toast.LENGTH_SHORT).show()
+                        loadApps()
                     }
                 }
             }
@@ -624,6 +729,7 @@ class LauncherActivity : AppCompatActivity() {
         inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
             val icon: ImageView = view.findViewById(R.id.appIcon)
             val name: TextView = view.findViewById(R.id.appName)
+            val badge: TextView = view.findViewById(R.id.badgeCount)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -634,9 +740,21 @@ class LauncherActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val app = filtered[position]
-            val sizePx = (56 * holder.itemView.resources.displayMetrics.density).toInt()
-            holder.icon.setImageDrawable(IconHelper.processIcon(holder.itemView.context, app.icon, sizePx))
+            val ctx = holder.itemView.context
+            val sizePx = (LauncherPrefs.getIconSizeDp(ctx) * holder.itemView.resources.displayMetrics.density).toInt()
+            holder.icon.setImageDrawable(IconHelper.processIcon(ctx, app.icon, sizePx))
+            holder.icon.layoutParams.width = sizePx
+            holder.icon.layoutParams.height = sizePx
             holder.name.text = app.label
+            holder.name.visibility = if (LauncherPrefs.labelsOn(ctx)) View.VISIBLE else View.GONE
+            // v0.1.7 badges: unread count, amber dot.
+            val count = if (LauncherPrefs.badgesOn(ctx)) NotificationStore.count(app.packageName) else 0
+            if (count > 0) {
+                holder.badge.text = if (count > 99) "99+" else count.toString()
+                holder.badge.visibility = View.VISIBLE
+            } else {
+                holder.badge.visibility = View.GONE
+            }
             holder.itemView.setOnClickListener {
                 HapticHelper.tap(holder.itemView)
                 launchApp(app)
@@ -683,5 +801,266 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         override fun getItemCount(): Int = apps.size
+    }
+
+    // ---------------- v0.1.7 launcher settings ----------------
+
+    /** Launcher settings dialog: icon pack, theme, font, grid, hide, badges, wallpaper. */
+    private fun showLauncherSettingsDialog() {
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 24)
+        }
+        fun actionButton(text: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                this.text = text
+                setBackgroundColor(ContextCompat.getColor(this@LauncherActivity, R.color.jarvis_panel))
+                setTextColor(ContextCompat.getColor(this@LauncherActivity, R.color.jarvis_text))
+                setOnClickListener { onClick() }
+                layout.addView(this)
+            }
+        }
+        actionButton(getString(R.string.icon_pack_title)) { showIconPackDialog() }
+        actionButton(getString(R.string.accent_title)) {
+            val accents = arrayOf(
+                getString(R.string.accent_cyan),
+                getString(R.string.accent_amber),
+                getString(R.string.accent_emerald),
+                getString(R.string.accent_crimson)
+            )
+            val current = when (LauncherPrefs.getAccent(this)) {
+                LauncherPrefs.ACCENT_AMBER -> 1
+                LauncherPrefs.ACCENT_EMERALD -> 2
+                LauncherPrefs.ACCENT_CRIMSON -> 3
+                else -> 0
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.accent_title))
+                .setSingleChoiceItems(accents, current) { dialog, which ->
+                    val pick = when (which) {
+                        1 -> LauncherPrefs.ACCENT_AMBER
+                        2 -> LauncherPrefs.ACCENT_EMERALD
+                        3 -> LauncherPrefs.ACCENT_CRIMSON
+                        else -> LauncherPrefs.ACCENT_CYAN
+                    }
+                    LauncherPrefs.setAccent(this, pick)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.font_title)) {
+            val fonts = FontHelper.FONTS.map { it.second }.toTypedArray()
+            val current = FontHelper.FONTS.indexOfFirst { it.first == FontHelper.getFontId(this) }
+                .coerceAtLeast(0)
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.font_title))
+                .setSingleChoiceItems(fonts, current) { dialog, which ->
+                    FontHelper.setFontId(this, FontHelper.FONTS[which].first)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.grid_title)) {
+            val cols = arrayOf(getString(R.string.grid_4), getString(R.string.grid_5))
+            val current = if (LauncherPrefs.getGridCols(this) == 5) 1 else 0
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.grid_title))
+                .setSingleChoiceItems(cols, current) { dialog, which ->
+                    LauncherPrefs.setGridCols(this, if (which == 1) 5 else 4)
+                    dialog.dismiss()
+                    loadApps()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.icon_size_title)) {
+            val sizes = arrayOf("48dp", "56dp", "64dp")
+            val current = when (LauncherPrefs.getIconSizeDp(this)) {
+                56 -> 1
+                64 -> 2
+                else -> 0
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.icon_size_title))
+                .setSingleChoiceItems(sizes, current) { dialog, which ->
+                    LauncherPrefs.setIconSizeDp(this, when (which) { 1 -> 56; 2 -> 64; else -> 48 })
+                    dialog.dismiss()
+                    loadApps()
+                }
+                .show()
+        }
+        actionButton(
+            if (LauncherPrefs.labelsOn(this)) getString(R.string.labels_on) else getString(R.string.labels_off)
+        ) {
+            LauncherPrefs.setLabelsOn(this, !LauncherPrefs.labelsOn(this))
+            loadApps()
+            Toast.makeText(
+                this,
+                if (LauncherPrefs.labelsOn(this)) getString(R.string.labels_on) else getString(R.string.labels_off),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        actionButton(getString(R.string.unhide_apps_title)) { showUnhideDialog() }
+        actionButton(
+            if (LauncherPrefs.badgesOn(this)) getString(R.string.badges_on) else getString(R.string.badges_off)
+        ) {
+            val next = !LauncherPrefs.badgesOn(this)
+            LauncherPrefs.setBadgesOn(this, next)
+            if (next) {
+                val enabled = android.provider.Settings.Secure.getString(
+                    contentResolver, "enabled_notification_listeners"
+                )?.contains(packageName) == true
+                if (!enabled) {
+                    Toast.makeText(this, R.string.badges_need_access, Toast.LENGTH_LONG).show()
+                }
+            }
+            loadApps()
+        }
+        actionButton(
+            if (LauncherPrefs.doubleTapLockOn(this)) getString(R.string.double_tap_lock_on) else getString(R.string.double_tap_lock_off)
+        ) {
+            LauncherPrefs.setDoubleTapLockOn(this, !LauncherPrefs.doubleTapLockOn(this))
+            Toast.makeText(
+                this,
+                if (LauncherPrefs.doubleTapLockOn(this)) getString(R.string.double_tap_lock_on) else getString(R.string.double_tap_lock_off),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        actionButton(getString(R.string.wallpaper_title)) { showWallpaperDialog() }
+        actionButton(getString(R.string.live_wallpaper_title)) { openLiveWallpaperPicker() }
+        val dialog = DialogHelper.builder(this)
+            .setTitle(getString(R.string.launcher_settings_title))
+            .setView(layout)
+            .setNegativeButton("Band karein", null)
+            .create()
+        dialog.show()
+        DialogHelper.darkWindow(dialog)
+    }
+
+    /** Icon pack chunein (ADW standard) ya Play Store se pack lo. */
+    private fun showIconPackDialog() {
+        val packs = IconPackManager.installedPacks(this)
+        val names = mutableListOf<String>()
+        names.add(getString(R.string.icon_pack_none))
+        names.addAll(packs.map { it.label })
+        names.add(getString(R.string.icon_pack_get))
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.icon_pack_title))
+            .setItems(names.toTypedArray()) { dialog, which ->
+                when {
+                    which == 0 -> {
+                        LauncherPrefs.setIconPack(this, "")
+                        iconPackMapping = emptyMap()
+                        iconPackPkg = ""
+                        loadApps()
+                        Toast.makeText(this, R.string.icon_pack_none, Toast.LENGTH_SHORT).show()
+                    }
+                    which == names.size - 1 -> {
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps")
+                            )
+                        )
+                    }
+                    else -> {
+                        val pack = packs[which - 1]
+                        LauncherPrefs.setIconPack(this, pack.packageName)
+                        iconPackMapping = IconPackManager.loadMapping(this, pack.packageName)
+                        iconPackPkg = pack.packageName
+                        loadApps()
+                        Toast.makeText(this, getString(R.string.icon_pack_applied, pack.label), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** Chhupi hui apps wapas lao. */
+    private fun showUnhideDialog() {
+        val hidden = LauncherPrefs.hiddenApps(this).toList()
+        if (hidden.isEmpty()) {
+            Toast.makeText(this, "Koi app chhupi hui nahi hai", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pm = packageManager
+        val labels = hidden.map { pkg ->
+            try {
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) {
+                pkg
+            }
+        }.toTypedArray()
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.unhide_apps_title))
+            .setItems(labels) { dialog, which ->
+                LauncherPrefs.unhideApp(this, hidden[which])
+                Toast.makeText(this, getString(R.string.app_unhidden, labels[which]), Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                loadApps()
+            }
+            .show()
+    }
+
+    /** Static wallpaper gallery: pehle wallpaper, phir home/lock/dono. */
+    private fun showWallpaperDialog() {
+        val options = WallpaperStore.OPTIONS
+        val names = options.map { it.label }.toTypedArray()
+        val current = options.indexOfFirst { it.id == LauncherPrefs.getWallpaperChoice(this) }
+            .coerceAtLeast(0)
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.wallpaper_gallery_title))
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                dialog.dismiss()
+                showWallpaperTargetDialog(options[which])
+            }
+            .setNegativeButton("Radd karein", null)
+            .show()
+    }
+
+    private fun showWallpaperTargetDialog(opt: WallpaperStore.WallpaperOption) {
+        val targets = arrayOf(
+            getString(R.string.wallpaper_home),
+            getString(R.string.wallpaper_lock),
+            getString(R.string.wallpaper_both)
+        )
+        DialogHelper.builder(this)
+            .setTitle(opt.label)
+            .setItems(targets) { dialog, which ->
+                val target = when (which) {
+                    0 -> "home"
+                    1 -> "lock"
+                    else -> "both"
+                }
+                LauncherPrefs.setWallpaperChoice(this, opt.id)
+                LauncherPrefs.setWallpaperTarget(this, target)
+                val ok = WallpaperStore.applySystemWallpaper(this, opt.resId, target)
+                applyLauncherBackground()
+                Toast.makeText(
+                    this,
+                    if (ok) getString(R.string.wallpaper_set) else "Wallpaper nahi lag saka",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** Live wallpaper: system picker khulta hai, user confirm kare to lagta hai. */
+    private fun openLiveWallpaperPicker() {
+        try {
+            val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+                putExtra(
+                    WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    ComponentName(this@LauncherActivity, RaeesWallpaperService::class.java)
+                )
+            }
+            startActivity(intent)
+            Toast.makeText(this, R.string.live_wallpaper_note, Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Live wallpaper picker nahi khul saka", Toast.LENGTH_SHORT).show()
+        }
     }
 }

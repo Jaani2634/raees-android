@@ -48,6 +48,13 @@ object ScreenLockHelper {
 
     fun lock(context: Context, narrator: TaskNarrator) {
         narrator.started("Screen lock kar raha hun")
+        // v0.1.7: pehle Accessibility se lock (device admin nahi chahiye),
+        // na ho to device admin fallback.
+        if (RaeesAccessibilityService.lockScreen()) {
+            narrator.finished("Screen lock kar di")
+            SecurityManager.log(context, "owner", "screen_lock", "Screen lock ki", true)
+            return
+        }
         if (!isAdmin(context)) {
             narrator.failed("Device admin on nahi hai, pehle settings se on karein")
             return

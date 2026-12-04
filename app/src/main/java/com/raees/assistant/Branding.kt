@@ -41,6 +41,8 @@ object Branding {
 
     fun applyTo(textView: TextView) {
         textView.text = brandText(textView.context)
+        // v0.1.7: brand text hamesha Orbitron (heading font).
+        FontHelper.applyBrand(textView)
         startGlow(textView)
     }
 

@@ -15,14 +15,18 @@ import java.util.concurrent.TimeUnit
 /**
  * Offline smart brain: phone par hi chhota LLM.
  *
- * Model: Qwen2.5-1.5B-Instruct Q4_K_M GGUF, lagbhag 1 GB, llama.cpp
- * Android (net.ladenthin:llama-android) se chalta hai. Model APK me
- * bundle nahi hai, pehli dafa app ke andar se download hota hai,
- * progress dikhta hai. Lite mode me LLM load nahi hota, sirf LiteBrain
- * chalta hai, jo budget phone par halka hai.
+ * Model: Qwen2.5-1.5B-Instruct Q4_K_M GGUF, lagbhag 1.1 GB, llama.cpp
+ * Android (net.ladenthin:llama-android) se chalta hai.
+ *
+ * v0.1.7 bundle: FULL build me model APK me hota hai (GitHub Actions
+ * build waqt HuggingFace se download karke assets/llama me daalta hai,
+ * repo me commit nahi hota). Pehli dafa filesDir me copy hota hai,
+ * phir load hota hai. TEST build (emulator) me model nahi hota,
+ * wahan LiteBrain chalta hai aur in-app download fallback hai.
  *
  * REAL LIMITS, chhupaye nahi:
- * - Model ~1 GB download, 6 GB RAM par behtar chalega.
+ * - Model ~1.1 GB, install ke liye phone me ~3 GB khali jagah chahiye.
+ * - 6 GB RAM par behtar chalega.
  * - Budget phone par jawab slow honge (kuch second se 30 second tak).
  * - Lambi baat me context chhota hai, model chhota jawab dega.
  * - Pehli dafa model load hone me 10-20 second lag sakte hain.
@@ -68,6 +72,53 @@ object OfflineBrain {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /**
+     * Bundled brain model filesDir me copy karo (full build).
+     * Model pehle se ho to foran true. Asset na ho (test build) to
+     * false, caller download rasta use kare.
+     */
+    fun ensureBundledModel(context: Context, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+        if (modelExists(context)) {
+            onDone(true)
+            return
+        }
+        if (!BundledPacks.assetExists(context, BundledPacks.BRAIN_ASSET)) {
+            onDone(false)
+            return
+        }
+        Thread {
+            try {
+                if (!hasEnoughSpace(context)) {
+                    onDone(false)
+                    return@Thread
+                }
+                val dir = modelDir(context)
+                if (!dir.exists()) dir.mkdirs()
+                val fd = context.assets.openFd(BundledPacks.BRAIN_ASSET)
+                val total = fd.length
+                val tmpFile = File(dir, "$MODEL_FILE_NAME.tmp")
+                var copied = 0L
+                fd.createInputStream().use { input ->
+                    FileOutputStream(tmpFile).use { out ->
+                        val buf = ByteArray(32768)
+                        var n: Int
+                        while (input.read(buf).also { n = it } != -1) {
+                            out.write(buf, 0, n)
+                            copied += n
+                            if (total > 0) onProgress(((copied * 100) / total).toInt())
+                        }
+                    }
+                }
+                tmpFile.renameTo(modelFile(context))
+                onProgress(100)
+                onDone(modelExists(context))
+            } catch (e: Exception) {
+                Log.e(TAG, "Bundled brain copy failed: ${e.message}")
+                onDone(false)
+            }
+        }.start()
     }
 
     /** Model download karta hai, progress 0..100. WiFi par karein. */

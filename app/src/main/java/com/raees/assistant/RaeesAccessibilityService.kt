@@ -25,6 +25,16 @@ class RaeesAccessibilityService : AccessibilityService() {
             return service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
         }
 
+        /** Screen lock (API 28+): pehle Accessibility se, warna device admin. */
+        fun lockScreen(): Boolean {
+            val service = instance ?: return false
+            return try {
+                service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            } catch (e: Exception) {
+                false
+            }
+        }
+
         fun goBack(): Boolean {
             val service = instance ?: return false
             return service.performGlobalAction(GLOBAL_ACTION_BACK)

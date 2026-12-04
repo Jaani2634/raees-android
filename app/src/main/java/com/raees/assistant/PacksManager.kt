@@ -12,13 +12,20 @@ import java.util.concurrent.TimeUnit
 /**
  * Raees v7.1 "Additional Functions Download" (Android).
  *
+ * v0.1.7 se recommended packs BUNDLED hain (APK ke sath aate hain):
+ * Vosk STT model, Piper Urdu voices (Fasih male + Aegis female),
+ * Qwen 1.5B brain model (sirf FULL build me, build waqt download
+ * hota hai, test build me nahi). Bundled pack ho to download button
+ * ki jagah "Installed" dikhta hai. Asset na ho to purana download
+ * rasta chalta hai (pause/resume, Wi-Fi-only).
+ *
  * Do hisse hain:
  * 1. Bundled packs: knowledge packs (Pakistan GK, Islamic, health, tech)
- *    install ke sath assets me aate hain, download nahi chahiye.
- * 2. Download packs: bade models (Whisper, Qwen, Gemma, Phi-3, Kokoro,
- *    Piper, Vosk). Wi-Fi par seedha, mobile data par confirm karke,
- *    pause/resume hota hai, aur load karne se pehle RAM check hota hai.
- * Download online hota hai, run offline hota hai.
+ *    + Vosk + Piper + Qwen. Install ke sath assets me aate hain.
+ * 2. Download packs: baaki bade models (Whisper, Qwen 3B, Gemma, Phi-3,
+ *    Kokoro, Piper EN/ES, Vosk Farsi). Wi-Fi par seedha, mobile data
+ *    par confirm karke, pause/resume hota hai, aur load karne se pehle
+ *    RAM check hota hai. Download online hota hai, run offline hota hai.
  * Offline maps is list me NAHI hain.
  */
 object PacksManager {
@@ -50,9 +57,9 @@ object PacksManager {
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
             "whisper/ggml-tiny.bin", minRamMb = 256),
         Pack("qwen-1.5b", "llm", "Qwen 2.5 1.5B (LLM)",
-            "Main offline brain: chat, reasoning, tool calling", 988,
+            "Main offline brain: chat, reasoning, tool calling - FULL build me bundled hai, test build me download hota hai", 1117,
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "llama/qwen2.5-1.5b-instruct-q4_k_m.gguf", minRamMb = 2048),
+            "llama/qwen2.5-1.5b-instruct-q4_k_m.gguf", minRamMb = 2048, bundled = true, wifiOnly = false),
         Pack("qwen-3b", "llm", "Qwen 2.5 3B (LLM)",
             "Heavy offline brain: zyada smart jawab, 6 GB RAM phone ya server", 2100,
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
@@ -78,9 +85,17 @@ object PacksManager {
             "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx",
             "tts/kokoro-v1.0.onnx", minRamMb = 1024),
         Pack("vosk-en", "stt", "Vosk English small (STT)",
-            "Offline sunna: wake word aur chhote English commands, sab se halka", 40,
+            "Offline sunna: wake word aur chhote English commands, sab se halka - APK me bundled hai", 40,
             "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
-            "vosk/vosk-model-small-en-us-0.15.zip", minRamMb = 256),
+            "vosk/vosk-model-small-en-us-0.15.zip", minRamMb = 256, bundled = true, wifiOnly = false),
+        Pack("piper-fasih", "tts", "Piper voice Fasih male (TTS)",
+            "Offline bolna: Urdu male voice, APK me bundled hai (Sherpa-ONNX)", 64,
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ur_PK-fasih-medium.tar.bz2",
+            "tts/vits-piper-ur_PK-fasih-medium.zip", minRamMb = 256, bundled = true, wifiOnly = false),
+        Pack("piper-aegis", "tts", "Piper voice Aegis female (TTS)",
+            "Offline bolna: Urdu female voice, APK me bundled hai (Sherpa-ONNX)", 62,
+            "",
+            "tts/ur_PK-aegis_female-medium.onnx", minRamMb = 256, bundled = true, wifiOnly = false),
         Pack("vosk-fa", "stt", "Vosk Farsi small (STT)",
             "Offline sunna: Urdu/Saraiki fallback, jab Whisper na ho", 40,
             "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip",
@@ -106,8 +121,20 @@ object PacksManager {
     fun packFile(context: Context, pack: Pack): File =
         File(context.getExternalFilesDir(null), "packs/" + pack.fileName)
 
-    fun isInstalled(context: Context, pack: Pack): Boolean =
-        if (pack.bundled) true else packFile(context, pack).exists()
+    /**
+     * Bundled pack installed hai: asset maujood ho (full build) ya
+     * file pehle se download/extract ho. Knowledge packs hamesha
+     * installed hain. Test build me brain asset nahi hota, wahan
+     * qwen-1.5b "Not installed" dikhega aur download hoga.
+     */
+    fun isInstalled(context: Context, pack: Pack): Boolean {
+        if (!pack.bundled) return packFile(context, pack).exists()
+        return try {
+            context.assets.open(pack.fileName).use { true }
+        } catch (e: Exception) {
+            packFile(context, pack).exists()
+        }
+    }
 
     /** Bundled knowledge pack me kitni entries hain (assets se). */
     fun bundledEntryCount(context: Context, pack: Pack): Int {
@@ -193,7 +220,9 @@ object PacksManager {
      * RAM kam ho to bhi false (pack load nahi hoga, download bekar hai).
      */
     fun download(context: Context, pack: Pack, wifiOnly: Boolean = true): Boolean {
-        if (pack.bundled) return false
+        // Bundled pack pehle se installed ho to download nahi.
+        // Asset na ho (test build) to download rasta khula hai.
+        if (pack.bundled && isInstalled(context, pack)) return false
         val free = freeMb(context)
         if (free >= 0 && free < pack.sizeMb + 100) return false
         if (!ramOkForPack(context, pack)) return false
@@ -285,7 +314,8 @@ object PacksManager {
     }
 
     fun delete(context: Context, pack: Pack): Boolean {
-        if (pack.bundled) return false
+        // Bundled pack ki asset delete nahi hoti, sirf downloaded file.
+        if (pack.bundled && isInstalled(context, pack)) return false
         val file = packFile(context, pack)
         val tmp = File(file.absolutePath + ".part")
         if (tmp.exists()) tmp.delete()

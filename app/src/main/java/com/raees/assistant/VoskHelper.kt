@@ -20,12 +20,14 @@ import java.util.zip.ZipInputStream
  *
  * Sach ye hai: offline Urdu ka chhota model Vosk par maujood nahi hai.
  * Is liye offline mode me chhota English model (vosk-model-small-en-us-0.15,
- * lagbhag 40 MB) use hota hai, jo pehli dafa WiFi par download hota hai.
+ * lagbhag 40 MB) use hota hai. v0.1.7 se ye model APK me BUNDLED hai
+ * (assets/vosk/...zip), pehli dafa khulte hi bina download ke nikal
+ * aata hai. Asset na ho (purana build) to purana download rasta chalta hai.
  * Roman Urdu commands keyword se pehchane jate hain, jaise call, sms,
- * gaana, kholo, search. Model APK me bundle nahi hai, taake APK chhota rahe.
+ * gaana, kholo, search.
  *
  * Wake word: keyword spotting grammar ["raees", "[unk]"] se hota hai,
- * sirf tab jab model download ho chuka ho. Bina model ke hamesha sunna
+ * sirf tab jab model tayyar ho. Bina model ke hamesha sunna
  * kaam nahi karta, aur app ye saaf batata hai.
  */
 class VoskHelper(private val context: Context) {
@@ -94,8 +96,18 @@ class VoskHelper(private val context: Context) {
         }.start()
     }
 
-    /** Model download karta hai, progress 0..100 callback me deta hai. */
+    /** Model download karta hai, progress 0..100 callback me deta hai.
+     *  v0.1.7: bundled asset ho to download ki jagah asset se nikaalta hai. */
     fun downloadModel(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+        if (BundledPacks.assetExists(context, BundledPacks.VOSK_ASSET)) {
+            Thread {
+                onProgress(50)
+                val ok = BundledPacks.ensureVosk(context)
+                onProgress(100)
+                onDone(ok && modelExists())
+            }.start()
+            return
+        }
         downloadFromUrl(VoiceLanguages.getOfflineModel(context).url, onProgress, onDone)
     }
 

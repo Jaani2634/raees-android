@@ -111,6 +111,11 @@ class PacksActivity : AppCompatActivity() {
                 gravity = Gravity.START
             }
             when {
+                // Bundled pack ki asset delete nahi hoti, is liye Delete
+                // button bhi nahi dikhana (v0.1.7).
+                installed && pack.bundled -> {
+                    addText(getString(R.string.bundled_ready), 14f, 0)
+                }
                 installed -> {
                     val del = Button(this).apply {
                         text = getString(R.string.packs_delete)

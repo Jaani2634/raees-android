@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private lateinit var binding: ActivityMainBinding
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var piperSpeaking = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var vosk: VoskHelper? = null
     private var networkMonitor: NetworkMonitor? = null
@@ -188,6 +189,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         narrator = TaskNarrator(this)
         vosk = VoskHelper(this)
+        // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
+        // pehli dafa khulte hi, bina download ke.
+        BundledPacks.prepareAllInBackground(this)
         safeRun("tts") { setupTts() }
         safeRun("webview") { setupWebView() }
         setupButtons()
@@ -468,15 +472,63 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         speakWithEmotion(text, EmotionEngine.Emotion.SERIOUS)
     }
 
-    /** Emotion ke hisab se TTS pitch/rate aur reactor color badalta hai. */
+    /** Emotion ke hisab se TTS pitch/rate aur reactor color badalta hai.
+     *  v0.1.7: Urdu/Roman Urdu ho to Piper offline voice (Fasih/Aegis)
+     *  pehle, English ho to system TTS. Piper na chale to system fallback. */
     fun speakWithEmotion(text: String, emotion: EmotionEngine.Emotion) {
+        binding.reactor.setEmotion(emotion)
+        val choice = PiperTtsEngine.getVoiceChoice(this)
+        if (choice != PiperTtsEngine.VOICE_SYSTEM &&
+            (Transliteration.hasUrduScript(text) || Transliteration.isRomanUrdu(this, text))
+        ) {
+            val voice = if (choice == PiperTtsEngine.VOICE_AEGIS) {
+                PiperTtsEngine.VOICE_AEGIS
+            } else {
+                PiperTtsEngine.VOICE_FASIH
+            }
+            val urduText = if (Transliteration.hasUrduScript(text)) {
+                text
+            } else {
+                Transliteration.romanToUrdu(this, text)
+            }
+            piperSpeaking = true
+            PiperTtsEngine.speak(
+                this, urduText, voice,
+                onAmplitude = { level ->
+                    runOnUiThread { binding.waveform.setAmplitude(level) }
+                },
+                onStart = {
+                    runOnUiThread {
+                        binding.statusText.text = getString(R.string.status_speaking)
+                        binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                        binding.waveform.setActive(true)
+                    }
+                },
+                onDone = {
+                    piperSpeaking = false
+                    runOnUiThread {
+                        binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                        binding.waveform.setActive(false)
+                    }
+                },
+                onError = {
+                    piperSpeaking = false
+                    runOnUiThread { speakSystem(text, emotion) }
+                }
+            )
+            return
+        }
+        speakSystem(text, emotion)
+    }
+
+    /** Purana system TTS rasta (fallback + English). */
+    private fun speakSystem(text: String, emotion: EmotionEngine.Emotion) {
         if (!ttsReady) {
             Toast.makeText(this, R.string.err_tts, Toast.LENGTH_SHORT).show()
             return
         }
         tts?.setPitch(emotion.pitch)
         tts?.setSpeechRate(emotion.rate)
-        binding.reactor.setEmotion(emotion)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "raees-${System.currentTimeMillis()}")
     }
 
@@ -725,6 +777,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         try { speechRecognizer?.stopListening() } catch (e: Exception) { }
         vosk?.stopListening()
         tts?.stop()
+        PiperTtsEngine.stop()
+        piperSpeaking = false
         binding.waveform.setActive(false)
         showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
     }
@@ -1386,6 +1440,46 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(getString(R.string.packs_title)) {
             startActivity(Intent(this, PacksActivity::class.java))
         }
+        // v0.1.7: Piper offline awaz (Fasih male / Aegis female / system).
+        actionButton(getString(R.string.piper_voice_title)) {
+            val voices = arrayOf(
+                getString(R.string.piper_voice_fasih),
+                getString(R.string.piper_voice_aegis),
+                getString(R.string.piper_voice_system)
+            )
+            val current = when (PiperTtsEngine.getVoiceChoice(this)) {
+                PiperTtsEngine.VOICE_AEGIS -> 1
+                PiperTtsEngine.VOICE_SYSTEM -> 2
+                else -> 0
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.piper_voice_title))
+                .setSingleChoiceItems(voices, current) { dialog, which ->
+                    val pick = when (which) {
+                        1 -> PiperTtsEngine.VOICE_AEGIS
+                        2 -> PiperTtsEngine.VOICE_SYSTEM
+                        else -> PiperTtsEngine.VOICE_FASIH
+                    }
+                    PiperTtsEngine.setVoiceChoice(this, pick)
+                    dialog.dismiss()
+                    if (pick != PiperTtsEngine.VOICE_SYSTEM) {
+                        Toast.makeText(this, R.string.piper_preparing, Toast.LENGTH_SHORT).show()
+                        PiperTtsEngine.prepare(this, pick) { ok ->
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this,
+                                    if (ok) getString(R.string.piper_ready) else "Awaz tayyar nahi ho saki, system voice chalegi",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
+                .show()
+        }
+        actionButton(getString(R.string.btn_launcher_settings)) {
+            startActivity(Intent(this, LauncherActivity::class.java))
+        }
         actionButton(getString(R.string.btn_battery_opt)) {
             val pm = getSystemService(PowerManager::class.java)
             if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
@@ -1520,6 +1614,29 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         if (!OfflineBrain.hasEnoughSpace(this)) {
             Toast.makeText(this, "Phone me 1.4 GB khali jagah nahi hai", Toast.LENGTH_LONG).show()
+            return
+        }
+        // v0.1.7: full build me model APK me hai, copy karo, download nahi.
+        if (BundledPacks.assetExists(this, BundledPacks.BRAIN_ASSET)) {
+            showStatus(getString(R.string.brain_bundled_copy), ReactorView.ReactorState.THINKING)
+            OfflineBrain.ensureBundledModel(
+                this,
+                onProgress = { pct ->
+                    runOnUiThread {
+                        binding.statusText.text = "${getString(R.string.brain_bundled_copy)} $pct%"
+                    }
+                },
+                onDone = { ok ->
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (ok) getString(R.string.brain_bundled_done) else getString(R.string.brain_bundled_fail),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    }
+                }
+            )
             return
         }
         showStatus(getString(R.string.llm_downloading), ReactorView.ReactorState.THINKING)

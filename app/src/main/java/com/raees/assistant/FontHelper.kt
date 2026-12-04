@@ -1,0 +1,84 @@
+package com.raees.assistant
+
+import android.content.Context
+import android.graphics.Typeface
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+
+/**
+ * Fonts picker (v0.1.7): Orbitron, Rajdhani, Exo 2, System default.
+ *
+ * Google Fonts, SIL OFL 1.1 license. Fonts res/font me bundled hain,
+ * download nahi chahiye. Sirf headings/brand par Orbitron, Urdu script
+ * hamesha system font se (Orbitron me Urdu glyphs nahi hain).
+ */
+object FontHelper {
+    const val FONT_SYSTEM = "system"
+    const val FONT_ORBITRON = "orbitron"
+    const val FONT_RAJDHANI = "rajdhani"
+    const val FONT_EXO2 = "exo2"
+
+    private const val PREFS = "raees_launcher"
+    private const val KEY_FONT = "font"
+
+    val FONTS = listOf(
+        FONT_SYSTEM to "System default",
+        FONT_ORBITRON to "Orbitron (sci-fi)",
+        FONT_RAJDHANI to "Rajdhani",
+        FONT_EXO2 to "Exo 2"
+    )
+
+    fun getFontId(context: Context): String {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_FONT, FONT_SYSTEM) ?: FONT_SYSTEM
+    }
+
+    fun setFontId(context: Context, fontId: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_FONT, fontId).apply()
+    }
+
+    private val cache = HashMap<String, Typeface?>()
+
+    /** Chune hue font ka Typeface, bold ho to bold weight. System ho to null. */
+    fun typeface(context: Context, fontId: String, bold: Boolean): Typeface? {
+        if (fontId == FONT_SYSTEM) return null
+        val key = "$fontId-$bold"
+        cache[key]?.let { return it }
+        val tf: Typeface? = try {
+            when (fontId) {
+                FONT_ORBITRON -> {
+                    val base = ResourcesCompat.getFont(context, R.font.orbitron)
+                    if (base != null) Typeface.create(base, if (bold) 800 else 600, false) else null
+                }
+                FONT_RAJDHANI -> {
+                    ResourcesCompat.getFont(
+                        context,
+                        if (bold) R.font.rajdhani_bold else R.font.rajdhani_regular
+                    )
+                }
+                FONT_EXO2 -> {
+                    val base = ResourcesCompat.getFont(context, R.font.exo2)
+                    if (base != null) Typeface.create(base, if (bold) 700 else 500, false) else null
+                }
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+        cache[key] = tf
+        return tf
+    }
+
+    /** Brand text hamesha Orbitron bold (heading), chahe font kuch bhi ho. */
+    fun applyBrand(textView: TextView) {
+        typeface(textView.context, FONT_ORBITRON, true)?.let { textView.typeface = it }
+    }
+
+    /** Aam label par chuna hua font lagao. */
+    fun applyTo(textView: TextView, bold: Boolean = false) {
+        typeface(textView.context, getFontId(textView.context), bold)?.let {
+            textView.typeface = it
+        }
+    }
+}

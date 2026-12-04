@@ -25,11 +25,31 @@ class RaeesNotificationListener : NotificationListenerService() {
                 time = sbn.postTime
             )
         )
+        // v0.1.7 badges: har app ka unread count.
+        if (sbn.packageName != packageName) {
+            NotificationStore.incrementCount(sbn.packageName)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
         NotificationStore.removeByKey(key)
+        if (sbn.packageName != packageName) {
+            NotificationStore.decrementCount(sbn.packageName)
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Dobara connect ho to counts dobara banao (boot par 0 se shuru).
+        try {
+            for (sbn in activeNotifications ?: emptyArray()) {
+                if (sbn.packageName != packageName) {
+                    NotificationStore.setCount(sbn.packageName, NotificationStore.count(sbn.packageName) + 1)
+                }
+            }
+        } catch (e: Exception) {
+        }
     }
 }
 
@@ -44,6 +64,34 @@ object NotificationStore {
 
     private val items = mutableListOf<Item>()
     private const val MAX_ITEMS = 10
+
+    // v0.1.7 badges: package -> unread count. Sirf is session ke liye,
+    // boot par 0 se shuru hota hai. Raees ki apni notifications count nahi.
+    private val counts = HashMap<String, Int>()
+
+    @Synchronized
+    fun incrementCount(packageName: String) {
+        counts[packageName] = (counts[packageName] ?: 0) + 1
+    }
+
+    @Synchronized
+    fun decrementCount(packageName: String) {
+        val cur = (counts[packageName] ?: 0) - 1
+        if (cur <= 0) counts.remove(packageName) else counts[packageName] = cur
+    }
+
+    @Synchronized
+    fun setCount(packageName: String, count: Int) {
+        if (count <= 0) counts.remove(packageName) else counts[packageName] = count
+    }
+
+    @Synchronized
+    fun count(packageName: String): Int = counts[packageName] ?: 0
+
+    @Synchronized
+    fun clearCount(packageName: String) {
+        counts.remove(packageName)
+    }
 
     @Synchronized
     fun add(item: Item) {
