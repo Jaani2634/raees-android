@@ -308,6 +308,29 @@ adb shell dumpsys notification 2>/dev/null | grep -i -A2 "raees" | head -n 20 ||
 adb shell input keyevent 4
 sleep 2
 
+echo "== 11 launcher settings dialog (v0.1.7) =="
+# Launcher settings: icon pack, theme, font, grid, hide, badges, wallpaper.
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 6
+dismiss_anr
+tap_id btnLauncherSettings || echo "btnLauncherSettings tap failed"
+sleep 3
+dismiss_anr
+shot 11-launcher-settings
+dump_ui 11-launcher-settings
+
+echo "== 12 wallpaper gallery (v0.1.7) =="
+# Dialog ke andar "Wallpaper" button dabao, gallery khulegi.
+tap_text "Wallpaper" || echo "Wallpaper button tap failed"
+sleep 3
+dismiss_anr
+shot 12-wallpaper-gallery
+dump_ui 12-wallpaper-gallery
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+sleep 2
+
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
 
