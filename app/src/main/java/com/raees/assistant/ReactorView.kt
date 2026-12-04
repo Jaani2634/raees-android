@@ -51,6 +51,11 @@ class ReactorView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Stage 2 HudState se state badlo (STANDBY = IDLE). */
+    fun setHudState(hudState: HudState) {
+        setState(hudState.toReactorState())
+    }
+
     private fun applyStateAnimation() {
         rotationAnimator?.cancel()
         pulseAnimator?.cancel()

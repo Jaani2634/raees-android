@@ -25,7 +25,7 @@ class VoiceService : Service() {
         const val NOTIFICATION_ID = 1001
     }
 
-    private var vosk: VoskHelper? = null
+    private var wakeWord: WakeWordManager? = null
     private var spotting = false
 
     override fun onCreate() {
@@ -48,13 +48,13 @@ class VoiceService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val helper = VoskHelper(this)
-        if (!helper.modelExists()) {
+        val manager = WakeWordManager(this)
+        if (!manager.canListen()) {
             // Bina model ke hamesha sunna mumkin nahi, service khud band hoti hai.
             stopSelf()
             return START_NOT_STICKY
         }
-        vosk = helper
+        wakeWord = manager
         startSpotting()
         return START_STICKY
     }
@@ -62,30 +62,24 @@ class VoiceService : Service() {
     private fun startSpotting() {
         if (spotting) return
         spotting = true
-        vosk?.startListening(true, object : VoskHelper.Listener {
-            override fun onPartial(text: String, level: Float) {}
-            override fun onFinal(text: String) {
-                if (text.lowercase().contains("raees")) {
-                    sendBroadcast(Intent(ACTION_WAKE_WORD))
-                    val open = Intent(this@VoiceService, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra("auto_listen", true)
-                    }
-                    startActivity(open)
-                    stopSpotting()
-                    stopSelf()
-                }
+        // Wake word ka intezar: HUD STANDBY par hai.
+        HudStateBus.publish(HudState.STANDBY)
+        wakeWord?.start {
+            sendBroadcast(Intent(ACTION_WAKE_WORD))
+            val open = Intent(this@VoiceService, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("auto_listen", true)
             }
-
-            override fun onError(message: String) {
-                spotting = false
-            }
-        })
+            startActivity(open)
+            stopSpotting()
+            stopSelf()
+        }
     }
 
     private fun stopSpotting() {
         spotting = false
-        vosk?.stopListening()
+        wakeWord?.stop()
+        wakeWord = null
     }
 
     private fun createChannel() {

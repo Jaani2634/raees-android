@@ -173,11 +173,15 @@ object OfflineBrain {
      * Jawab deta hai: pehle LLM agar model hai aur lite mode nahi,
      * warna LiteBrain. History chhoti rakhi jati hai, taake context
      * chhota rahe aur jawab tez aaye.
+     *
+     * Stage 2: systemPrompt do to wo system message banta hai (AgentLoop
+     * tool prompt ke liye istemal karta hai). Na do to purana prompt.
      */
     fun generateReply(
         context: Context,
         userText: String,
         history: List<Pair<String, String>>,
+        systemPrompt: String? = null,
         onResult: (BrainReply) -> Unit
     ) {
         Thread {
@@ -194,7 +198,7 @@ object OfflineBrain {
                     onResult(BrainReply(lite, EmotionEngine.detect(lite), false))
                     return@Thread
                 }
-                val prompt = buildChatMlPrompt(userText, history)
+                val prompt = buildChatMlPrompt(userText, history, systemPrompt)
                 val infer = InferenceParameters(prompt)
                     .withTemperature(0.7f)
                     .withNPredict(128)
@@ -244,10 +248,14 @@ object OfflineBrain {
         llamaModel = null
     }
 
-    private fun buildChatMlPrompt(userText: String, history: List<Pair<String, String>>): String {
+    private fun buildChatMlPrompt(
+        userText: String,
+        history: List<Pair<String, String>>,
+        systemPrompt: String? = null
+    ): String {
         val sb = StringBuilder()
         sb.append("<|im_start|>system\n")
-        sb.append("You are Raees, a friendly personal assistant. Reply briefly, in Roman Urdu, maximum 3 short sentences. Be helpful and human.\n")
+        sb.append(systemPrompt ?: "You are Raees, a friendly personal assistant. Reply briefly, in Roman Urdu, maximum 3 short sentences. Be helpful and human.\n")
         sb.append("<|im_end|>\n")
         val recent = history.takeLast(4)
         for ((who, text) in recent) {

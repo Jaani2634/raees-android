@@ -137,6 +137,16 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
     }
 
+    /** Stage 2: background se aane wali HUD state reactor par dikhao. */
+    private val hudStateListener = HudStateBus.Listener { state ->
+        runOnUiThread {
+            try {
+                binding.reactor.setHudState(state)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     /** Remote command se bheja gaya "speak": app khuli ho to bol kar sunata hai. */
     private val remoteSpeakReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -189,6 +199,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         narrator = TaskNarrator(this)
         vosk = VoskHelper(this)
+        // Stage 2: VAD (khamoshi par sunna khud ruke) aur HUD state bus.
+        safeRun("vad") { vosk?.setVadHelper(VadHelper(this)) }
+        HudStateBus.addListener(hudStateListener)
         // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
         // pehli dafa khulte hi, bina download ke.
         BundledPacks.prepareAllInBackground(this)
@@ -846,7 +859,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
             is OfflineCommands.Outcome.NotACommand -> {
                 if (!isOnline) {
-                    // Offline smart brain: LLM ho to wo, warna LiteBrain.
+                    // Stage 2: pehle AgentLoop (tool-use + ReAct), us ke
+                    // andar LLM na ho to LiteBrain. Offline smart brain.
                     val history = run {
                         try {
                             RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
@@ -854,13 +868,17 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                             emptyList()
                         }
                     }
-                    OfflineBrain.generateReply(this, text, history) { brainReply ->
+                    AgentLoop.run(this, text, history, narrator, isOnline) { result ->
                         runOnUiThread {
-                            val label = brainReply.text +
-                                if (brainReply.fromLlm) " (offline brain)" else " (lite mode)"
+                            val suffix = when {
+                                result.toolsUsed.isNotEmpty() -> " (tool: ${result.toolsUsed.joinToString(", ")})"
+                                result.fromLlm -> " (offline brain)"
+                                else -> " (lite mode)"
+                            }
+                            val label = result.text + suffix
                             addChatMessage("RAEES", label)
-                            MemoryRepository.saveChat(this, "RAEES", brainReply.text, brainReply.emotion.tag)
-                            speakWithEmotion(brainReply.text, brainReply.emotion)
+                            MemoryRepository.saveChat(this, "RAEES", result.text, EmotionEngine.detect(result.text).tag)
+                            speakWithEmotion(result.text, EmotionEngine.detect(result.text))
                             showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                         }
                     }
@@ -1749,6 +1767,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private fun showStatus(text: String, state: ReactorView.ReactorState) {
         binding.statusText.text = text
         binding.reactor.setState(state)
+        // Stage 2: bus bhi sync rahe, background se bhi state aa sake.
+        HudStateBus.publish(HudState.fromReactorState(state))
     }
 
     /** TaskNarrator: har task bol kar aur screen par batata hai. */
@@ -1768,6 +1788,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     override fun onDestroy() {
+        HudStateBus.removeListener(hudStateListener)
         try { unregisterReceiver(wakeReceiver) } catch (e: Exception) { }
         try { unregisterReceiver(remoteSpeakReceiver) } catch (e: Exception) { }
         networkMonitor?.stop()

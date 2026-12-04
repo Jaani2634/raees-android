@@ -31,13 +31,30 @@ import kotlin.random.Random
  * ye Compose wala HUD un ka naya design engine hai.
  */
 enum class HudState {
-    IDLE, LISTENING, SPEAKING, THINKING
+    IDLE, LISTENING, SPEAKING, THINKING, STANDBY;
+
+    /** ReactorView ke ReactorState se map (STANDBY aur IDLE ek hi halat hain). */
+    fun toReactorState(): ReactorView.ReactorState = when (this) {
+        IDLE, STANDBY -> ReactorView.ReactorState.IDLE
+        LISTENING -> ReactorView.ReactorState.LISTENING
+        THINKING -> ReactorView.ReactorState.THINKING
+        SPEAKING -> ReactorView.ReactorState.SPEAKING
+    }
+
+    companion object {
+        fun fromReactorState(state: ReactorView.ReactorState): HudState = when (state) {
+            ReactorView.ReactorState.IDLE -> IDLE
+            ReactorView.ReactorState.LISTENING -> LISTENING
+            ReactorView.ReactorState.THINKING -> THINKING
+            ReactorView.ReactorState.SPEAKING -> SPEAKING
+        }
+    }
 }
 
 private data class HudStyle(val speed: Float, val color: Color, val alt: Color, val amp: Float)
 
 private fun styleFor(state: HudState): HudStyle = when (state) {
-    HudState.IDLE -> HudStyle(0.25f, Color(0xFF00E5FF), Color(0xFFFFB300), 0.15f)
+    HudState.IDLE, HudState.STANDBY -> HudStyle(0.25f, Color(0xFF00E5FF), Color(0xFFFFB300), 0.15f)
     HudState.LISTENING -> HudStyle(1.6f, Color(0xFFFFB300), Color(0xFF00E5FF), 0.55f)
     HudState.SPEAKING -> HudStyle(0.9f, Color(0xFF00E5FF), Color(0xFF22E584), 0.95f)
     HudState.THINKING -> HudStyle(2.4f, Color(0xFF7DD3FC), Color(0xFF00E5FF), 0.35f)

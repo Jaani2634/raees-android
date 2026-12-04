@@ -48,6 +48,12 @@ class VoskHelper(private val context: Context) {
     private var model: Model? = null
     private var listening = false
     private var listenThread: Thread? = null
+    // Stage 2 VAD: set ho to khamoshi par sunna khud ruk jata hai.
+    private var vadHelper: VadHelper? = null
+
+    fun setVadHelper(helper: VadHelper?) {
+        vadHelper = helper
+    }
 
     fun modelDir(): File = File(context.filesDir, VoiceLanguages.getOfflineModel(context).zipName)
 
@@ -183,6 +189,12 @@ class VoskHelper(private val context: Context) {
             return
         }
         listening = true
+        if (!keywordMode) {
+            try {
+                vadHelper?.reset()
+            } catch (e: Exception) {
+            }
+        }
         listenThread = Thread {
             var recognizer: Recognizer? = null
             var recorder: AudioRecord? = null
@@ -226,6 +238,26 @@ class VoskHelper(private val context: Context) {
                     } else {
                         val partial = JSONObject(recognizer.partialResult).optString("partial", "").trim()
                         if (partial.isNotEmpty()) listener.onPartial(partial, level)
+                    }
+                    // Stage 2 VAD (sirf full mode me): khamoshi par sunna
+                    // khud ruk jaye, Vosk ka final result le kar.
+                    if (!keywordMode) {
+                        when (vadHelper?.onAudio(buffer, n)) {
+                            VadHelper.Result.ENDPOINT -> {
+                                val text = try {
+                                    JSONObject(recognizer.finalResult).optString("text", "").trim()
+                                } catch (e: Exception) {
+                                    ""
+                                }
+                                listener.onFinal(text)
+                                break
+                            }
+                            VadHelper.Result.NO_SPEECH_TIMEOUT -> {
+                                listener.onError("Kuch suna nahi gaya")
+                                break
+                            }
+                            else -> {}
+                        }
                     }
                 }
             } catch (e: Exception) {
