@@ -2,6 +2,7 @@ package com.raees.assistant
 
 import android.app.Activity
 import android.os.Bundle
+import android.util.Log
 
 /**
  * v0.1.7 fix round 5: badge test trigger, sirf debug builds ke liye.
@@ -14,6 +15,11 @@ import android.os.Bundle
  * chain (listener, NotificationStore, grid badge) asli notification se
  * verify ho. Raees app launcher ki page 2 par hai, is liye badge Raees
  * ke icon par dikhta hai.
+ *
+ * v0.1.7 fix round 6: Log.d lines, taake Run #56 wali gumshudgi tay
+ * ho sake (activity start hui thi, lekin "Badge test" record dumpsys
+ * mein nahi mila). Tag "RaeesBadgeTest": onCreate, DEBUG value, post
+ * aur cancel har step par log hota hai.
  *
  * Safe kyun hai:
  * - Manifest mein exported=false, koi intent-filter nahi, is liye
@@ -30,17 +36,29 @@ import android.os.Bundle
  */
 class BadgeTestActivity : Activity() {
 
+    companion object {
+        private const val TAG = "RaeesBadgeTest"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.d(TAG, "onCreate: start, DEBUG=" + BuildConfig.DEBUG)
         try {
             if (BuildConfig.DEBUG) {
                 if (intent.getBooleanExtra("cancel", false)) {
+                    Log.d(TAG, "cancel=true, cancelling badge test notification")
                     NotificationHelper.cancelBadgeTest(this)
+                    Log.d(TAG, "cancelBadgeTest done")
                 } else {
+                    Log.d(TAG, "posting badge test notification")
                     NotificationHelper.showBadgeTest(this)
+                    Log.d(TAG, "showBadgeTest returned")
                 }
+            } else {
+                Log.d(TAG, "release build, doing nothing")
             }
         } catch (e: Exception) {
+            Log.e(TAG, "BadgeTestActivity failed", e)
         } finally {
             finish()
         }

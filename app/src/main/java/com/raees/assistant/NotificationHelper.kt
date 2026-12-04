@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 
 /**
@@ -14,6 +15,10 @@ import androidx.core.app.NotificationCompat
  * nahi dikhti, crash bhi nahi hota.
  */
 object NotificationHelper {
+
+    // v0.1.7 fix round 6: badge test ki log lines isi tag se aati hain
+    // (BadgeTestActivity bhi yehi tag use karti hai).
+    private const val TAG = "RaeesBadgeTest"
 
     private const val CHANNEL_ID = "raees_status"
     private const val CHANNEL_NAME = "Raees status"
@@ -47,13 +52,19 @@ object NotificationHelper {
      * dekhta hai aur badge chain (listener, store, grid) poori chalti hai.
      */
     fun showBadgeTest(context: Context) {
+        // v0.1.7 fix round 6: log lines taake Run #56 wali gumshudgi
+        // (activity start hui, record dumpsys mein nahi mila) tay ho
+        // sake: activity chali ya nahi, permission on hai ya nahi,
+        // channel ki importance kya hai, notify hua ya exception aayi.
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            Log.d(TAG, "showBadgeTest: start, notificationsEnabled=" + nm.areNotificationsEnabled())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW
                 )
                 nm.createNotificationChannel(channel)
+                Log.d(TAG, "showBadgeTest: channel=" + CHANNEL_ID + ", importance=" + nm.getNotificationChannel(CHANNEL_ID)?.importance)
             }
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_raees_notif)
@@ -61,17 +72,23 @@ object NotificationHelper {
                 .setContentText("Raees badge check")
                 .setAutoCancel(true)
                 .build()
+            Log.d(TAG, "showBadgeTest: calling nm.notify(9001)")
             nm.notify(9001, notification)
+            Log.d(TAG, "showBadgeTest: nm.notify(9001) done")
         } catch (e: Exception) {
+            Log.e(TAG, "showBadgeTest failed", e)
         }
     }
 
     /** Badge test notification hatao (test ke baad safai). */
     fun cancelBadgeTest(context: Context) {
+        Log.d(TAG, "cancelBadgeTest: start")
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(9001)
+            Log.d(TAG, "cancelBadgeTest: nm.cancel(9001) done")
         } catch (e: Exception) {
+            Log.e(TAG, "cancelBadgeTest failed", e)
         }
     }
 
