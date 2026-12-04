@@ -70,15 +70,26 @@ object FontHelper {
         return tf
     }
 
-    /** Brand text hamesha Orbitron bold (heading), chahe font kuch bhi ho. */
+    /** Brand text: System ya Orbitron ho to Orbitron bold (locked
+     *  branding). Rajdhani ya Exo 2 chuna ho to brand bhi usi font mein,
+     *  taake font picker ka asar dikhe (Run #44: Orbitron chunne par
+     *  brand pixel-identical raha, kyun ke brand pehle se Orbitron tha
+     *  aur kisi aur jagah font lagta hi nahi tha). */
     fun applyBrand(textView: TextView) {
-        typeface(textView.context, FONT_ORBITRON, true)?.let { textView.typeface = it }
+        val fontId = getFontId(textView.context)
+        val tf = when (fontId) {
+            FONT_RAJDHANI, FONT_EXO2 -> typeface(textView.context, fontId, true)
+            else -> typeface(textView.context, FONT_ORBITRON, true)
+        }
+        tf?.let { textView.typeface = it }
     }
 
-    /** Aam label par chuna hua font lagao. */
+    /** Aam label par chuna hua font lagao. System ho to DEFAULT (bold
+     *  ke sath) taake recycled view par purana font na reh jaye. */
     fun applyTo(textView: TextView, bold: Boolean = false) {
-        typeface(textView.context, getFontId(textView.context), bold)?.let {
-            textView.typeface = it
-        }
+        val fontId = getFontId(textView.context)
+        val tf = typeface(textView.context, fontId, bold)
+        textView.typeface = tf
+            ?: Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 }

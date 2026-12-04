@@ -36,13 +36,16 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import com.raees.assistant.databinding.ActivityLauncherBinding
 import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Raees Launcher: poora home screen, Jarvis HUD ki shakal me.
@@ -68,6 +71,10 @@ class LauncherActivity : AppCompatActivity() {
     private var iconPackMapping: Map<String, String> = emptyMap()
     private var iconPackPkg: String = ""
     private lateinit var doubleTapDetector: GestureDetector
+    // v0.1.7 fix round 2: homepage paged grid (ViewPager2) + live badges.
+    private var homePagerAdapter: HomePagerAdapter? = null
+    private var homePageCount: Int = 0
+    private val badgeRefreshListener = { runOnUiThread { loadApps() } }
 
     private val widgetPickLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -112,6 +119,21 @@ class LauncherActivity : AppCompatActivity() {
 
         // LOCKED BRANDING: kabhi change nahi hoti.
         Branding.applyTo(binding.brandText)
+        // v0.1.7 fix round 2: chuna hua font section labels par bhi lagao,
+        // taake font picker ka asar dikhe (pehle sirf brand par Orbitron
+        // tha, aur applyTo kahin call hi nahi hota tha).
+        FontHelper.applyTo(binding.homeAppsTitle)
+        FontHelper.applyTo(binding.recentTitle)
+        FontHelper.applyTo(binding.foldersTitle)
+        FontHelper.applyTo(binding.drawerTitle)
+        FontHelper.applyTo(binding.launcherVoiceState)
+        // Homepage paged grid: swipe transition + dots indicator.
+        binding.homePager.setPageTransformer(ZoomOutPageTransformer())
+        binding.homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                updatePageDots(homePageCount, position)
+            }
+        })
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(binding.launcherRoot) { view, insets ->
@@ -175,6 +197,9 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // v0.1.7 fix round 2: notification aate hi badge dikhe, onResume
+        // ka wait na karna pare (pehle grid sirf onResume par banta tha).
+        NotificationStore.addChangeListener(badgeRefreshListener)
         applyLauncherBackground()
         loadApps()
         loadRecent()
@@ -182,6 +207,11 @@ class LauncherActivity : AppCompatActivity() {
         updateDate()
         updateStatusLine()
         loadWeather()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        NotificationStore.removeChangeListener(badgeRefreshListener)
     }
 
     /** Gallery se chuna hua launcher background lagao. */
@@ -294,6 +324,7 @@ class LauncherActivity : AppCompatActivity() {
         tiles.forEachIndexed { index, (label, action) ->
             val tv = inflater.inflate(R.layout.item_tile, binding.tileGrid, false) as TextView
             tv.text = label
+            FontHelper.applyTo(tv)
             tv.setOnClickListener {
                 HapticHelper.tap(tv)
                 action()
@@ -438,56 +469,165 @@ class LauncherActivity : AppCompatActivity() {
             runOnUiThread {
                 allApps = apps
                 appAdapter.update(apps)
-                showAppGrid(apps)
+                setupHomePages(apps)
             }
         }.start()
     }
 
-    /** Mockup jaisa app grid: columns + icon size + labels settings se. */
-    private fun showAppGrid(apps: List<AppInfo>) {
+    /** Homepage: SAARI apps, pages mein, normal mobile ki tarah.
+     *  Har page par cols x 3 apps (grid setting se), swipe se page
+     *  badlo, neeche dots, page badalte waqt zoom+fade transition.
+     *  "Quick apps" (sirf pehli 12) khatam — baqi apps bhi home par hain.
+     *  Drawer (neeche appList + search) wesa hi hai. */
+    private fun setupHomePages(apps: List<AppInfo>) {
         val cols = LauncherPrefs.getGridCols(this)
-        val iconDp = LauncherPrefs.getIconSizeDp(this)
-        val labels = LauncherPrefs.labelsOn(this)
-        val badges = LauncherPrefs.badgesOn(this)
-        binding.appGrid.removeAllViews()
-        binding.appGrid.columnCount = cols
-        val shown = apps.take(cols * 3)
-        val inflater = LayoutInflater.from(this)
-        shown.forEachIndexed { index, app ->
-            val cell = inflater.inflate(R.layout.item_app_grid, binding.appGrid, false) as ViewGroup
-            val icon = cell.findViewById<ImageView>(R.id.appIcon)
-            val name = cell.findViewById<TextView>(R.id.appName)
-            val badge = cell.findViewById<TextView>(R.id.badgeCount)
-            val sizePx = (iconDp * resources.displayMetrics.density).toInt()
-            icon.setImageDrawable(IconHelper.processIcon(this, app.icon, sizePx))
-            icon.layoutParams.width = sizePx
-            icon.layoutParams.height = sizePx
-            name.text = app.label
-            name.visibility = if (labels) View.VISIBLE else View.GONE
-            // v0.1.7 badges: unread count, amber dot.
-            val count = if (badges) NotificationStore.count(app.packageName) else 0
-            if (count > 0) {
-                badge.text = if (count > 99) "99+" else count.toString()
-                badge.visibility = View.VISIBLE
-            } else {
-                badge.visibility = View.GONE
+        val perPage = cols * 3
+        val pages = if (apps.isEmpty()) emptyList() else apps.chunked(perPage)
+        homePageCount = pages.size
+        if (binding.homePager.currentItem >= pages.size) {
+            binding.homePager.setCurrentItem(0, false)
+        }
+        val adapter = homePagerAdapter ?: HomePagerAdapter(pages, cols).also {
+            homePagerAdapter = it
+            binding.homePager.adapter = it
+        }
+        adapter.update(pages, cols)
+        updatePageDots(pages.size, binding.homePager.currentItem)
+    }
+
+    /** Page indicator dots: aik dot har page ke liye, current accent rang. */
+    private fun updatePageDots(pageCount: Int, current: Int) {
+        binding.pageDots.removeAllViews()
+        binding.pageDots.visibility = if (pageCount > 1) View.VISIBLE else View.GONE
+        val accent = LauncherPrefs.accentColor(this)
+        val dim = ContextCompat.getColor(this, R.color.jarvis_text_dim)
+        for (i in 0 until pageCount) {
+            val dot = TextView(this).apply {
+                text = "●"
+                textSize = 12f
+                setPadding(10, 0, 10, 0)
+                setTextColor(if (i == current) accent else dim)
             }
-            cell.setOnClickListener {
-                HapticHelper.tap(cell)
-                launchApp(app)
+            binding.pageDots.addView(dot)
+        }
+    }
+
+    /** Page swipe transition: zoom out + halka fade (ViewPager2 ka apna
+     *  slide rehta hai, ye us ke upar hai). Translation nahi badalte,
+     *  warna paging kharab hoti hai. */
+    private class ZoomOutPageTransformer : ViewPager2.PageTransformer {
+        override fun transformPage(page: View, position: Float) {
+            val a = abs(position)
+            page.alpha = (1f - 0.35f * a).coerceAtLeast(0.65f)
+            val scale = (1f - 0.12f * a).coerceAtLeast(0.88f)
+            page.scaleX = scale
+            page.scaleY = scale
+        }
+    }
+
+    /** ViewPager2 adapter: har page aik RecyclerView grid hai. */
+    private inner class HomePagerAdapter(
+        private var pages: List<List<AppInfo>>,
+        private var cols: Int
+    ) : RecyclerView.Adapter<HomePagerAdapter.PageHolder>() {
+
+        inner class PageHolder(val grid: RecyclerView) : RecyclerView.ViewHolder(grid) {
+            var pageAdapter: PageAppAdapter? = null
+        }
+
+        fun update(newPages: List<List<AppInfo>>, newCols: Int) {
+            pages = newPages
+            cols = newCols
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
+            val grid = RecyclerView(parent.context).apply {
+                layoutManager = GridLayoutManager(parent.context, cols)
+                isNestedScrollingEnabled = false
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
             }
-            cell.setOnLongClickListener {
-                HapticHelper.longPress(cell)
-                showAppActions(app)
-                true
+            return PageHolder(grid)
+        }
+
+        override fun onBindViewHolder(holder: PageHolder, position: Int) {
+            (holder.grid.layoutManager as? GridLayoutManager)?.spanCount = cols
+            val pageAdapter = holder.pageAdapter ?: PageAppAdapter(pages[position]).also {
+                holder.pageAdapter = it
+                holder.grid.adapter = it
             }
-            val row = index / cols
-            val col = index % cols
-            val params = GridLayout.LayoutParams(
-                GridLayout.spec(row), GridLayout.spec(col, 1f)
-            ).apply { width = 0 }
-            cell.layoutParams = params
-            binding.appGrid.addView(cell)
+            pageAdapter.update(pages[position])
+        }
+
+        override fun getItemCount(): Int = pages.size
+    }
+
+    /** Aik page ke apps: wahi cell, wahi kaam (kholo, long-press, badge). */
+    private inner class PageAppAdapter(
+        private var apps: List<AppInfo>
+    ) : RecyclerView.Adapter<PageAppAdapter.Holder>() {
+
+        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val icon: ImageView = view.findViewById(R.id.appIcon)
+            val name: TextView = view.findViewById(R.id.appName)
+            val badge: TextView = view.findViewById(R.id.badgeCount)
+        }
+
+        fun update(newApps: List<AppInfo>) {
+            apps = newApps
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_app_page, parent, false)
+            return Holder(view)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            bindAppCell(holder.icon, holder.name, holder.badge, holder.itemView, apps[position])
+        }
+
+        override fun getItemCount(): Int = apps.size
+    }
+
+    /** App cell binding, aik jagah se: icon, label, badge, tap, long-press.
+     *  Home pages aur drawer dono yehi use karte hain, taake look aur
+     *  kaam aik jese rahein. */
+    private fun bindAppCell(
+        icon: ImageView,
+        name: TextView,
+        badge: TextView,
+        cell: View,
+        app: AppInfo
+    ) {
+        val ctx = cell.context
+        val sizePx = (LauncherPrefs.getIconSizeDp(ctx) * cell.resources.displayMetrics.density).toInt()
+        icon.setImageDrawable(IconHelper.processIcon(ctx, app.icon, sizePx))
+        icon.layoutParams.width = sizePx
+        icon.layoutParams.height = sizePx
+        name.text = app.label
+        name.visibility = if (LauncherPrefs.labelsOn(ctx)) View.VISIBLE else View.GONE
+        FontHelper.applyTo(name)
+        // v0.1.7 badges: unread count, amber dot.
+        val count = if (LauncherPrefs.badgesOn(ctx)) NotificationStore.count(app.packageName) else 0
+        if (count > 0) {
+            badge.text = if (count > 99) "99+" else count.toString()
+            badge.visibility = View.VISIBLE
+        } else {
+            badge.visibility = View.GONE
+        }
+        cell.setOnClickListener {
+            HapticHelper.tap(cell)
+            launchApp(app)
+        }
+        cell.setOnLongClickListener {
+            HapticHelper.longPress(cell)
+            showAppActions(app)
+            true
         }
     }
 
@@ -513,6 +653,9 @@ class LauncherActivity : AppCompatActivity() {
         val intent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
+        // v0.1.7 fix round 2: app khulne ki slide transition, normal
+        // mobile jesi (nayi activity daayein se andar, launcher baayein).
+        overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
         // App khul gayi to us ka badge clear.
         NotificationStore.clearCount(app.packageName)
         FolderStore.recordRecent(this, app.packageName)
@@ -579,6 +722,7 @@ class LauncherActivity : AppCompatActivity() {
         for (folder in folders) {
             val btn = Button(this).apply {
                 text = "${folder.name} (${folder.apps.size})"
+                FontHelper.applyTo(this)
                 setOnClickListener { showFolderContents(folder) }
                 setOnLongClickListener {
                     DialogHelper.builder(this@LauncherActivity)
@@ -740,30 +884,7 @@ class LauncherActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val app = filtered[position]
-            val ctx = holder.itemView.context
-            val sizePx = (LauncherPrefs.getIconSizeDp(ctx) * holder.itemView.resources.displayMetrics.density).toInt()
-            holder.icon.setImageDrawable(IconHelper.processIcon(ctx, app.icon, sizePx))
-            holder.icon.layoutParams.width = sizePx
-            holder.icon.layoutParams.height = sizePx
-            holder.name.text = app.label
-            holder.name.visibility = if (LauncherPrefs.labelsOn(ctx)) View.VISIBLE else View.GONE
-            // v0.1.7 badges: unread count, amber dot.
-            val count = if (LauncherPrefs.badgesOn(ctx)) NotificationStore.count(app.packageName) else 0
-            if (count > 0) {
-                holder.badge.text = if (count > 99) "99+" else count.toString()
-                holder.badge.visibility = View.VISIBLE
-            } else {
-                holder.badge.visibility = View.GONE
-            }
-            holder.itemView.setOnClickListener {
-                HapticHelper.tap(holder.itemView)
-                launchApp(app)
-            }
-            holder.itemView.setOnLongClickListener {
-                HapticHelper.longPress(holder.itemView)
-                showAppActions(app)
-                true
-            }
+            bindAppCell(holder.icon, holder.name, holder.badge, holder.itemView, app)
         }
 
         override fun getItemCount(): Int = filtered.size
@@ -797,6 +918,7 @@ class LauncherActivity : AppCompatActivity() {
             val sizePx = (48 * holder.itemView.resources.displayMetrics.density).toInt()
             holder.icon.setImageDrawable(IconHelper.processIcon(holder.itemView.context, app.icon, sizePx))
             holder.name.text = app.label
+            FontHelper.applyTo(holder.name)
             holder.itemView.setOnClickListener { launchApp(app) }
         }
 

@@ -69,20 +69,43 @@ object NotificationStore {
     // boot par 0 se shuru hota hai. Raees ki apni notifications count nahi.
     private val counts = HashMap<String, Int>()
 
+    // v0.1.7 fix round 2: launcher ko live batana ke count badla, taake
+    // grid dobara bane baghair onResume ka wait kiye badge dikh jaye.
+    private val changeListeners = mutableSetOf<() -> Unit>()
+
+    @Synchronized
+    fun addChangeListener(listener: () -> Unit) {
+        changeListeners.add(listener)
+    }
+
+    @Synchronized
+    fun removeChangeListener(listener: () -> Unit) {
+        changeListeners.remove(listener)
+    }
+
+    private fun notifyChanged() {
+        val copy: List<() -> Unit>
+        synchronized(this) { copy = changeListeners.toList() }
+        copy.forEach { try { it() } catch (e: Exception) { } }
+    }
+
     @Synchronized
     fun incrementCount(packageName: String) {
         counts[packageName] = (counts[packageName] ?: 0) + 1
+        notifyChanged()
     }
 
     @Synchronized
     fun decrementCount(packageName: String) {
         val cur = (counts[packageName] ?: 0) - 1
         if (cur <= 0) counts.remove(packageName) else counts[packageName] = cur
+        notifyChanged()
     }
 
     @Synchronized
     fun setCount(packageName: String, count: Int) {
         if (count <= 0) counts.remove(packageName) else counts[packageName] = count
+        notifyChanged()
     }
 
     @Synchronized
@@ -91,6 +114,7 @@ object NotificationStore {
     @Synchronized
     fun clearCount(packageName: String) {
         counts.remove(packageName)
+        notifyChanged()
     }
 
     @Synchronized
