@@ -12,9 +12,22 @@ android {
         applicationId = "com.raees.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.3.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // v0.1.7: Sherpa-ONNX native libs sirf phone ABIs ke liye.
+        // x86/x86_64 emulator ke liye nahi, APK 80 MB halka rehta hai.
+        // Emulator test me Piper engine load nahi hoga, fallback system TTS.
+        ndk {
+            abiFilters.add("arm64-v8a")
+            abiFilters.add("armeabi-v7a")
+        }
+    }
+
+    // v0.1.7: bade bundled files compress nahi hote (pehle se compressed
+    // hain ya raw chahiye). Is se build tez aur AssetManager access seedha.
+    aaptOptions {
+        noCompress("gguf", "onnx", "zip")
     }
 
     buildTypes {
@@ -70,6 +83,10 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.47")
     // Offline LLM: llama.cpp Android (Qwen2.5-1.5B Q4 GGUF, model alag se download hota hai).
     implementation("net.ladenthin:llama-android:6.0.0")
+    // v0.1.7 Piper offline TTS: Sherpa-ONNX 1.13.3 (Apache 2.0),
+    // prebuilt AAR app/libs me hai (Maven Central par nahi milta).
+    // License: k2-fsa/sherpa-onnx, Apache 2.0.
+    implementation(files("libs/sherpa-onnx-1.13.3.aar"))
     // On-device memory (Room) aur raat ka summary job (WorkManager).
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
