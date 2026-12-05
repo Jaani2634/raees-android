@@ -124,7 +124,7 @@ object SessionManager {
     }
 
     /** AgentLoop ke checkpoint ki durable copy checkpoints table mein. */
-    fun saveCheckpoint(context: Context, sessionId: Long, step: String, toolCallsJson: String) {
+    fun saveCheckpoint(context: Context, sessionId: Long, step: Int, toolCallsJson: String) {
         Thread {
             try {
                 RaeesDatabase.get(context).checkpointDao().insert(
