@@ -419,14 +419,21 @@ object LiteBrain {
             if (w != null) return w.text
             return "Mausam online chahiye, abhi offline hun. Internet aate hi bata dunga."
         }
-        OfflineUtils.searchBundledKnowledge(context, lower)?.let { return it }
         // Step 7 (voice-first): LiteBrain mode mein bhi yaadein jawab
         // dein. Pehle memory context sirf Qwen ke system prompt mein
         // jata tha, is liye emulator (LiteBrain) mein "Meri Ammi ka
         // naam kya hai?" ka jawab nahi aata tha. Ab LiteBrain seedha
         // entities se jawab deta hai (keyword recall — vector/RAG ke
         // liye model chahiye, wo Model Lab se alag download hota hai).
+        // Fix round 3 (item 25): user ki apni yaad bundled knowledge
+        // pack se PEHLE jeete. Pehle knowledge search pehle tha aur
+        // "kahan" jesa aam lafz hi Makkah wali entry se mil jata tha
+        // (bestScore >= 1), is liye "Mera bhai kahan rehta hai?" par
+        // Makkah wala jawab aata tha aur memoryReply tak baat hi nahi
+        // pahunchti thi. Memory mein kuch na mile to memoryReply null
+        // deta hai aur knowledge rasta wesa hi chalta hai.
         memoryReply(context, lower)?.let { return it }
+        OfflineUtils.searchBundledKnowledge(context, lower)?.let { return it }
         return when {
             lower.contains("salam") || lower.contains("hello") || lower.contains("aoa") ->
                 "Walaikum salam! Main Raees hun, tayyar hun. Kya karun aapke liye?"
@@ -474,9 +481,35 @@ object LiteBrain {
             if (named != null) return "Aapka naam ${named.name} hai."
             return null
         }
-        val hit = entities.firstOrNull { it.notes.isNotBlank() } ?: return null
+        val hit = entities.firstOrNull { entity ->
+            // Sirf wahi entity jawab de jo sawal se waqai mutalliq ho:
+            // naam sawal mein ho, ya notes ka koi khaas lafz (stopwords
+            // "hai", "mera", "mein" waghera ke baghair) sawal mein ho.
+            // Is ke baghair "Makkah kahan hai?" jesa knowledge sawal bhi
+            // kisi bhi saved entity ka jawab de deta, kyun ke notes mein
+            // "hai" har jagah hota hai aur recallEntities us par match
+            // kar jata hai.
+            entity.notes.isNotBlank() &&
+                (lower.contains(entity.name.lowercase()) ||
+                    entity.notes.lowercase()
+                        .split(Regex("[^a-zA-Z0-9\\u0600-\\u06FF]+"))
+                        .any { w ->
+                            w.length > 2 && w !in MEMORY_STOPWORDS && lower.contains(w)
+                        })
+        } ?: return null
         return "Aap ne bataya tha: ${hit.notes}"
     }
+
+    // memoryReply ke liye stopwords (ToolRegistry ke history fallback
+    // wale set ke mutabiq, plus Urdu function words). Ye lafz kisi
+    // entity ko sawal se mutalliq sabit nahi karte.
+    private val MEMORY_STOPWORDS = setOf(
+        "hai", "hain", "tha", "thi", "the", "mera", "meri", "mere",
+        "mein", "me", "ka", "ki", "ke", "ko", "se", "par", "aur",
+        "ya", "ye", "wo", "kya", "kahan", "kaun", "kis", "kab",
+        "naam", "batao", "bataein", "yaad", "rakho", "mujhe",
+        "bhool", "gaye", "rehne", "hoga", "hogi", "nahi"
+    )
 
     // "25 * 4" ya "calculate 15% of 200" jaisa hisab
     private fun calcReply(lower: String): String? {
