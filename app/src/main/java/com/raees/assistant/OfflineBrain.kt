@@ -420,6 +420,13 @@ object LiteBrain {
             return "Mausam online chahiye, abhi offline hun. Internet aate hi bata dunga."
         }
         OfflineUtils.searchBundledKnowledge(context, lower)?.let { return it }
+        // Step 7 (voice-first): LiteBrain mode mein bhi yaadein jawab
+        // dein. Pehle memory context sirf Qwen ke system prompt mein
+        // jata tha, is liye emulator (LiteBrain) mein "Meri Ammi ka
+        // naam kya hai?" ka jawab nahi aata tha. Ab LiteBrain seedha
+        // entities se jawab deta hai (keyword recall — vector/RAG ke
+        // liye model chahiye, wo Model Lab se alag download hota hai).
+        memoryReply(context, lower)?.let { return it }
         return when {
             lower.contains("salam") || lower.contains("hello") || lower.contains("aoa") ->
                 "Walaikum salam! Main Raees hun, tayyar hun. Kya karun aapke liye?"
@@ -439,6 +446,36 @@ object LiteBrain {
             else ->
                 "Samajh gaya. Offline hun is liye chhota jawab de raha hun: $userText par main aapki madad kar sakta hun, bataein kya karun?"
         }
+    }
+
+    /**
+     * Step 7: LiteBrain mein memory se jawab — "Meri Ammi ka naam kya
+     * hai?" ya "Mera bhai kahan rehta hai?" jese sawal. Entity ka notes
+     * wahi jumla hota hai jo user ne bataya tha, is liye usi ko jawab
+     * bana do. "Mera naam kya hai?" par entity ka naam hi jawab hai
+     * (notes "User ka naam" hota hai). Kuch na mile to null — phir
+     * generic jawab chalta hai. Sirf background thread se call hota
+     * hai (OfflineBrain/AgentLoop ke Thread), is liye DB theek hai.
+     */
+    private fun memoryReply(context: Context, lower: String): String? {
+        val isMemoryQuestion = lower.contains("naam kya hai") ||
+            lower.contains("kahan") || lower.contains("kaun") ||
+            lower.contains("kis") || lower.contains("kya hai")
+        if (!isMemoryQuestion) return null
+        val entities = try {
+            MemoryStore.recallEntities(context, lower, 3)
+        } catch (e: Exception) {
+            return null
+        }
+        if (entities.isEmpty()) return null
+        if (lower.contains("mera naam kya hai")) {
+            val named = entities.firstOrNull { it.notes == "User ka naam" }
+                ?: entities.firstOrNull()
+            if (named != null) return "Aapka naam ${named.name} hai."
+            return null
+        }
+        val hit = entities.firstOrNull { it.notes.isNotBlank() } ?: return null
+        return "Aap ne bataya tha: ${hit.notes}"
     }
 
     // "25 * 4" ya "calculate 15% of 200" jaisa hisab

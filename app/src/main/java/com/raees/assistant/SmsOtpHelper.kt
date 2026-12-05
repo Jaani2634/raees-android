@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.auth.api.phone.SmsRetriever
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -40,7 +41,10 @@ object SmsOtpHelper {
      * dobara register nahi hota. Play Services na ho to false.
      */
     fun startListening(activity: Activity): Boolean {
-        if (receiver != null) return true
+        if (receiver != null) {
+            Log.d("RaeesSmsOtp", "already listening")
+            return true
+        }
         val filter = IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION)
         val r = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -50,9 +54,13 @@ object SmsOtpHelper {
                 if (status.statusCode != CommonStatusCodes.SUCCESS) return
                 val consent = intent.getParcelableExtra<Intent>(SmsRetriever.EXTRA_CONSENT_INTENT)
                     ?: return
+                // Step 7: logcat saboot — OTP khud yahan kabhi log nahi
+                // hota, sirf ye ke consent dialog khul raha hai.
+                Log.d("RaeesSmsOtp", "SMS received, starting consent dialog")
                 try {
                     activity.startActivityForResult(consent, REQUEST_OTP_CONSENT)
                 } catch (e: Exception) {
+                    Log.d("RaeesSmsOtp", "consent start failed: ${e.message}")
                 }
             }
         }
@@ -61,8 +69,10 @@ object SmsOtpHelper {
                 activity, r, filter, ContextCompat.RECEIVER_EXPORTED
             )
             receiver = r
+            Log.d("RaeesSmsOtp", "listening started (5 min consent window)")
             true
         } catch (e: Exception) {
+            Log.d("RaeesSmsOtp", "listening failed: ${e.message}")
             false
         }
     }

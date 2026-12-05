@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
     /** Stage 2: background se aane wali HUD state reactor par dikhao. */
     private val hudStateListener = HudStateBus.Listener { state ->
+        Log.d("RaeesHud", "HUD state: $state")
         runOnUiThread {
             try {
                 binding.reactor.setHudState(state)
@@ -303,6 +304,14 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         intent?.getStringExtra("proactive_text")?.let { proactiveText ->
             addChatMessage("RAEES", proactiveText)
             speak(proactiveText)
+        }
+
+        // v0.1.8 Step 7: test hook ya kisi intent se voice text aaye to
+        // wahi rasta chalao jo mic/type se chalta hai.
+        intent?.getStringExtra("raees_voice_text")?.let { hookText ->
+            if (hookText.isNotBlank()) {
+                binding.root.post { handleVoiceText(hookText) }
+            }
         }
 
         if (intent?.getBooleanExtra("auto_listen", false) == true) {
@@ -509,6 +518,13 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         setIntent(intent)
         if (intent.getBooleanExtra("show_organize", false)) {
             safeRun("organize-dialog") { showOrganizeSuggestion() }
+        }
+        // v0.1.8 Step 7: test hook se voice text (singleTop: nayi
+        // instance nahi banti, yahan se wahi rasta chalta hai).
+        intent.getStringExtra("raees_voice_text")?.let { hookText ->
+            if (hookText.isNotBlank()) {
+                binding.root.post { handleVoiceText(hookText) }
+            }
         }
     }
 
@@ -971,7 +987,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             val emotion = route.emotion
             if (emotion == null) {
                 // Mood ka naam nahi bataya: picker dikhao, user khud chune.
+                // Step 7 (voice-first): sawal bol kar bhi poochho, taake
+                // user awaz se jawab de sake ("khush") — picker sirf tap
+                // ka rasta na rahe.
                 showMoodPickerDialog()
+                speak("Kaisa mood hai? Khush, udaas, excited, serious ya gussa?")
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             } else {
                 playMood(emotion)
@@ -994,6 +1014,54 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                 }
             }
+            return
+        }
+        // v0.1.8 Step 7 (voice-first): aik draft ho to awaz se bhej do.
+        // Aik se zyada hon to user ko list kholne ko kaho, taake ghalat
+        // draft na jaye. Bhejna hamesha Approve ke barabar hai — user ne
+        // khud "bhej do" kaha hai, is liye yehi confirmation hai.
+        if (route is IntentRouter.Route.DraftSend) {
+            DraftStore.pending(this) { drafts ->
+                runOnUiThread {
+                    when {
+                        drafts.isEmpty() -> {
+                            val msg = "Koi pending draft nahi hai."
+                            addChatMessage("RAEES", msg)
+                            speakWithEmotion(msg, EmotionEngine.detect(msg))
+                        }
+                        drafts.size == 1 -> {
+                            val draft = drafts.first()
+                            DraftStore.approveAndSend(this, draft.id) { ok, note ->
+                                runOnUiThread {
+                                    val msg = if (ok) "Draft bhej diya: ${draft.sender}"
+                                    else "Draft nahi bheja ja saka: $note"
+                                    addChatMessage("RAEES", msg)
+                                    speakWithEmotion(msg, EmotionEngine.detect(msg))
+                                }
+                            }
+                        }
+                        else -> {
+                            val msg = "${drafts.size} pending drafts hain. Pehle \"drafts dikhao\" se chuno ke kaun sa bhejna hai."
+                            addChatMessage("RAEES", msg)
+                            speakWithEmotion(msg, EmotionEngine.detect(msg))
+                        }
+                    }
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
+        // v0.1.8 Step 7: "Main ne kya seekha" — rules, learning log,
+        // routines aik jagah dikhao.
+        if (route is IntentRouter.Route.Learning) {
+            showLearningDialog()
+            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            return
+        }
+        // v0.1.8 Step 7: to-do list dikhao, tap kar ke done karo.
+        if (route is IntentRouter.Route.TodoList) {
+            showTodoListDialog()
+            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             return
         }
         val outcome = if (route is IntentRouter.Route.FastCommand) route.outcome
@@ -1150,6 +1218,101 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .create()
         dialog.show()
         DialogHelper.darkWindow(dialog)
+    }
+
+    /**
+     * v0.1.8 Step 7: "Main ne kya seekha" dialog — active + pending
+     * rules (text, kind, source), aakhri learning events (kind, waqt,
+     * context, user ka action), aur seekhi hui routines (type/key,
+     * hour, kitni dafa). DB background thread par parha jata hai.
+     */
+    private fun showLearningDialog() {
+        Thread {
+            val dateFmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("en", "PK"))
+            val sb = StringBuilder()
+            try {
+                val active = Rulebook.listActiveRules(this)
+                val pending = Rulebook.listPendingRules(this)
+                sb.append("Rules (${active.size} active")
+                if (pending.isNotEmpty()) sb.append(", ${pending.size} pending")
+                sb.append("):\n")
+                if (active.isEmpty() && pending.isEmpty()) {
+                    sb.append("Abhi koi rule nahi seekha.\n")
+                }
+                for (rule in active) {
+                    sb.append("- ${rule.text} [${rule.kind}, ${rule.source}]\n")
+                }
+                for (rule in pending) {
+                    sb.append("- PENDING: ${rule.text} [${rule.kind}, ${rule.source}]\n")
+                }
+                val events = LearningLog.recent(this, 10)
+                sb.append("\nSeekha hua (${events.size} events):\n")
+                if (events.isEmpty()) {
+                    sb.append("Abhi koi learning event nahi hai.\n")
+                }
+                for (event in events) {
+                    sb.append("- ${event.kind} ${dateFmt.format(java.util.Date(event.time))}: ${event.context} -> ${event.userAction}\n")
+                }
+                val habits = HabitEngine.learnedHabits(this)
+                sb.append("\nRoutines (${habits.size}):\n")
+                if (habits.isEmpty()) {
+                    sb.append("Abhi koi routine nahi seekhi (7 din mein 3 dafa repeat ho to banti hai).\n")
+                }
+                for (habit in habits) {
+                    sb.append("- ${habit.type}: ${habit.key}, ${habit.hour} baje, ${habit.count} dafa\n")
+                }
+            } catch (e: Exception) {
+                sb.append("Parhne mein error: ${e.message}")
+            }
+            val body = sb.toString()
+            runOnUiThread {
+                val dialog = DialogHelper.builder(this)
+                    .setTitle("Main ne kya seekha")
+                    .setMessage(body)
+                    .setPositiveButton("Theek hai", null)
+                    .create()
+                dialog.show()
+                DialogHelper.darkWindow(dialog)
+            }
+        }.start()
+    }
+
+    /**
+     * v0.1.8 Step 7: to-do list dialog — khule to-dos (text + waqt),
+     * tap karo to done ho jaye. Done wale dobara nahi dikhte.
+     */
+    private fun showTodoListDialog() {
+        TodoStore.open(this) { todos ->
+            runOnUiThread {
+                if (todos.isEmpty()) {
+                    val msg = "Koi khula to-do nahi hai."
+                    addChatMessage("RAEES", msg)
+                    speakWithEmotion(msg, EmotionEngine.detect(msg))
+                    return@runOnUiThread
+                }
+                val labels = todos.map { todo ->
+                    val due = if (todo.dueTime > 0L) " (${TodoStore.formatDue(todo.dueTime)})" else ""
+                    "${todo.text}$due"
+                }.toTypedArray()
+                val dialog = DialogHelper.builder(this)
+                    .setTitle("To-do list (${todos.size}) — tap karo to done ho")
+                    .setItems(labels) { _, which ->
+                        val todo = todos.getOrNull(which) ?: return@setItems
+                        TodoStore.markDone(this, todo.id) { ok ->
+                            runOnUiThread {
+                                val msg = if (ok) "Done: ${todo.text}"
+                                else "Done nahi ho saka: ${todo.text}"
+                                addChatMessage("RAEES", msg)
+                                speakWithEmotion(msg, EmotionEngine.detect(msg))
+                            }
+                        }
+                    }
+                    .setNegativeButton("Band karein", null)
+                    .create()
+                dialog.show()
+                DialogHelper.darkWindow(dialog)
+            }
+        }
     }
 
     /** Step 5: type box se command bhejo, awaz wala rasta hi chale. */

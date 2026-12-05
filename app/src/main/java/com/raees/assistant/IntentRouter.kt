@@ -36,12 +36,28 @@ object IntentRouter {
         data class Mood(val emotion: EmotionEngine.Emotion?) : Route()
         // Step 6 (v0.1.8): pending drafts dikhao.
         object Drafts : Route()
+        // Step 7 (v0.1.8): "Main ne kya seekha" screen, to-do list,
+        // aur aik draft ko awaz se bhejna.
+        object Learning : Route()
+        object TodoList : Route()
+        object DraftSend : Route()
     }
 
     fun route(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Route {
         val lower = TodoStore.normalizeDigits(text).lowercase().trim()
+        // Step 7: "to-do list dikhao" ko pehle pakro — warna TodoStore
+        // is se "List dikhao" naam ka bogus to-do bana deta hai
+        // (cleanTaskText "to-do" hata deta hai, baqi text bach jata hai).
+        if (lower.contains("to-do list") || lower.contains("todo list")) {
+            return Route.TodoList
+        }
+        // Step 7: "hamesha ..." hamesha ka rule hai, aik dafa ka
+        // reminder nahi — is liye Todo route skip karo, brain ke paas
+        // jane do (Rulebook.parseCorrection wahan rule banata hai).
+        // "Hamesha mujhe subah 9 baje yaad dilao" warna to-do ban jata.
+        val isAlwaysRule = lower.startsWith("hamesha")
         // 1. To-do / reminder pehle.
-        if (TodoStore.looksLikeTask(lower)) {
+        if (!isAlwaysRule && TodoStore.looksLikeTask(lower)) {
             val parsed = TodoStore.parseReminder(text)
             if (parsed != null) return Route.Todo(parsed.taskText, parsed.dueMillis)
             TodoStore.parseTask(text)?.let { return Route.Todo(it, 0L) }
@@ -53,6 +69,16 @@ object IntentRouter {
         if (MoodMusic.isMoodRequest(lower)) return Route.Mood(MoodMusic.moodFromText(text))
         // 1c. Step 6: drafts — "drafts dikhao" seedha DraftStore.
         if (DraftStore.isDraftRequest(lower)) return Route.Drafts
+        // 1d. Step 7: aik draft ko awaz se bhejna ("draft bhej do").
+        // "drafts dikhao" se farq hai — wahan list khulti hai, yahan
+        // bheja jata hai (sirf aik pending ho to, warna list kholne
+        // ko kaha jata hai).
+        if (lower.contains("draft bhej")) return Route.DraftSend
+        // 1e. Step 7: "Main ne kya seekha" — rules, learning log,
+        // routines aik screen par.
+        if (lower.contains("kya seekha") || lower.contains("seekhe hue") ||
+            lower.contains("seekha hua")
+        ) return Route.Learning
         // 2. OfflineCommands fast path.
         val outcome = OfflineCommands.tryHandle(context, text, narrator, isOnline)
         if (outcome !is OfflineCommands.Outcome.NotACommand) {

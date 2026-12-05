@@ -1,7 +1,11 @@
 package com.raees.assistant
 
 import android.content.Context
+import android.os.Looper
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Backup / Restore: folders, recent apps, search history, server URL,
@@ -9,9 +13,34 @@ import org.json.JSONObject
  * v0.1.7 se launcher look bhi save hota hai: icon pack, accent, font,
  * hidden apps, grid, wallpaper. Token backup me KABHI nahi jata, wo
  * encrypted store me hi rehta hai.
+ * v0.1.8 Step 7 se Stage 2 ka data bhi save hota hai: rules, routines,
+ * todos, embedding model status. OTP/password kabhi backup mein nahi.
  * User khud file banata hai (Downloads) aur khud restore karta hai.
  */
 object BackupHelper {
+
+    /**
+     * DB parhna main thread par mana hai (Room), aur exportData
+     * MainActivity se main thread par bhi call hota hai (SAF launcher
+     * callback) aur AutoBackupWorker se background par bhi. Is liye:
+     * main thread ho to query background Thread par chala kar 3 second
+     * tak wait karo, warna seedha parho. Timeout par khaali fallback —
+     * backup fail nahi hota, sirf us hissay mein khaali list aati hai.
+     */
+    private fun <T> runDb(block: () -> T, fallback: T): T {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            return try { block() } catch (e: Exception) { fallback }
+        }
+        var result: T = fallback
+        val latch = CountDownLatch(1)
+        Thread {
+            try { result = block() } catch (e: Exception) { }
+            latch.countDown()
+        }.start()
+        try { latch.await(3, TimeUnit.SECONDS) } catch (e: Exception) { }
+        return result
+    }
+
     fun exportData(context: Context): JSONObject {
         val json = JSONObject()
         val prefs = context.getSharedPreferences("raees_launcher", Context.MODE_PRIVATE)
@@ -37,6 +66,52 @@ object BackupHelper {
         json.put("wallpaper_choice", LauncherPrefs.getWallpaperChoice(context))
         json.put("wallpaper_target", LauncherPrefs.getWallpaperTarget(context))
         json.put("icon_pack", LauncherPrefs.getIconPack(context))
+        // v0.1.8 Step 7: Stage 2 ka data — rules, routines, todos,
+        // embedding model status. Yehi 4 nayi keys hain (purani 6 keys
+        // wesi hi hain: accent, font, hidden_apps, icon_pack,
+        // wallpaper_choice, grid_cols).
+        val rulesArr = JSONArray()
+        val rules = runDb({
+            val db = RaeesDatabase.get(context)
+            db.ruleDao().active() + db.ruleDao().pending()
+        }, emptyList())
+        for (rule in rules) {
+            val o = JSONObject()
+            o.put("text", rule.text)
+            o.put("kind", rule.kind)
+            o.put("source", rule.source)
+            o.put("level", rule.level)
+            o.put("status", rule.status)
+            rulesArr.put(o)
+        }
+        json.put("rules", rulesArr)
+        val routinesArr = JSONArray()
+        for (habit in runDb({ HabitEngine.learnedHabits(context) }, emptyList())) {
+            val o = JSONObject()
+            o.put("type", habit.type)
+            o.put("key", habit.key)
+            o.put("hour", habit.hour)
+            o.put("count", habit.count)
+            routinesArr.put(o)
+        }
+        json.put("routines", routinesArr)
+        val todosArr = JSONArray()
+        val todos = runDb({ RaeesDatabase.get(context).todoDao().open() }, emptyList())
+        for (todo in todos) {
+            val o = JSONObject()
+            o.put("text", todo.text)
+            o.put("dueTime", todo.dueTime)
+            o.put("created", todo.created)
+            o.put("source", todo.source)
+            todosArr.put(o)
+        }
+        json.put("todos", todosArr)
+        val embStatus = JSONObject()
+        embStatus.put("status", EmbeddingHelper.modelStatus(context))
+        embStatus.put("ready", EmbeddingHelper.modelReady(context))
+        embStatus.put("model_bytes", EmbeddingHelper.modelFile(context).length())
+        embStatus.put("tokenizer_bytes", EmbeddingHelper.tokenizerFile(context).length())
+        json.put("embedding_status", embStatus)
         return json
     }
 
@@ -73,6 +148,44 @@ object BackupHelper {
             if (json.has("always_listen")) TokenStore.setAlwaysListen(context, json.getBoolean("always_listen"))
             if (json.has("locale")) LanguageHelper.applyLocale(json.getString("locale"))
             if (json.has("theme")) ThemeHelper.applyMode(json.getInt("theme"))
+            // v0.1.8 Step 7: rules aur todos wapas lao (background
+            // thread — Room main thread par mana hai). addDirectRule
+            // pehle se maujood rule ko dobara nahi banata. Routines
+            // restore nahi hoti — wo waqt ki aadat se dobara banti
+            // hain, purane waqt wapas dalne se 7-din ki window kharab
+            // hoti. Embedding status sirf maloomat hai, model file
+            // restore nahi hoti (Model Lab se dobara download hogi).
+            // Restore fail ho to bhi import true rehta hai (prefs aur
+            // launcher look pehle se save ho chuke hain).
+            Thread {
+                try {
+                    if (json.has("rules")) {
+                        val arr = json.optJSONArray("rules") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val text = o.optString("text", "")
+                            val kind = o.optString("kind", Rulebook.KIND_PREFERENCE)
+                            if (text.isNotBlank()) {
+                                Rulebook.addDirectRule(context, text, kind)
+                            }
+                        }
+                    }
+                    if (json.has("todos")) {
+                        val arr = json.optJSONArray("todos") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val text = o.optString("text", "")
+                            if (text.isNotBlank()) {
+                                TodoStore.add(
+                                    context, text,
+                                    o.optLong("dueTime", 0L), "backup"
+                                ) { _, _ -> }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                }
+            }.start()
             true
         } catch (e: Exception) {
             false

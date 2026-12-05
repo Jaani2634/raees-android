@@ -49,6 +49,30 @@ class BadgeTestActivity : Activity() {
                     Log.d(TAG, "cancel=true, cancelling badge test notification")
                     NotificationHelper.cancelBadgeTest(this)
                     Log.d(TAG, "cancelBadgeTest done")
+                } else if (intent.getBooleanExtra("draft_test", false)) {
+                    // v0.1.8 Step 7: draft test seed — emulator mein koi
+                    // asli messaging app nahi hoti, is liye listener
+                    // tak kabhi WhatsApp notification nahi pohanchti.
+                    // Ye seed wahi captureIncoming chalata hai jo
+                    // listener chalata hai, sirf aik synthetic WhatsApp
+                    // item se (package com.whatsapp, replyTarget null —
+                    // is liye Approve par reply nahi jayega, draft
+                    // pending hi rahega aur "Notification chali gayi"
+                    // note aayega; asal send sirf asli phone par asli
+                    // notification se hota hai). Draft ka text
+                    // OfflineBrain (LiteBrain) se banta hai.
+                    Log.d("RaeesDraftTest", "seeding test draft via captureIncoming")
+                    DraftStore.captureIncoming(
+                        this,
+                        NotificationStore.Item(
+                            packageName = "com.whatsapp",
+                            title = "Test Ammi",
+                            text = "Salam beta, kya haal hai?",
+                            time = System.currentTimeMillis()
+                        ),
+                        null
+                    )
+                    Log.d("RaeesDraftTest", "captureIncoming called")
                 } else {
                     Log.d(TAG, "posting badge test notification")
                     NotificationHelper.showBadgeTest(this)

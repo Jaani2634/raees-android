@@ -339,6 +339,15 @@ object Rulebook {
         val lower = text.lowercase().trim()
         if (lower.isEmpty()) return null
         if (LearningLog.looksLikeSecret(lower)) return null
+        // Step 7: "Hamesha mujhe subah 9 baje yaad dilao" — hamesha ka
+        // reminder rule hai, aik dafa ka to-do nahi. Purana alwaysMatch
+        // regex "karo/karna" par khatam hone wali baat mangta hai, is
+        // liye "yaad dilao" par khatam hone wali baat pakri hi nahi
+        // jati thi. Rule text mein "hamesha" nahi, sirf kaam rehta hai.
+        if (lower.startsWith("hamesha") && lower.contains("yaad dila")) {
+            val rule = lower.removePrefix("hamesha").trim().trimEnd('.', '!', '?').trim()
+            if (rule.length > 2) return Pair(KIND_ALWAYS, rule)
+        }
         val alwaysMatch = Regex("hamesha\\s+(.+?)(?:\\s+karo|\\s+karna|\\s+karo\\s*)$").find(lower)
         if (alwaysMatch != null) {
             val rule = alwaysMatch.groupValues[1].trim()
