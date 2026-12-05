@@ -233,6 +233,15 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
         }
         vosk = VoskHelper(this)
+        // v0.1.8 Step 6: SMS OTP sunna shuru karo (User Consent API).
+        // OTP aane par system dialog aayega, user Allow kare to hi OTP
+        // parha jayega. Consent 5 minute ka hota hai, is liye onResume
+        // par dobara shuru hota hai. Play Services na ho to false,
+        // app phir bhi chalti hai.
+        try {
+            SmsOtpHelper.startListening(this)
+        } catch (e: Exception) {
+        }
         // Stage 2: VAD (khamoshi par sunna khud ruke) aur HUD state bus.
         safeRun("vad") { vosk?.setVadHelper(VadHelper(this)) }
         HudStateBus.addListener(hudStateListener)
@@ -463,6 +472,32 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         // Step 5: wapas aaye to idle timer dobara shuru karo.
         resetIdleTimer()
+        // v0.1.8 Step 6: OTP consent 5 minute ka hota hai, wapas aane
+        // par dobara shuru karo taake OTP miss na ho.
+        try {
+            SmsOtpHelper.startListening(this)
+        } catch (e: Exception) {
+        }
+    }
+
+    /**
+     * v0.1.8 Step 6: SMS OTP consent dialog ka natija. Allow hua to
+     * OTP milta hai — sirf clipboard mein copy hota hai aur chat mein
+     * dikhta hai, kahin SAVE NAHI hota (na DB, na chat history, na
+     * learning data). Is liye yahan saveChat/recordTurn nahi bulaya.
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val otp = SmsOtpHelper.handleActivityResult(requestCode, resultCode, data)
+            ?: return
+        val msg = "OTP mil gaya: $otp — clipboard mein copy kar diya hai, paste kar do. (OTP kahin save nahi hua.)"
+        addChatMessage("RAEES", msg)
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Raees OTP", otp))
+        } catch (e: Exception) {
+        }
+        speakWithEmotion(msg, EmotionEngine.detect(msg))
     }
 
     /**
@@ -944,6 +979,23 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
             return
         }
+        // v0.1.8 Step 6: pending drafts dikhao. Approve par hi
+        // RemoteInput se bheja jayega, is ke baghair kuch nahi jata.
+        if (route is IntentRouter.Route.Drafts) {
+            DraftStore.pending(this) { drafts ->
+                runOnUiThread {
+                    if (drafts.isEmpty()) {
+                        val msg = "Koi pending draft nahi hai."
+                        addChatMessage("RAEES", msg)
+                        speakWithEmotion(msg, EmotionEngine.detect(msg))
+                    } else {
+                        showPendingDraftsDialog(drafts)
+                    }
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
         val outcome = if (route is IntentRouter.Route.FastCommand) route.outcome
             else OfflineCommands.Outcome.NotACommand
         when (outcome) {
@@ -1050,6 +1102,54 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .setItems(labels) { _, which -> playMood(moods[which]) }
             .setNegativeButton("Radd karein", null)
             .show()
+    }
+
+    /** v0.1.8 Step 6: pending drafts ki list dikhao, aik chuno. */
+    private fun showPendingDraftsDialog(drafts: List<DraftEntity>) {
+        val labels = drafts.map {
+            "${it.sender}: ${it.incomingText.take(60)}"
+        }.toTypedArray()
+        val dialog = DialogHelper.builder(this)
+            .setTitle("Pending drafts (${drafts.size})")
+            .setItems(labels) { _, which ->
+                val draft = drafts.getOrNull(which) ?: return@setItems
+                showDraftDetailDialog(draft)
+            }
+            .setNegativeButton("Peeche", null)
+            .create()
+        dialog.show()
+        DialogHelper.darkWindow(dialog)
+    }
+
+    /**
+     * v0.1.8 Step 6: aik draft ka detail — aane wala message aur
+     * Raees ka reply draft. "Bhejo" par hi RemoteInput se jayega;
+     * "Reject" par draft reject hoga; "Baad mein" par kuch nahi hoga.
+     */
+    private fun showDraftDetailDialog(draft: DraftEntity) {
+        val replyText = draft.text.ifBlank { "(draft abhi ban raha hai, thori der baad dekho)" }
+        val body = "${draft.sender} ne kaha:\n${draft.incomingText}\n\nRaees ka draft:\n$replyText"
+        val dialog = DialogHelper.builder(this)
+            .setTitle("Draft — ${draft.sender}")
+            .setMessage(body)
+            .setPositiveButton("Bhejo") { _, _ ->
+                DraftStore.approveAndSend(this, draft.id) { ok, note ->
+                    runOnUiThread {
+                        val msg = if (ok) "Draft bhej diya: ${draft.sender}"
+                        else "Draft nahi bheja ja saka: $note"
+                        addChatMessage("RAEES", msg)
+                        speakWithEmotion(msg, EmotionEngine.detect(msg))
+                    }
+                }
+            }
+            .setNegativeButton("Reject") { _, _ ->
+                DraftStore.reject(this, draft.id) { }
+                addChatMessage("RAEES", "Draft reject kar diya: ${draft.sender}")
+            }
+            .setNeutralButton("Baad mein", null)
+            .create()
+        dialog.show()
+        DialogHelper.darkWindow(dialog)
     }
 
     /** Step 5: type box se command bhejo, awaz wala rasta hi chale. */
@@ -1978,6 +2078,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         HudStateBus.removeListener(hudStateListener)
         try { unregisterReceiver(wakeReceiver) } catch (e: Exception) { }
         try { unregisterReceiver(remoteSpeakReceiver) } catch (e: Exception) { }
+        // v0.1.8 Step 6: OTP listener band karo.
+        SmsOtpHelper.stopListening(this)
         networkMonitor?.stop()
         speechRecognizer?.destroy()
         vosk?.stopListening()

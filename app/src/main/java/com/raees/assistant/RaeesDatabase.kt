@@ -203,6 +203,8 @@ data class CheckpointEntity(
  * Notification draft: sender, app, text, waqt, status.
  * status: pending, approved, rejected, sent. Sirf approved
  * draft hi RemoteInput se bheja jata hai (Step 6).
+ * text = bhejne wala reply draft hai; incomingText = aane wala
+ * asal message hai (Step 6 mein naya column, migration 5 se 6).
  */
 @Entity(tableName = "drafts")
 data class DraftEntity(
@@ -211,7 +213,8 @@ data class DraftEntity(
     val appPackage: String,
     val text: String,
     val time: Long,
-    val status: String
+    val status: String,
+    val incomingText: String = ""
 )
 
 @Dao
@@ -508,9 +511,22 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
     }
 }
 
+/**
+ * Migration 5 se 6: Step 6 ka drafts.incomingText column jorti hai
+ * (aane wala asal message; text reply draft hai). Purana data
+ * delete nahi hota: ALTER TABLE sirf column jorta hai, default
+ * khaali string hai. Column aakhir mein judta hai, jo entity ke
+ * field order (incomingText aakhir mein) se milta hai.
+ */
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE drafts ADD COLUMN incomingText TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -540,7 +556,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).addMigrations(MIGRATION_4_5).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }

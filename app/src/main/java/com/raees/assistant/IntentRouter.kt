@@ -10,6 +10,8 @@ import android.content.Context
  *     dilao" seedha TodoStore mein jata hai, brain ke paas nahi.
  *  1b. Step 5: briefing aur mood music — "briefing sunao" seedha
  *     BriefingBuilder, mood wali baat seedha MoodMusic.
+ *  1c. Step 6: drafts — "drafts dikhao" seedha DraftStore, brain
+ *     ke paas nahi.
  *  2. OfflineCommands fast path — torch, timer, call, SMS, settings
  *     waghera (Step 1–2 se kaam karta hua, yahan se guzarta hai).
  *  3. Baqi sab brain ke paas — keyword classify ke saath (greeting,
@@ -32,6 +34,8 @@ object IntentRouter {
         // Step 5 (v0.1.8): briefing aur mood music, fast path se pehle.
         object Briefing : Route()
         data class Mood(val emotion: EmotionEngine.Emotion?) : Route()
+        // Step 6 (v0.1.8): pending drafts dikhao.
+        object Drafts : Route()
     }
 
     fun route(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Route {
@@ -47,6 +51,8 @@ object IntentRouter {
         // sirf mood wali baat yahan pakdi jati hai.
         if (BriefingBuilder.isBriefingRequest(lower)) return Route.Briefing
         if (MoodMusic.isMoodRequest(lower)) return Route.Mood(MoodMusic.moodFromText(text))
+        // 1c. Step 6: drafts — "drafts dikhao" seedha DraftStore.
+        if (DraftStore.isDraftRequest(lower)) return Route.Drafts
         // 2. OfflineCommands fast path.
         val outcome = OfflineCommands.tryHandle(context, text, narrator, isOnline)
         if (outcome !is OfflineCommands.Outcome.NotACommand) {

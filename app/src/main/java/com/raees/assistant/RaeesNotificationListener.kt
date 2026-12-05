@@ -3,6 +3,7 @@ package com.raees.assistant
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
 
 /**
  * Notification access: phone ki notifications parhna.
@@ -32,14 +33,47 @@ class RaeesNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = extras.getCharSequence("android.text")?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
-        NotificationStore.add(
-            NotificationStore.Item(
-                packageName = sbn.packageName,
-                title = title,
-                text = text,
-                time = sbn.postTime
-            )
+        val item = NotificationStore.Item(
+            packageName = sbn.packageName,
+            title = title,
+            text = text,
+            time = sbn.postTime
         )
+        NotificationStore.add(item)
+        // v0.1.8 Step 6: messaging app ka text message ho to draft
+        // banao (confirm-first: draft sirf tayyar hota hai, send
+        // user ke Approve ke baad hi hota hai). Reply action
+        // (RemoteInput) bhi saath rakho, taake approve par bheja
+        // ja sake. Voice note aur OTP wale message DraftStore khud
+        // chhanta hai.
+        val target = findReplyTarget(notification)
+        DraftStore.captureIncoming(this, item.copy(replyTarget = target))
+    }
+
+    /**
+     * Notification ka reply action dhoondo (RemoteInput wala).
+     * Pehle seedhe actions mein, phir WearableExtender mein
+     * (WhatsApp ka reply action kabhi wahan hota hai).
+     */
+    private fun findReplyTarget(notification: Notification): DraftStore.ReplyTarget? {
+        val actions = notification.actions ?: emptyArray()
+        for (action in actions) {
+            val inputs = action.remoteInputs ?: continue
+            val input = inputs.firstOrNull() ?: continue
+            val pi = action.actionIntent ?: continue
+            return DraftStore.ReplyTarget(pi, input)
+        }
+        try {
+            val wearable = NotificationCompat.WearableExtender(notification)
+            for (action in wearable.actions) {
+                val inputs = action.remoteInputs ?: continue
+                val input = inputs.firstOrNull() ?: continue
+                val pi = action.actionIntent ?: continue
+                return DraftStore.ReplyTarget(pi, input)
+            }
+        } catch (e: Exception) {
+        }
+        return null
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -83,7 +117,10 @@ object NotificationStore {
         val title: String,
         val text: String,
         val time: Long,
-        val key: String = "$packageName-$time"
+        val key: String = "$packageName-$time",
+        // v0.1.8 Step 6: reply action (RemoteInput) — sirf memory
+        // mein hai, taake draft approve par reply bheja ja sake.
+        val replyTarget: DraftStore.ReplyTarget? = null
     )
 
     private val items = mutableListOf<Item>()
