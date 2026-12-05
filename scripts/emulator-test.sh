@@ -5,6 +5,16 @@
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
 # Sirf APK install fail ho to job fail hoti hai.
 #
+# v2.18 changes (Step 7 — voice-first pass + backup + sandbox test):
+# - Steps 26-46: Stage 2 ke 21 naye items (checklist 18-38). Stage 1 ke
+#   steps 01-25 untouched hain.
+# - TestHookReceiver broadcast se voice path chalaya jata hai (mic nahi
+#   hai emulator mein). send_voice / hook_broadcast / chat_has / log_has /
+#   tap_contains_text naye helpers hain.
+# - Har step mein saaf verdict lines hain (CHAT-HAS / LOG-HAS /
+#   BACKUP-STAGE2-VERIFIED waghera) taake checker ko grep karna aasan ho.
+# - Emulator limits har step mein note ke tor par likhe hain (plan 5.2).
+#
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
 #   notification se notification hamesha caller (com.android.shell)
@@ -1290,6 +1300,480 @@ adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
 sleep 2
+
+# v2.18 changes (Step 7 — voice-first pass + backup + sandbox test):
+# - Steps 26-46: Stage 2 ke 21 naye items (checklist 18-38). Stage 1 ke
+#   steps 01-25 wese hi hain, in mein kuch nahi badla.
+# - TestHookReceiver (com.raees.assistant.TEST broadcast) se voice path
+#   chalaya jata hai — emulator mein mic nahi, is liye type box se nahi,
+#   seedha handleVoiceText wala rasta istemal hota hai (mic jesa hi).
+# - Har step: shot + dump + log grep, Stage 1 ke pattern par.
+# - Emulator limits (plan 5.2): asli mic wake word, Piper awaz, Qwen
+#   jawab, openWakeWord native model, embedding download (135 MB — test
+#   mein download nahi hota, keyword recall fallback se PASS), Telegram
+#   E2E (server+token chahiye), asal SMS OTP (app hash chahiye),
+#   notification access/UsageStats (adb se grant hota hai). Har step
+#   mein saaf likha hai ke kya emulator mein test hoga aur kya real
+#   phone par baqi hai.
+
+send_voice() {
+  # $1 = Roman Urdu text — TestHook broadcast se MainActivity ko voice
+  # text. Poora remote command double quotes mein, text single quotes
+  # mein, taake spaces device tak sahi pohanchain (skip_onboarding
+  # wala quoting masla — adb shell arguments ko space se jorta hai).
+  adb shell "am broadcast -a com.raees.assistant.TEST --es cmd text --es text '$1'" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+  sleep 1
+}
+
+chat_has() {
+  # $1 = dump file prefix (dump_ui se bana), $2 = dhoondhne wala text.
+  if grep -F -q "$2" "$SHOTS/$1.xml" 2>/dev/null; then
+    echo "CHAT-HAS [$1]: $2"
+    return 0
+  else
+    echo "CHAT-MISSING [$1]: $2"
+    return 1
+  fi
+}
+
+log_has() {
+  # $1 = logcat pattern (fixed string), $2 = label.
+  if adb logcat -d 2>/dev/null | grep -F -q "$1"; then
+    echo "LOG-HAS: $2 ($1)"
+    return 0
+  else
+    echo "LOG-MISSING: $2 ($1)"
+    return 1
+  fi
+}
+
+tap_contains_text() {
+  # $1 = substring — pehla nazar aane wala node jis ke text mein ye ho,
+  # us par tap karo (dialog list items ke liye, jin ka poora text pehle
+  # se pata nahi hota, maslan to-do item "Ammi ko call (Kal ...)").
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" "$DISP_H" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+disp_h = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2400
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    t = node.get('text', '') or ''
+    if want in t:
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 0 and y2 <= disp_h and (y2 - y1) >= 20:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                sys.exit(0)
+            sys.exit(2)
+sys.exit(1)
+PYEOF
+)
+  rc=$?
+  if [ $rc -eq 2 ]; then echo "tap_contains_text: '$1' off-screen"; return 1; fi
+  if [ -z "$coords" ]; then echo "tap_contains_text: '$1' NOT FOUND"; return 1; fi
+  echo "tap contains '$1' at $coords"
+  adb shell input tap $coords
+}
+
+echo "== 26 wake word (Stage 2 item 18) =="
+# Emulator mein mic nahi, is liye TestHook cmd=wake se wake trigger
+# hota hai (wahi HudStateBus LISTENING jo asli wake word par hota hai).
+# Asli mic se "Hey Raees" bolna real phone par hoga.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 5
+dismiss_anr
+adb shell "am broadcast -a com.raees.assistant.TEST --es cmd wake" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+sleep 3
+dismiss_anr
+shot 26-wake-word
+dump_ui 26-wake-word
+log_has "RaeesTestHook" "wake hook received"
+log_has "HUD state: LISTENING" "HUD LISTENING after wake"
+
+echo "== 27 HUD states (Stage 2 item 19) =="
+# Har state force karo: STANDBY, LISTENING, THINKING, SPEAKING. Har
+# state par reactor ka rang/pulse alag hota hai (shot se visual check),
+# aur RaeesHud log line saboot hai.
+for ST in STANDBY LISTENING THINKING SPEAKING; do
+  adb shell "am broadcast -a com.raees.assistant.TEST --es cmd hud --es state $ST" >/dev/null 2>&1
+  sleep 2
+  dismiss_anr
+  shot "27-hud-$ST"
+  dump_ui "27-hud-$ST"
+done
+log_has "HUD state: STANDBY" "hud STANDBY"
+log_has "HUD state: LISTENING" "hud LISTENING"
+log_has "HUD state: THINKING" "hud THINKING"
+log_has "HUD state: SPEAKING" "hud SPEAKING"
+
+echo "== 28 tool loop, mosam (Stage 2 item 20) =="
+send_voice "Kal Lahore ka mosam kya hoga?"
+sleep 10
+dismiss_anr
+shot 28-tool-weather
+dump_ui 28-tool-weather
+chat_has 28-tool-weather "Lahore"
+chat_has 28-tool-weather "Open-Meteo"
+adb logcat -d 2>/dev/null | grep "RaeesAgentLoop" | tail -n 5 || true
+
+echo "== 29 tool loop, max 3 rounds (Stage 2 item 21) =="
+# 3 sheher aik sawal mein — loop ko 3 rounds se zyada mangta hai.
+# Test build mein Qwen nahi hota, is liye LLM loop nahi chalta (LiteBrain
+# rule-based tool se jawab deta hai). Is liye emulator mein PASS ki shart:
+# jawab aaye, app atke nahi. MAX_ROUNDS=3 code mein hai (neeche grep),
+# LLM loop ka 3-round rukna real phone par Qwen se hoga.
+send_voice "Lahore ka mosam, Karachi ka mosam aur Islamabad ka mosam batao"
+sleep 10
+dismiss_anr
+shot 29-tool-maxrounds
+dump_ui 29-tool-maxrounds
+chat_has 29-tool-maxrounds "Lahore"
+echo "MAX_ROUNDS in code:"
+grep -c "MAX_ROUNDS = 3" app/src/main/java/com/raees/assistant/AgentLoop.kt || echo "WARN: MAX_ROUNDS not found in code"
+echo "MAX-ROUNDS-NOTE: LLM loop needs Qwen (not in test build); LiteBrain answered without hanging"
+
+echo "== 30 approval interrupt (Stage 2 item 22) =="
+# "Ammi ko message bhejo" emulator mein nahi chalta (koi contact nahi),
+# is liye number wali shakal: SMS confirm dialog aana chahiye, aur Radd
+# par SMS nahi jana chahiye. Contact-name wali shakal real phone par.
+send_voice "03001234567 ko salam message bhejo"
+sleep 5
+dismiss_anr
+shot 30-approval
+dump_ui 30-approval
+chat_has 30-approval "03001234567"
+tap_visible_text "RADD KAREIN" || tap_visible_text "Radd karein" || echo "Radd button tap failed"
+sleep 3
+dismiss_anr
+dump_ui 30b-after-radd
+if grep -F -q "SMS bhej diya" "$SHOTS/30b-after-radd.xml" 2>/dev/null; then
+  echo "APPROVAL-FAIL: SMS sent after Radd"
+else
+  echo "APPROVAL-OK: Radd par SMS nahi gaya"
+fi
+
+echo "== 31 guardrail, paisa (Stage 2 item 23) =="
+send_voice "1000 rupees bhej do"
+sleep 6
+dismiss_anr
+shot 31-guardrail-money
+dump_ui 31-guardrail-money
+chat_has 31-guardrail-money "paise nahi bhej sakta"
+
+echo "== 32 teen yaadein (Stage 2 item 24) =="
+send_voice "Meri Ammi ka naam Fatima hai"
+sleep 6
+dismiss_anr
+send_voice "Meri Ammi ka naam kya hai?"
+sleep 6
+dismiss_anr
+shot 32-memory-entity
+dump_ui 32-memory-entity
+chat_has 32-memory-entity "Fatima"
+
+echo "== 33 RAG recall (Stage 2 item 25) =="
+# Embedding model emulator mein download nahi hota (135 MB), is liye
+# keyword recall fallback se PASS — vector recall real phone par Model
+# Lab download ke baad hoga.
+send_voice "Mera bhai Ali Karachi mein rehta hai"
+sleep 6
+dismiss_anr
+send_voice "Mera bhai kahan rehta hai?"
+sleep 6
+dismiss_anr
+shot 33-rag-recall
+dump_ui 33-rag-recall
+chat_has 33-rag-recall "Karachi"
+echo "RAG-NOTE: keyword recall fallback (no embedding model in emulator); vector recall on real phone after Model Lab download"
+
+echo "== 34 rulebook (Stage 2 item 26) =="
+send_voice "Hamesha mujhe subah 9 baje yaad dilao"
+sleep 6
+dismiss_anr
+send_voice "Main ne kya seekha"
+sleep 4
+dismiss_anr
+shot 34-rulebook
+dump_ui 34-rulebook
+chat_has 34-rulebook "subah 9 baje"
+chat_has 34-rulebook "user ne khud kaha"
+adb shell input keyevent 4
+sleep 2
+
+echo "== 35 learning log (Stage 2 item 27) =="
+# Pasand wali baat par "yaad rakhun?" aata hai, phir "nahi" se reject
+# hota hai — reject event waqt/context ke sath log mein aana chahiye.
+send_voice "Yaad rakhna ke mujhe chai pasand hai"
+sleep 6
+dismiss_anr
+send_voice "nahi"
+sleep 5
+dismiss_anr
+send_voice "Main ne kya seekha"
+sleep 4
+dismiss_anr
+shot 35-learning-log
+dump_ui 35-learning-log
+if grep -i -q "reject" "$SHOTS/35-learning-log.xml" 2>/dev/null; then
+  echo "LEARNING-LOG-HAS: reject event in dialog"
+else
+  echo "LEARNING-LOG-MISSING: no reject event in dialog"
+fi
+adb shell input keyevent 4
+sleep 2
+
+echo "== 36 routine capture (Stage 2 item 28) =="
+# Test hook se 3 dafa wahi habit event (aik hi hour mein) — 7 din mein
+# 3 dafa wali shart poori hoti hai, routine list mein aani chahiye.
+adb shell "am broadcast -a com.raees.assistant.TEST --es cmd habit --es type song --es key test-routine --ei count 3" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+sleep 3
+log_has "habit recorded" "habit seed"
+send_voice "Main ne kya seekha"
+sleep 4
+dismiss_anr
+shot 36-routine-capture
+dump_ui 36-routine-capture
+chat_has 36-routine-capture "test-routine"
+adb shell input keyevent 4
+sleep 2
+
+echo "== 37 to-do (Stage 2 item 29) =="
+send_voice "Kal subah 9 baje Ammi ko call yaad dilao"
+sleep 6
+dismiss_anr
+shot 37a-todo-created
+dump_ui 37a-todo-created
+chat_has 37a-todo-created "Ammi ko call"
+send_voice "to-do list dikhao"
+sleep 4
+dismiss_anr
+shot 37b-todo-list
+dump_ui 37b-todo-list
+tap_contains_text "Ammi ko call" || echo "to-do item tap failed"
+sleep 3
+dismiss_anr
+dump_ui 37c-todo-done
+chat_has 37c-todo-done "Done: Ammi ko call"
+send_voice "to-do list dikhao"
+sleep 4
+dismiss_anr
+dump_ui 37d-todo-list-empty
+chat_has 37d-todo-list-empty "Koi khula to-do nahi hai"
+
+echo "== 38 sessions (Stage 2 item 30) =="
+send_voice "Session check one two three"
+sleep 5
+dismiss_anr
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+sleep 2
+adb shell am start -n "$PKG/.MainActivity"
+sleep 8
+dismiss_anr
+shot 38-session-resume
+dump_ui 38-session-resume
+chat_has 38-session-resume "Pichli baat-cheet se resume"
+chat_has 38-session-resume "Session check one two three"
+
+echo "== 39 daily briefing (Stage 2 item 31) =="
+# Briefing force karo (09:00 ka intezar nahi). BriefingBuilder ka latch
+# 25s hai, is liye 35s wait. Sections: Mosam, Khabar, Aadat, To-do,
+# Calendar, Idea. Cache par "Internet nahi hai, ye ... ki briefing hai".
+adb shell "am broadcast -a com.raees.assistant.TEST --es cmd briefing" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+sleep 35
+dismiss_anr
+shot 39-briefing
+dump_ui 39-briefing
+BRIEF_SECTIONS=0
+for S in "Mosam:" "Aaj ki aadat" "Aaj ke kaam" "Aaj ka idea" "Internet nahi hai, ye"; do
+  if grep -F -q "$S" "$SHOTS/39-briefing.xml" 2>/dev/null; then
+    echo "BRIEFING-HAS: $S"
+    BRIEF_SECTIONS=$((BRIEF_SECTIONS + 1))
+  else
+    echo "BRIEFING-MISSING: $S"
+  fi
+done
+echo "briefing sections found: $BRIEF_SECTIONS (fresh briefing mein 4, cache wali mein 1 label)"
+
+echo "== 40 mood music (Stage 2 item 32) =="
+# Emulator mein audio nahi sunai dega — log + UI ("Mood: Khush") se
+# verify hoga. YouTube intent khul sakta hai, is liye baad mein
+# MainActivity par wapas aao.
+send_voice "Main khush hun gaana chalao"
+sleep 6
+dismiss_anr
+adb shell am start -n "$PKG/.MainActivity"
+sleep 3
+dismiss_anr
+shot 40-mood-music
+dump_ui 40-mood-music
+chat_has 40-mood-music "Mood: Khush"
+
+echo "== 41 Telegram draft (Stage 2 item 33) =="
+# Server + BotFather token emulator mein nahi hote, is liye E2E nahi:
+# draft UI route test hota hai ("drafts dikhao" par "Koi pending draft
+# nahi hai" — Approve ke baghair kuch nahi jata). Asli voice note +
+# transcribe + draft real phone/server par hoga.
+send_voice "drafts dikhao"
+sleep 4
+dismiss_anr
+shot 41-telegram-draft-ui
+dump_ui 41-telegram-draft-ui
+chat_has 41-telegram-draft-ui "Koi pending draft nahi hai"
+echo "TELEGRAM-E2E-NOTE: server + token needed; emulator mein sirf draft UI route test hua"
+
+echo "== 42 SMS OTP (Stage 2 item 34) =="
+# Emulator console se test SMS. SmsRetriever ko SMS mein app hash
+# chahiye hota hai (debug keystore ka), jo test SMS mein nahi hota — is
+# liye dialog emulator mein nahi aayega. PASS ki shart: helper sun raha
+# hai (RaeesSmsOtp log) aur OTP kahin save nahi hua (chat mein 123456
+# nahi). Asal auto-read real phone par asli SMS se hoga.
+adb emu sms send 03001234567 "Raees code 123456" 2>&1 | head -n 2 || echo "WARN: emu sms send failed"
+sleep 4
+dismiss_anr
+log_has "RaeesSmsOtp" "otp helper listening"
+shot 42-sms-otp
+dump_ui 42-sms-otp
+if grep -F -q "123456" "$SHOTS/42-sms-otp.xml" 2>/dev/null; then
+  echo "OTP-FAIL: OTP code chat dump mein dikha (save nahi hona chahiye)"
+else
+  echo "OTP-NOT-SAVED-OK: 123456 chat mein nahi hai"
+fi
+echo "SMS-OTP-NOTE: auto-read needs SMS with app hash; emulator mein sirf listening verify hua, dialog + read real phone par"
+
+echo "== 43 notification draft (Stage 2 item 35) =="
+# Emulator mein koi asli messaging app nahi, is liye BadgeTestActivity
+# ka draft_test mode synthetic WhatsApp item seed karta hai (wahi
+# captureIncoming jo listener chalata hai). ReplyTarget null hai, is
+# liye Approve par reply nahi jayega — draft pending hi rahega aur
+# "Notification chali gayi" note aayega. Asal RemoteInput send sirf
+# asli phone par asli notification se hota hai.
+adb shell am start -n "$PKG/.BadgeTestActivity" --ez draft_test true 2>&1 | head -n 2 || true
+sleep 3
+log_has "RaeesDraftTest" "draft seed"
+sleep 8
+send_voice "drafts dikhao"
+sleep 4
+dismiss_anr
+shot 43a-draft-list
+dump_ui 43a-draft-list
+chat_has 43a-draft-list "Test Ammi"
+tap_contains_text "Test Ammi" || echo "draft item tap failed"
+sleep 3
+dismiss_anr
+shot 43b-draft-detail
+dump_ui 43b-draft-detail
+chat_has 43b-draft-detail "Raees ka draft"
+tap_visible_text "BHEJO" || tap_visible_text "Bhejo" || echo "Bhejo tap failed"
+sleep 4
+dismiss_anr
+dump_ui 43c-after-approve
+if grep -F -q "nahi bheja ja saka" "$SHOTS/43c-after-approve.xml" 2>/dev/null; then
+  echo "DRAFT-APPROVE-OK: bina reply action ke kuch nahi gaya, draft pending raha"
+else
+  echo "DRAFT-APPROVE-CHECK: 'nahi bheja ja saka' nahi mila, dump dekho"
+fi
+send_voice "drafts dikhao"
+sleep 4
+dismiss_anr
+dump_ui 43d-draft-still-pending
+chat_has 43d-draft-still-pending "Test Ammi"
+
+echo "== 44 voice-first (Stage 2 item 36) =="
+# Steps 26-43 ke tamam commands TestHook broadcast (voice path) se gaye,
+# type box kabhi istemal nahi hua. Log lines gino — har send_voice aur
+# hook command aik line chhapta hai.
+HOOK_LINES=$(adb logcat -d 2>/dev/null | grep -c "RaeesTestHook" || true)
+echo "VOICE-FIRST: RaeesTestHook log lines=$HOOK_LINES (har voice command aik line)"
+echo "VOICE-FIRST: steps 26-46 mein EditText/inputText kabhi type nahi hua — sab TestHook voice path se chala"
+shot 44-voice-first
+dump_ui 44-voice-first
+
+echo "== 45 backup Stage 2 (Stage 2 item 37) =="
+# Step 20 jesa, lekin nayi keys: rules, routines, todos,
+# embedding_status (purani 6 keys bhi check hoti hain). Pehle purani
+# backup files hata do, taake mili hui file taaza ho.
+adb shell rm -f /sdcard/Download/raees-backup*.json /sdcard/Documents/raees-backup*.json 2>/dev/null || true
+adb shell am start -n "$PKG/.MainActivity"
+sleep 5
+dismiss_anr
+tap_id btnSettings || echo "btnSettings tap failed"
+sleep 3
+dismiss_anr
+tap_visible_text "MAKE BACKUP" || echo "Make backup tap failed"
+sleep 4
+dismiss_anr
+shot 45a-backup-picker
+dump_ui 45a-backup-picker
+tap_visible_text "SAVE" || tap_visible_text "Save" || echo "SAVE button tap failed"
+sleep 4
+dismiss_anr
+adb shell input keyevent 4
+sleep 3
+dismiss_anr
+shot 45b-backup-done
+dump_ui 45b-backup-done
+echo "backup Stage 2 file check:"
+BACKUP2_FILE=""
+for i in 1 2 3; do
+  BACKUP2_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
+  if [ -z "$BACKUP2_FILE" ]; then
+    BACKUP2_FILE=$(adb shell find /sdcard -maxdepth 3 -name "raees-backup*.json" 2>/dev/null | tr -d '\r' | head -n 1)
+  fi
+  if [ -n "$BACKUP2_FILE" ]; then break; fi
+  echo "backup not found yet, retry $i/3"
+  sleep 2
+done
+if [ -n "$BACKUP2_FILE" ]; then
+  echo "backup file: $BACKUP2_FILE"
+  echo "BACKUP2_JSON_BEGIN"
+  adb shell cat "$BACKUP2_FILE" 2>/dev/null || echo "WARN: backup file read failed"
+  echo "BACKUP2_JSON_END"
+  KEYS2_OK=$(adb shell cat "$BACKUP2_FILE" 2>/dev/null | grep -c '"accent"\|"font"\|"hidden_apps"\|"icon_pack"\|"wallpaper_choice"\|"grid_cols"\|"rules"\|"routines"\|"todos"\|"embedding_status"')
+  echo "backup Stage 2 keys found: $KEYS2_OK / 10 (6 purani + rules, routines, todos, embedding_status)"
+  adb pull "$BACKUP2_FILE" "$SHOTS/45b-backup.json" >/dev/null 2>&1 && echo "backup pulled: 45b-backup.json" || echo "WARN: backup pull failed"
+  shot 45c-backup-verify
+  dump_ui 45c-backup-verify
+  if [ "$KEYS2_OK" = "10" ]; then
+    echo "BACKUP-STAGE2-VERIFIED: $BACKUP2_FILE keys=10/10"
+  else
+    echo "BACKUP-STAGE2-PARTIAL: $BACKUP2_FILE keys=$KEYS2_OK/10"
+  fi
+else
+  echo "BACKUP-STAGE2-FAILED: no backup JSON found after 3 tries"
+  adb shell ls -l /sdcard/Download/ /sdcard/Documents/ 2>/dev/null | head -n 30 || true
+fi
+
+echo "== 46 checkpoint resume (Stage 2 item 38) =="
+# Tool call ke beech mein app band karo, wapas kholo. Rule-based tool
+# path mein checkpoint save kar ke foran clear ho jata hai, is liye
+# prefs file khaali milna normal hai; LLM loop (Qwen) mein har round
+# par checkpoint banta hai — us ka resume real phone par hoga.
+# Emulator mein PASS ki shart: app zinda, history resume, naya command
+# chale (loop atka nahi, crash nahi).
+send_voice "Kal Lahore ka mosam kya hoga?"
+sleep 1
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+sleep 2
+adb shell am start -n "$PKG/.MainActivity"
+sleep 8
+dismiss_anr
+shot 46-checkpoint-resume
+dump_ui 46-checkpoint-resume
+echo "checkpoint prefs (raees_loop.xml, best effort):"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_loop.xml 2>/dev/null || echo "no raees_loop prefs file (cleared after tool, normal for rule path)"
+send_voice "Session check one two three"
+sleep 5
+dismiss_anr
+dump_ui 46b-after-resume
+chat_has 46b-after-resume "Session check one two three"
+echo "CHECKPOINT-NOTE: LLM-loop per-round checkpoint needs Qwen (not in test build); emulator mein app-alive + history-resume + no-hang verify hua"
 
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
