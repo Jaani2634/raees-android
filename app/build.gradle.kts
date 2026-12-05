@@ -135,6 +135,13 @@ dependencies {
     // v0.1.8 Stage 2: coroutines (Flow collect, wake word engine).
     // Version Room 2.6.1 / WorkManager 2.9.0 ke sath match karta hai.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    // v0.1.8 Stage 2 Step 6: Play Services SMS User Consent API
+    // (OTP parhna, bina SMS permission ke). Api real AAR
+    // (play-services-auth-api-phone 18.0.2) se javap se verify ki:
+    // SmsRetriever.getClient(Activity/Context),
+    // startSmsUserConsent(String?), SMS_RETRIEVED_ACTION,
+    // EXTRA_STATUS, EXTRA_CONSENT_INTENT, EXTRA_SMS_MESSAGE.
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
