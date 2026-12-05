@@ -71,8 +71,6 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var networkMonitor: NetworkMonitor? = null
     private var isOnline = false
     private var listening = false
-    /** Token ki yaad ek session me aik dafa bolni hai, har query par nahi. */
-    private var tokenNagShown = false
     private var webTriedFallback = false
     private var webTokenInjected = false
     private lateinit var narrator: TaskNarrator
@@ -1079,60 +1077,57 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             }
             is OfflineCommands.Outcome.NotACommand -> {
-                if (!isOnline) {
-                    // Stage 2: pehle AgentLoop (tool-use + ReAct), us ke
-                    // andar LLM na ho to LiteBrain. Offline smart brain.
-                    val history = run {
-                        try {
-                            RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
-                        } catch (e: Exception) {
-                            emptyList()
-                        }
-                    }
-                    AgentLoop.run(this, text, history, narrator, isOnline) { result ->
+                // Fix round 2: token sirf server ko gate karta hai.
+                // Offline rasta (AgentLoop + LiteBrain + tools +
+                // guardrails + memory + rulebook) token ke baghair
+                // chalta hai, is liye online ho aur token na ho to bhi
+                // offline brain jawab de. Server (online LLM) sirf
+                // tab jab token maujood ho.
+                if (isOnline && TokenStore.hasToken(this)) {
+                    RaeesApi.voiceText(TokenStore.getServer(this), TokenStore.getToken(this), text) { result ->
                         runOnUiThread {
-                            val suffix = when {
-                                result.toolsUsed.isNotEmpty() -> " (tool: ${result.toolsUsed.joinToString(", ")})"
-                                result.fromLlm -> " (offline brain)"
-                                else -> " (lite mode)"
+                            result.onSuccess { reply ->
+                                addChatMessage("RAEES", reply)
+                                MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
+                                SessionManager.recordTurn(this, text, reply)
+                                speakWithEmotion(reply, EmotionEngine.detect(reply))
+                            }.onFailure {
+                                val msg = getString(R.string.err_server)
+                                addChatMessage("RAEES", msg)
+                                speak(msg)
                             }
-                            val label = result.text + suffix
-                            addChatMessage("RAEES", label)
-                            MemoryRepository.saveChat(this, "RAEES", result.text, EmotionEngine.detect(result.text).tag)
-                            SessionManager.recordTurn(this, text, result.text)
-                            speakWithEmotion(result.text, EmotionEngine.detect(result.text))
                             showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                         }
                     }
                     return
                 }
-                if (!TokenStore.hasToken(this)) {
-                    val msg = "Pehle settings me Raees token likhein"
-                    addChatMessage("RAEES", msg)
-                    // Token ki yaad ek session me aik dafa: har voice query
-                    // par bolna "keys interrupting" jaisa lagta tha.
-                    if (!tokenNagShown) {
-                        tokenNagShown = true
-                        speak(msg)
+                // Stage 2: pehle AgentLoop (tool-use + ReAct), us ke
+                // andar LLM na ho to LiteBrain. Offline smart brain.
+                // isOnline asal value ke sath jata hai, taake free
+                // key-less tools (mosam Open-Meteo) online chalein.
+                val history = run {
+                    try {
+                        RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
+                    } catch (e: Exception) {
+                        emptyList()
                     }
-                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
-                    return
                 }
-                RaeesApi.voiceText(TokenStore.getServer(this), TokenStore.getToken(this), text) { result ->
+                AgentLoop.run(this, text, history, narrator, isOnline) { result ->
                     runOnUiThread {
-                        result.onSuccess { reply ->
-                            addChatMessage("RAEES", reply)
-                            MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
-                            SessionManager.recordTurn(this, text, reply)
-                            speakWithEmotion(reply, EmotionEngine.detect(reply))
-                        }.onFailure {
-                            val msg = getString(R.string.err_server)
-                            addChatMessage("RAEES", msg)
-                            speak(msg)
+                        val suffix = when {
+                            result.toolsUsed.isNotEmpty() -> " (tool: ${result.toolsUsed.joinToString(", ")})"
+                            result.fromLlm -> " (offline brain)"
+                            else -> " (lite mode)"
                         }
+                        val label = result.text + suffix
+                        addChatMessage("RAEES", label)
+                        MemoryRepository.saveChat(this, "RAEES", result.text, EmotionEngine.detect(result.text).tag)
+                        SessionManager.recordTurn(this, text, result.text)
+                        speakWithEmotion(result.text, EmotionEngine.detect(result.text))
                         showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                     }
                 }
+                return
             }
         }
     }

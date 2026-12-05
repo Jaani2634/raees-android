@@ -101,6 +101,13 @@ object AgentLoop {
         val checkpointText = loadCheckpoint(context)
         val toolsUsed = mutableListOf<String>()
 
+        // Fix round 2: entity pehle save karo, taake tool fast path
+        // (maslan MemoryTool "meri ammi" par) bhi entity se jawab de
+        // sake. generateReply mein ye dobara chalta hai, upsert hai
+        // is liye do dafa chalna nuqsan nahi. Sawal wali baat se
+        // entity notes overwrite nahi hote (guard andar hai).
+        MemoryStore.extractEntitiesFromText(context, userText)
+
         // 2. Rule-based fast path: pehle tool match karo.
         val ruleTool = ToolRegistry.findTool(userText)
         if (ruleTool != null) {

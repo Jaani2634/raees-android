@@ -600,8 +600,14 @@ object ToolRegistry {
         override val description = "Alarm ya yaad dilae lagao: kal 7 baje yaad dilao"
         override val risk = Risk.SAFE
         override fun matches(lowerText: String): Boolean =
-            lowerText.contains("alarm") || lowerText.contains("الارم") ||
-                lowerText.contains("yaad dila") || lowerText.contains("reminder")
+            // Fix round 2: "hamesha ..." hamesha ka rule hai, aik dafa
+            // ka alarm nahi (IntentRouter ka isAlwaysRule bhi yehi
+            // karta hai) — is liye brain ke paas jane do, Rulebook
+            // wahan rule banata hai. Warna "Hamesha mujhe subah 9
+            // baje yaad dilao" alarm ban jata aur rule kabhi na banta.
+            !lowerText.trim().startsWith("hamesha") &&
+                (lowerText.contains("alarm") || lowerText.contains("الارم") ||
+                    lowerText.contains("yaad dila") || lowerText.contains("reminder"))
 
         override fun run(
             context: Context,
@@ -837,6 +843,27 @@ object ToolRegistry {
         ) {
             Thread {
                 try {
+                    // Fix round 2: pehle entity se jawab do (Step 3
+                    // design) — shakhs ke sawal par ("Meri Ammi ka
+                    // naam kya hai?") entity ke notes mein asal fact
+                    // hota hai. Entity na mile to neeche history
+                    // fallback chalta hai.
+                    val lowerQ = text.lowercase()
+                    val isPersonQuestion = listOf(
+                        "ammi", "abu", "ami", "bhai", "behen", "dost", "naam"
+                    ).any { lowerQ.contains(it) }
+                    if (isPersonQuestion) {
+                        val entities = try {
+                            MemoryStore.recallEntities(context, text, 1)
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                        val hit = entities.firstOrNull { it.notes.isNotBlank() }
+                        if (hit != null) {
+                            onDone(done(name, true, "Aap ne bataya tha: ${hit.notes}"))
+                            return@Thread
+                        }
+                    }
                     val stop = setOf(
                         "yaad", "hai", "kya", "mera", "meri", "naam", "batao",
                         "bataein", "kaun", "kahan", "kab", "tha", "thi", "the",
@@ -850,6 +877,10 @@ object ToolRegistry {
                     var best: String? = null
                     var bestScore = 0
                     for (msg in db.chatDao().recent(50)) {
+                        // Fix round 2: apna sawal khud jawab nahi —
+                        // history mein sawal bhi hota hai aur tie par
+                        // newest-first order usi ko utha leta hai.
+                        if (msg.text == text) continue
                         val msgLower = msg.text.lowercase()
                         var score = 0
                         for (w in words) if (msgLower.contains(w)) score++

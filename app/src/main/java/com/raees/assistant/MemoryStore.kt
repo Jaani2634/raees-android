@@ -194,6 +194,15 @@ object MemoryStore {
     fun extractEntitiesFromText(context: Context, text: String) {
         try {
             val lower = text.lowercase()
+            // Fix round 2: sawal wali baat se entity save mat karo —
+            // "Meri Ammi ka naam kya hai?" se "ammi" ke notes sawal
+            // se overwrite ho jate aur "Fatima" wala fact kho jata.
+            // "Mera naam kya hai?" se "kya hai" naam ki bogus entity
+            // bhi nahi banti.
+            val isQuestion = lower.contains("?") || lower.contains("kya hai") ||
+                lower.contains("kahan") || lower.contains("kaun") ||
+                lower.contains("kab ") || lower.trim().startsWith("kya ")
+            if (isQuestion) return
             val nameMatch = Regex("mera naam ([a-zA-Z ]{2,30})").find(lower)
             if (nameMatch != null) {
                 saveEntity(context, nameMatch.groupValues[1].trim(), "person", "User ka naam", 0.9f)
