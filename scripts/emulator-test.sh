@@ -912,7 +912,7 @@ dump_ui 19-widget-picker
 # to step 21 ka double-tap picker par lagta hai, launcher par nahi.
 close_widget_picker
 
-echo "== 20 backup JSON (v0.1.7) =="
+echo "== 20 backup JSON (v0.1.7, v2.17 backup fix) =="
 adb shell am start -n "$PKG/.MainActivity"
 sleep 5
 dismiss_anr
@@ -927,6 +927,17 @@ dump_ui 20a-backup-picker
 tap_visible_text "SAVE" || tap_visible_text "Save" || echo "SAVE button tap failed"
 sleep 4
 dismiss_anr
+# v2.17: SAVE ke baad picker band hua ya nahi check karo. Agar dump mein
+# abhi bhi "raees-backup.json" nazar aaye to picker khula hai — SAVE
+# dobara dabao. Run #69 mein yehi saaf nahi tha ke SAVE laga ya nahi.
+adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || true
+if grep -q "raees-backup.json" /tmp/dump.xml 2>/dev/null; then
+  echo "backup picker still open after SAVE, retrying SAVE"
+  tap_visible_text "SAVE" || tap_visible_text "Save" || true
+  sleep 4
+  dismiss_anr
+fi
 # v2.12: 20b pehle 20a ki duplicate thi (picker wesi hi khuli rehti thi).
 # Ab pehle wapas jao (settings screen), phir shot lo — alag screen.
 adb shell input keyevent 4
@@ -935,17 +946,39 @@ dismiss_anr
 shot 20b-backup-done
 dump_ui 20b-backup-done
 echo "backup file check:"
-adb shell ls -l /sdcard/Download/raees-backup.json /sdcard/Documents/raees-backup.json 2>/dev/null || echo "WARN: backup file not found in Download/Documents"
-BACKUP_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
-if [ -z "$BACKUP_FILE" ]; then
-  BACKUP_FILE=$(adb shell ls /sdcard/Documents/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
-fi
-# v2.13: SAF picker kahin aur bhi save kar sakta hai (jaise /sdcard
-# root). Agar upar dono jagah na mile to find se dhoondo.
-if [ -z "$BACKUP_FILE" ]; then
-  BACKUP_FILE=$(adb shell find /sdcard -maxdepth 2 -name "raees-backup.json" 2>/dev/null | tr -d '\r' | head -n 1)
-  if [ -n "$BACKUP_FILE" ]; then echo "backup found via find: $BACKUP_FILE"; fi
-fi
+# v2.17: pehle poori Download listing log karo, taake agli dafa saaf
+# dikhe ke file bani ya nahi, aur kis naam se bani.
+adb shell ls -l /sdcard/Download/ 2>/dev/null | head -n 20 || echo "WARN: cannot list /sdcard/Download"
+# v2.17: app ki RaeesBackup logcat lines — SAF write hua ya cancel ya fail.
+adb logcat -d 2>/dev/null | grep "RaeesBackup" | tail -n 10 || echo "no RaeesBackup lines in logcat"
+# v2.17: SAF write ko waqt do (MediaStore/FUSE flush mein der ho sakti
+# hai). 3 dafa retry karo (2s waqfa), phir faisla karo.
+BACKUP_FILE=""
+for i in 1 2 3; do
+  BACKUP_FILE=$(adb shell ls /sdcard/Download/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
+  if [ -z "$BACKUP_FILE" ]; then
+    BACKUP_FILE=$(adb shell ls /sdcard/Documents/raees-backup.json 2>/dev/null | tr -d '\r' | head -n 1)
+  fi
+  # v2.13: SAF picker kahin aur bhi save kar sakta hai (jaise /sdcard
+  # root). Agar upar dono jagah na mile to find se dhoondo.
+  if [ -z "$BACKUP_FILE" ]; then
+    BACKUP_FILE=$(adb shell find /sdcard -maxdepth 2 -name "raees-backup.json" 2>/dev/null | tr -d '\r' | head -n 1)
+    if [ -n "$BACKUP_FILE" ]; then echo "backup found via find: $BACKUP_FILE"; fi
+  fi
+  # v2.17: picker naam badal bhi sakta hai (maslan "raees-backup (1).json"
+  # agar pehle se maujood ho, ya timestamp wala naam). Pattern se dhoondo.
+  if [ -z "$BACKUP_FILE" ]; then
+    BACKUP_FILE=$(adb shell find /sdcard -maxdepth 3 -name "raees-backup*.json" 2>/dev/null | tr -d '\r' | head -n 1)
+    if [ -n "$BACKUP_FILE" ]; then echo "backup found via pattern: $BACKUP_FILE"; fi
+  fi
+  if [ -z "$BACKUP_FILE" ]; then
+    BACKUP_FILE=$(adb shell find /sdcard -maxdepth 3 -name "raees_backup*.json" 2>/dev/null | tr -d '\r' | head -n 1)
+    if [ -n "$BACKUP_FILE" ]; then echo "backup found via pattern: $BACKUP_FILE"; fi
+  fi
+  if [ -n "$BACKUP_FILE" ]; then break; fi
+  echo "backup not found yet, retry $i/3"
+  sleep 2
+done
 if [ -n "$BACKUP_FILE" ]; then
   echo "backup file: $BACKUP_FILE"
   # v2.12: poora JSON content log mein, taake checker keys + values
@@ -955,9 +988,20 @@ if [ -n "$BACKUP_FILE" ]; then
   echo "BACKUP_JSON_END"
   KEYS_OK=$(adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -c '"accent"\|"font"\|"hidden_apps"\|"icon_pack"\|"wallpaper_choice"\|"grid_cols"')
   echo "backup keys found: $KEYS_OK / 6 (accent, font, hidden_apps, icon_pack, wallpaper_choice, grid_cols)"
-  adb pull "$BACKUP_FILE" "$SHOTS/20b-backup.json" >/dev/null 2>&1 && echo "backup pulled: 20b-backup.json" || true
+  adb pull "$BACKUP_FILE" "$SHOTS/20b-backup.json" >/dev/null 2>&1 && echo "backup pulled: 20b-backup.json" || echo "WARN: backup pull failed"
+  # v2.17: 20c verify shot — JSON verify hone ke baad ki screen ka saboot.
+  # Workflow ka push step emulator-shots/*.png copy karta hai, is liye
+  # 20c shots branch mein aayega.
+  shot 20c-backup-verify
+  dump_ui 20c-backup-verify
+  if [ "$KEYS_OK" = "6" ]; then
+    echo "BACKUP-VERIFIED: $BACKUP_FILE keys=6/6"
+  else
+    echo "BACKUP-PARTIAL: $BACKUP_FILE keys=$KEYS_OK/6"
+  fi
 else
-  echo "WARN: no backup file to verify"
+  echo "BACKUP-FAILED: no backup JSON found in Download/Documents after 3 tries"
+  adb shell ls -l /sdcard/Download/ /sdcard/Documents/ 2>/dev/null | head -n 30 || true
 fi
 
 echo "== 21 double-tap lock (v0.1.7) =="
