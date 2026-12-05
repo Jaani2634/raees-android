@@ -6,9 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -18,6 +21,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -72,6 +76,19 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var webTriedFallback = false
     private var webTokenInjected = false
     private lateinit var narrator: TaskNarrator
+
+    /** Step 5 (v0.1.8): idle greeting — 10 minute koi interaction na ho
+     * to Raees khud halki greeting de (aik session mein aik dafa). */
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private var idleGreetingShown = false
+    private val idleGreetingRunnable = Runnable {
+        if (!idleGreetingShown && !isFinishing) {
+            idleGreetingShown = true
+            val greeting = idleGreetingText()
+            addChatMessage("RAEES", greeting)
+            speak(greeting)
+        }
+    }
 
     /** Screenshot permission ka launcher: ek dafa grant ho to intruder screenshot banta hai. */
     private val screenshotPermissionLauncher = registerForActivityResult(
@@ -285,6 +302,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         // Koi unseen intruder koshish ho to app khulte hi yaad dilayein.
         safeRun("intruder") { checkPendingIntruderReminder() }
+
+        // Step 5: idle greeting ka timer shuru karo (10 minute khamoshi par).
+        resetIdleTimer()
     }
 
     /** Startup ka ek hissa fail ho to poori app na mare: log karo, aage badho. */
@@ -432,6 +452,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     override fun onUserInteraction() {
         super.onUserInteraction()
         SecurityManager.markActive(this)
+        // Step 5: interaction hui to idle timer dobara shuru karo.
+        resetIdleTimer()
     }
 
     override fun onResume() {
@@ -439,6 +461,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         if (SecurityManager.needsPinUnlock(this)) {
             showPinUnlockDialog()
         }
+        // Step 5: wapas aaye to idle timer dobara shuru karo.
+        resetIdleTimer()
     }
 
     /**
@@ -603,6 +627,15 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
         binding.btnDownloadModel.setOnClickListener { downloadOfflineModel() }
+        // Step 5: type kar ke command bhejo, aur mood picker kholo.
+        binding.btnSend.setOnClickListener { sendTypedText() }
+        binding.inputText.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendTypedText()
+                true
+            } else false
+        }
+        binding.btnMood.setOnClickListener { showMoodPickerDialog() }
         binding.switchAlwaysListen.isChecked = TokenStore.isAlwaysListen(this)
         binding.switchAlwaysListen.setOnCheckedChangeListener { _, checked ->
             onAlwaysListenChanged(checked)
@@ -886,6 +919,31 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
             return
         }
+        // v0.1.8 Step 5: briefing aur mood music, fast path se pehle.
+        if (route is IntentRouter.Route.Briefing) {
+            BriefingBuilder.build(this, isOnline) { briefing ->
+                runOnUiThread {
+                    addChatMessage("RAEES", briefing.text, EmotionEngine.detect(briefing.text))
+                    MemoryRepository.saveChat(this, "RAEES", briefing.text, EmotionEngine.detect(briefing.text).tag)
+                    SessionManager.recordTurn(this, text, briefing.text)
+                    speakWithEmotion(briefing.text, EmotionEngine.detect(briefing.text))
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
+        if (route is IntentRouter.Route.Mood) {
+            val emotion = route.emotion
+            if (emotion == null) {
+                // Mood ka naam nahi bataya: picker dikhao, user khud chune.
+                showMoodPickerDialog()
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            } else {
+                playMood(emotion)
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            }
+            return
+        }
         val outcome = if (route is IntentRouter.Route.FastCommand) route.outcome
             else OfflineCommands.Outcome.NotACommand
         when (outcome) {
@@ -972,6 +1030,57 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .setNegativeButton("Radd karein", null)
             .show()
     }
+
+    /** Step 5 (v0.1.8): mood ka gaana chalao, reactor par mood ka rang. */
+    private fun playMood(emotion: EmotionEngine.Emotion) {
+        binding.reactor.setEmotion(emotion)
+        val msg = "Mood: ${MoodMusic.label(emotion)} — us hisaab se gaana chala raha hun."
+        addChatMessage("RAEES", msg, emotion)
+        MemoryRepository.saveChat(this, "RAEES", msg, emotion.tag)
+        SessionManager.recordTurn(this, "mood music", msg)
+        MoodMusic.playForMood(this, emotion, narrator, isOnline)
+    }
+
+    /** Step 5: mood picker dialog — user khud mood chune. */
+    private fun showMoodPickerDialog() {
+        val moods = MoodMusic.moods()
+        val labels = moods.map { MoodMusic.label(it) }.toTypedArray()
+        DialogHelper.builder(this)
+            .setTitle("Kaisa mood hai?")
+            .setItems(labels) { _, which -> playMood(moods[which]) }
+            .setNegativeButton("Radd karein", null)
+            .show()
+    }
+
+    /** Step 5: type box se command bhejo, awaz wala rasta hi chale. */
+    private fun sendTypedText() {
+        val text = binding.inputText.text?.toString()?.trim().orEmpty()
+        if (text.isBlank()) return
+        binding.inputText.setText("")
+        handleVoiceText(text)
+    }
+
+    /** Step 5: idle timer dobara shuru karo (greeting aik dafa hi). */
+    private fun resetIdleTimer() {
+        idleHandler.removeCallbacks(idleGreetingRunnable)
+        if (!idleGreetingShown) {
+            idleHandler.postDelayed(idleGreetingRunnable, 10 * 60 * 1000L)
+        }
+    }
+
+    /** Step 5: waqt ke hisaab se halki idle greeting. */
+    private fun idleGreetingText(): String {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val salutation = when (hour) {
+            in 5..11 -> "Subah bakhair"
+            in 12..16 -> "Dopahar bakhair"
+            in 17..20 -> "Shaam bakhair"
+            else -> "Raat ho gayi hai"
+        }
+        return "$salutation! Khaali baithe hain? Kuch kaam ho to batayein, main yahin hun."
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /**
      * Sensitive kaam se pehle confirmation, user ke choose kiye hue
@@ -1791,18 +1900,50 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun addChatMessage(who: String, text: String) {
-        val tv = TextView(this).apply {
-            this.text = "$who: $text"
-            setTextColor(
-                ContextCompat.getColor(
-                    this@MainActivity,
-                    if (who == "Aap") R.color.jarvis_amber else R.color.jarvis_cyan
-                )
+        addChatMessage(who, text, null)
+    }
+
+    /**
+     * Step 5 (v0.1.8): chat history stylish panes mein — har message
+     * aik pane hota hai (panel background, "who" label, message text).
+     * RAEES ke jawab par emotion ka rang label mein aata hai (mood
+     * music ya briefing se). Pane 60 se zyada na hon, purane hat jayein.
+     */
+    private fun addChatMessage(who: String, text: String, emotion: EmotionEngine.Emotion?) {
+        val pane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.panel_bg)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            textSize = 15f
-            setPadding(0, 6, 0, 6)
+            params.setMargins(0, 0, 0, dp(8))
+            layoutParams = params
         }
-        binding.chatList.addView(tv)
+        val whoColor = when {
+            who == "Aap" -> ContextCompat.getColor(this, R.color.jarvis_amber)
+            emotion != null -> emotion.color
+            else -> ContextCompat.getColor(this, R.color.jarvis_cyan)
+        }
+        val whoTv = TextView(this).apply {
+            this.text = who
+            setTextColor(whoColor)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val msgTv = TextView(this).apply {
+            this.text = text
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.jarvis_text))
+            textSize = 15f
+            setPadding(0, dp(4), 0, 0)
+        }
+        pane.addView(whoTv)
+        pane.addView(msgTv)
+        binding.chatList.addView(pane)
+        while (binding.chatList.childCount > 60) {
+            binding.chatList.removeViewAt(0)
+        }
         // chatList par post karo, taake naya message layout hone ke baad
         // scroll ho. Seedha chatScroll par post kabhi layout se pehle
         // chal jata tha aur neeche nahi jata tha.
@@ -1833,6 +1974,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     override fun onDestroy() {
+        idleHandler.removeCallbacks(idleGreetingRunnable)
         HudStateBus.removeListener(hudStateListener)
         try { unregisterReceiver(wakeReceiver) } catch (e: Exception) { }
         try { unregisterReceiver(remoteSpeakReceiver) } catch (e: Exception) { }

@@ -5,12 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -43,9 +43,16 @@ class MorningBriefingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val date = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
-        val briefing = "Subah bakhair! Aaj $date hai. Raees tayyar hai. " +
-            "Aaj ka idea: ${IdeaEngine.todayIdeaText(this)}"
+        // Step 5 (v0.1.8): briefing BriefingBuilder se banti hai (mosam,
+        // khabar, routine, to-do, calendar, idea). Build background
+        // thread par hota hai, is liye bolna main thread par post karo.
+        BriefingBuilder.build(this, true) { briefing ->
+            Handler(Looper.getMainLooper()).post { speakBriefing(briefing.text) }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun speakBriefing(briefing: String) {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 // Wahi voice picker jo MainActivity use karta hai: behtareen

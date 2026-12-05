@@ -8,6 +8,8 @@ import android.content.Context
  * Order:
  *  1. To-do / reminder pehle — "Kal subah 9 baje Ammi ko call yaad
  *     dilao" seedha TodoStore mein jata hai, brain ke paas nahi.
+ *  1b. Step 5: briefing aur mood music — "briefing sunao" seedha
+ *     BriefingBuilder, mood wali baat seedha MoodMusic.
  *  2. OfflineCommands fast path — torch, timer, call, SMS, settings
  *     waghera (Step 1–2 se kaam karta hua, yahan se guzarta hai).
  *  3. Baqi sab brain ke paas — keyword classify ke saath (greeting,
@@ -27,6 +29,9 @@ object IntentRouter {
         data class Todo(val taskText: String, val dueMillis: Long) : Route()
         data class FastCommand(val outcome: OfflineCommands.Outcome) : Route()
         data class Brain(val intent: Intent) : Route()
+        // Step 5 (v0.1.8): briefing aur mood music, fast path se pehle.
+        object Briefing : Route()
+        data class Mood(val emotion: EmotionEngine.Emotion?) : Route()
     }
 
     fun route(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Route {
@@ -37,6 +42,11 @@ object IntentRouter {
             if (parsed != null) return Route.Todo(parsed.taskText, parsed.dueMillis)
             TodoStore.parseTask(text)?.let { return Route.Todo(it, 0L) }
         }
+        // 1b. Step 5: briefing aur mood music, fast path se pehle.
+        // "gaana chalao" aam command hai, wo fast path par jati hai;
+        // sirf mood wali baat yahan pakdi jati hai.
+        if (BriefingBuilder.isBriefingRequest(lower)) return Route.Briefing
+        if (MoodMusic.isMoodRequest(lower)) return Route.Mood(MoodMusic.moodFromText(text))
         // 2. OfflineCommands fast path.
         val outcome = OfflineCommands.tryHandle(context, text, narrator, isOnline)
         if (outcome !is OfflineCommands.Outcome.NotACommand) {

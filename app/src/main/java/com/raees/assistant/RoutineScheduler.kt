@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 import java.util.Calendar
 
 /**
- * Routines: subah briefing (07:00) aur raat plan (21:00).
+ * Routines: subah briefing (09:00) aur raat plan (21:00).
  * AlarmManager se daily notification aati hai. Android 12+ par exact
  * alarm ki permission na ho to inexact alarm use hota hai, routine
  * phir bhi aati hai, sirf waqt thoda aage peeche ho sakta hai.
@@ -33,10 +33,12 @@ object RoutineScheduler {
         // Pehle purane alarms cancel karo, phir schedule karo, taake
         // dobara schedule hone par duplicate alarm na bane.
         cancelAll(context)
-        schedule(context, ACTION_MORNING, 7, 0, REQ_MORNING)
+        // Step 5 (v0.1.8): subah briefing 09:00 par (plan section 2 E.23),
+        // pehle 07:00 thi. Raat plan 21:00 wesa hi.
+        schedule(context, ACTION_MORNING, 9, 0, REQ_MORNING)
         schedule(context, ACTION_NIGHT, 21, 0, REQ_NIGHT)
         schedule(context, ACTION_NIGHT_SILENT, 23, 0, REQ_NIGHT_SILENT)
-        schedule(context, ACTION_MORNING_WAKE, 7, 0, REQ_MORNING_WAKE)
+        schedule(context, ACTION_MORNING_WAKE, 9, 0, REQ_MORNING_WAKE)
     }
 
     fun cancelAll(context: Context) {

@@ -12,7 +12,7 @@ import java.util.Calendar
 
 /**
  * Proactive talk: Raees din me AIK dafa khud baat shuru karta hai.
- * Sirf dopahar 13:00 yaad dilae. Subah 07:00 briefing aur raat 21:00
+ * Sirf dopahar 13:00 yaad dilae. Subah 09:00 briefing aur raat 21:00
  * plan RoutineScheduler ke hain, yahan dobara nahi hain.
  *
  * v0.1.6 fix: pehle yahan bhi 07:00 aur 21:00 thay, is liye roz subah
