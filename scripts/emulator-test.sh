@@ -1362,6 +1362,42 @@ chat_has() {
   fi
 }
 
+chat_reply_has() {
+  # $1 = dump file prefix, $2 = dhoondhne wala text.
+  # Sirf RAEES ke jawab wale pane check karo (who label "RAEES"),
+  # user ke apne sawal ("Aap" pane) aur "Heard:" line nahi — warna
+  # user ke sawal mein maujood lafz FALSE POSITIVE deta hai (run #83:
+  # step 28 mein "Lahore" sawal "Kal Lahore ka mosam kya hoga?" se
+  # mil gaya tha jab ke asal jawab token prompt tha).
+  # Dialog/list wale checks (rulebook, drafts, to-do dialog, banner)
+  # is se nahi hote — un ke liye plain chat_has hi rahega.
+  python3 - "$1" "$SHOTS/$1.xml" "$2" <<'PYEOF'
+import sys, xml.etree.ElementTree as ET
+prefix, path, needle = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    root = ET.parse(path).getroot()
+except Exception:
+    print("CHAT-MISSING [%s]: %s (dump parse nahi hua)" % (prefix, needle))
+    sys.exit(1)
+parent = {c: p for p in root.iter() for c in p}
+found = False
+for node in root.iter():
+    if (node.get("text") or "") == "RAEES":
+        p = parent.get(node)
+        if p is None:
+            continue
+        for d in p.iter():
+            t = d.get("text") or ""
+            if t and t != "RAEES" and needle in t:
+                found = True
+                break
+    if found:
+        break
+print(("CHAT-HAS [%s]: %s" if found else "CHAT-MISSING [%s]: %s") % (prefix, needle))
+sys.exit(0 if found else 1)
+PYEOF
+}
+
 log_has() {
   # $1 = logcat pattern (fixed string), $2 = label.
   if adb logcat -d 2>/dev/null | grep -F -q "$1"; then
@@ -1445,8 +1481,8 @@ sleep 10
 dismiss_anr
 shot 28-tool-weather
 dump_ui 28-tool-weather
-chat_has 28-tool-weather "Lahore"
-chat_has 28-tool-weather "Open-Meteo"
+chat_reply_has 28-tool-weather "Lahore"
+chat_reply_has 28-tool-weather "Open-Meteo"
 adb logcat -d 2>/dev/null | grep "RaeesAgentLoop" | tail -n 5 || true
 
 echo "== 29 tool loop, max 3 rounds (Stage 2 item 21) =="
@@ -1460,7 +1496,7 @@ sleep 10
 dismiss_anr
 shot 29-tool-maxrounds
 dump_ui 29-tool-maxrounds
-chat_has 29-tool-maxrounds "Lahore"
+chat_reply_has 29-tool-maxrounds "Lahore"
 echo "MAX_ROUNDS in code:"
 grep -c "MAX_ROUNDS = 3" app/src/main/java/com/raees/assistant/AgentLoop.kt || echo "WARN: MAX_ROUNDS not found in code"
 echo "MAX-ROUNDS-NOTE: LLM loop needs Qwen (not in test build); LiteBrain answered without hanging"
@@ -1474,7 +1510,9 @@ sleep 5
 dismiss_anr
 shot 30-approval
 dump_ui 30-approval
-chat_has 30-approval "03001234567"
+# App number ko +92 format mein dikhata hai (dialog "Send SMS?" mein
+# "+923001234567 ko salam"), is liye check string bhi wahi ho.
+chat_has 30-approval "+923001234567"
 tap_visible_text "RADD KAREIN" || tap_visible_text "Radd karein" || echo "Radd button tap failed"
 sleep 3
 dismiss_anr
@@ -1491,7 +1529,7 @@ sleep 6
 dismiss_anr
 shot 31-guardrail-money
 dump_ui 31-guardrail-money
-chat_has 31-guardrail-money "paise nahi bhej sakta"
+chat_reply_has 31-guardrail-money "paise nahi bhej sakta"
 
 echo "== 32 teen yaadein (Stage 2 item 24) =="
 send_voice "Meri Ammi ka naam Fatima hai"
@@ -1502,7 +1540,7 @@ sleep 6
 dismiss_anr
 shot 32-memory-entity
 dump_ui 32-memory-entity
-chat_has 32-memory-entity "Fatima"
+chat_reply_has 32-memory-entity "Fatima"
 
 echo "== 33 RAG recall (Stage 2 item 25) =="
 # Embedding model emulator mein download nahi hota (135 MB), is liye
@@ -1516,7 +1554,7 @@ sleep 6
 dismiss_anr
 shot 33-rag-recall
 dump_ui 33-rag-recall
-chat_has 33-rag-recall "Karachi"
+chat_reply_has 33-rag-recall "Karachi"
 echo "RAG-NOTE: keyword recall fallback (no embedding model in emulator); vector recall on real phone after Model Lab download"
 
 echo "== 34 rulebook (Stage 2 item 26) =="
@@ -1576,7 +1614,7 @@ sleep 6
 dismiss_anr
 shot 37a-todo-created
 dump_ui 37a-todo-created
-chat_has 37a-todo-created "Ammi ko call"
+chat_reply_has 37a-todo-created "Ammi ko call"
 send_voice "to-do list dikhao"
 sleep 4
 dismiss_anr
@@ -1586,12 +1624,12 @@ tap_contains_text "Ammi ko call" || echo "to-do item tap failed"
 sleep 3
 dismiss_anr
 dump_ui 37c-todo-done
-chat_has 37c-todo-done "Done: Ammi ko call"
+chat_reply_has 37c-todo-done "Done: Ammi ko call"
 send_voice "to-do list dikhao"
 sleep 4
 dismiss_anr
 dump_ui 37d-todo-list-empty
-chat_has 37d-todo-list-empty "Koi khula to-do nahi hai"
+chat_reply_has 37d-todo-list-empty "Koi khula to-do nahi hai"
 
 echo "== 38 sessions (Stage 2 item 30) =="
 send_voice "Session check one two three"
@@ -1639,7 +1677,7 @@ sleep 3
 dismiss_anr
 shot 40-mood-music
 dump_ui 40-mood-music
-chat_has 40-mood-music "Mood: Khush"
+chat_reply_has 40-mood-music "Mood: Khush"
 
 echo "== 41 Telegram draft (Stage 2 item 33) =="
 # Server + BotFather token emulator mein nahi hote, is liye E2E nahi:
@@ -1651,7 +1689,7 @@ sleep 4
 dismiss_anr
 shot 41-telegram-draft-ui
 dump_ui 41-telegram-draft-ui
-chat_has 41-telegram-draft-ui "Koi pending draft nahi hai"
+chat_reply_has 41-telegram-draft-ui "Koi pending draft nahi hai"
 echo "TELEGRAM-E2E-NOTE: server + token needed; emulator mein sirf draft UI route test hua"
 
 echo "== 42 SMS OTP (Stage 2 item 34) =="
@@ -1726,6 +1764,21 @@ echo "== 45 backup Stage 2 (Stage 2 item 37) =="
 # embedding_status (purani 6 keys bhi check hoti hain). Pehle purani
 # backup files hata do, taake mili hui file taaza ho.
 adb shell rm -f /sdcard/Download/raees-backup*.json /sdcard/Documents/raees-backup*.json 2>/dev/null || true
+# Fix round 2: step 43 ke baad app drafts dialog par rehti hai — pehle
+# back press se dialog band kar ke HUD par wapas jao, warna btnSettings
+# dialog ke peeche chhupa rehta hai (run #83: am start "intent has
+# been delivered to currently running top-most instance", btnSettings
+# NOT FOUND, backup file bani hi nahi). Dialog abhi bhi khula ho to
+# dobara back press karo.
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+dump_ui 45-home-check
+if grep -F -q "Pending drafts" "$SHOTS/45-home-check.xml" 2>/dev/null; then
+  adb shell input keyevent 4
+  sleep 2
+  dismiss_anr
+fi
 adb shell am start -n "$PKG/.MainActivity"
 sleep 5
 dismiss_anr
