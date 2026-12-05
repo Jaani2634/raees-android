@@ -15,6 +15,15 @@
 #   BACKUP-STAGE2-VERIFIED waghera) taake checker ko grep karna aasan ho.
 # - Emulator limits har step mein note ke tor par likhe hain (plan 5.2).
 #
+# v2.19 changes (Step 7 fix round 1 — TestHook delivery):
+# - hook_broadcast helper: EXPLICIT broadcast (-n component). Run #82
+#   mein tamam implicit broadcasts receiver tak pahunche hi nahi
+#   (RaeesTestHook lines=0): Android 8.0+ (API 26) par manifest
+#   receiver ko implicit custom broadcast nahi milta. -f 0x20
+#   (FLAG_INCLUDE_STOPPED_PACKAGES) force-stop ke baad bhi deliver kare.
+# - Har broadcast par result line + RaeesTestHook count chhapta hai.
+# - send_voice / wake / hud / habit / briefing sab isi helper se jate hain.
+#
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
 #   notification se notification hamesha caller (com.android.shell)
@@ -1316,12 +1325,29 @@ sleep 2
 #   mein saaf likha hai ke kya emulator mein test hoga aur kya real
 #   phone par baqi hai.
 
+hook_broadcast() {
+  # $1 = extras string, device shell ke liye tayyar (text single quotes
+  # mein, send_voice wala quoting pattern).
+  # EXPLICIT broadcast hai (-n component): Android 8.0+ (API 26) par
+  # manifest-registered receiver ko IMPLICIT broadcast nahi milta —
+  # custom action com.raees.assistant.TEST exempt list mein nahi — is
+  # liye run #82 mein receiver tak aik bhi broadcast nahi pahuncha
+  # (VOICE-FIRST: RaeesTestHook lines=0). -f 0x20
+  # (FLAG_INCLUDE_STOPPED_PACKAGES) force-stop ke baad bhi deliver kare.
+  # Result line + RaeesTestHook count har call par chhapte hain, taake
+  # agle run mein delivery saaf nazar aaye.
+  local result
+  result=$(adb shell "am broadcast -n $PKG/.TestHookReceiver -a com.raees.assistant.TEST -f 0x20 $1" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true)
+  echo "HOOK-BROADCAST: $result"
+  echo "HOOK-DELIVERED: RaeesTestHook log lines=$(adb logcat -d 2>/dev/null | grep -c "RaeesTestHook" || true)"
+}
+
 send_voice() {
   # $1 = Roman Urdu text — TestHook broadcast se MainActivity ko voice
   # text. Poora remote command double quotes mein, text single quotes
   # mein, taake spaces device tak sahi pohanchain (skip_onboarding
   # wala quoting masla — adb shell arguments ko space se jorta hai).
-  adb shell "am broadcast -a com.raees.assistant.TEST --es cmd text --es text '$1'" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+  hook_broadcast "--es cmd text --es text '$1'"
   sleep 1
 }
 
@@ -1389,7 +1415,7 @@ echo "== 26 wake word (Stage 2 item 18) =="
 adb shell am start -n "$PKG/.MainActivity"
 sleep 5
 dismiss_anr
-adb shell "am broadcast -a com.raees.assistant.TEST --es cmd wake" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+hook_broadcast "--es cmd wake"
 sleep 3
 dismiss_anr
 shot 26-wake-word
@@ -1402,7 +1428,7 @@ echo "== 27 HUD states (Stage 2 item 19) =="
 # state par reactor ka rang/pulse alag hota hai (shot se visual check),
 # aur RaeesHud log line saboot hai.
 for ST in STANDBY LISTENING THINKING SPEAKING; do
-  adb shell "am broadcast -a com.raees.assistant.TEST --es cmd hud --es state $ST" >/dev/null 2>&1
+  hook_broadcast "--es cmd hud --es state $ST"
   sleep 2
   dismiss_anr
   shot "27-hud-$ST"
@@ -1532,7 +1558,7 @@ sleep 2
 echo "== 36 routine capture (Stage 2 item 28) =="
 # Test hook se 3 dafa wahi habit event (aik hi hour mein) — 7 din mein
 # 3 dafa wali shart poori hoti hai, routine list mein aani chahiye.
-adb shell "am broadcast -a com.raees.assistant.TEST --es cmd habit --es type song --es key test-routine --ei count 3" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+hook_broadcast "--es cmd habit --es type song --es key test-routine --ei count 3"
 sleep 3
 log_has "habit recorded" "habit seed"
 send_voice "Main ne kya seekha"
@@ -1585,7 +1611,7 @@ echo "== 39 daily briefing (Stage 2 item 31) =="
 # Briefing force karo (09:00 ka intezar nahi). BriefingBuilder ka latch
 # 25s hai, is liye 35s wait. Sections: Mosam, Khabar, Aadat, To-do,
 # Calendar, Idea. Cache par "Internet nahi hai, ye ... ki briefing hai".
-adb shell "am broadcast -a com.raees.assistant.TEST --es cmd briefing" 2>/dev/null | grep -i "broadcast completed" | head -n 1 || true
+hook_broadcast "--es cmd briefing"
 sleep 35
 dismiss_anr
 shot 39-briefing
