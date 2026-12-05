@@ -99,7 +99,15 @@ object PacksManager {
         Pack("vosk-fa", "stt", "Vosk Farsi small (STT)",
             "Offline sunna: Urdu/Saraiki fallback, jab Whisper na ho", 40,
             "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip",
-            "vosk/vosk-model-small-fa-0.5.zip", minRamMb = 256)
+            "vosk/vosk-model-small-fa-0.5.zip", minRamMb = 256),
+        Pack("minilm-multilingual", "embedding", "MiniLM Multilingual (embeddings)",
+            "Yaadon ki vector search (RAG): Urdu/Roman Urdu yaadein dhoondhna - Model Lab se download hota hai, APK me bundled nahi hai", 118,
+            "https://huggingface.co/shahidha/paraphrase-multilingual-MiniLM-L12-v2/resolve/main/model.onnx",
+            "embedding/model.onnx", minRamMb = 512),
+        Pack("minilm-tokenizer", "embedding", "MiniLM Tokenizer",
+            "Embedding tokenizer (Unigram) - MiniLM model ke sath download hota hai", 18,
+            "https://huggingface.co/shahidha/paraphrase-multilingual-MiniLM-L12-v2/resolve/main/tokenizer.json",
+            "embedding/tokenizer.json", minRamMb = 256)
     )
 
     // Bundled knowledge packs: assets/knowledge_packs/*.json, install ke sath.

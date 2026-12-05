@@ -48,6 +48,7 @@ object MemoryRepository {
      * Din ki baaton se yaadein nikalta hai. Simple rules:
      * "mera naam X hai" -> naam, "mujhe X pasand hai" -> pasand,
      * "yaad rakhna X" -> yaad. Har raat DailySummaryWorker ye chalata hai.
+     * Step 3: facts ko kind milta hai (short = aaj ki baat).
      */
     fun extractFacts(context: Context, chats: List<ChatMessageEntity>): List<MemoryFactEntity> {
         val facts = mutableListOf<MemoryFactEntity>()
@@ -80,7 +81,66 @@ object MemoryRepository {
         return facts
     }
 
-    /** Unsynced yaadein server par bhejta hai. Offline ho to kuch nahi hota. */
+    /** Fact save karo, kind ke sath (short, long, entity). Secret kabhi nahi. */
+    fun saveFact(
+        context: Context,
+        key: String,
+        value: String,
+        category: String,
+        source: String,
+        kind: String = "short"
+    ): Long {
+        if (LearningLog.looksLikeSecret(value)) return -1L
+        return try {
+            RaeesDatabase.get(context).memoryDao().insert(
+                MemoryFactEntity(
+                    key = key.trim().take(100),
+                    value = value.trim().take(500),
+                    category = category,
+                    source = source,
+                    timestamp = System.currentTimeMillis(),
+                    kind = kind
+                )
+            )
+        } catch (e: Exception) {
+            -1L
+        }
+    }
+
+    /** Is kind ke facts (short, long, entity), naye pehle. */
+    fun factsByKind(context: Context, kind: String, limit: Int = 20): List<MemoryFactEntity> {
+        return try {
+            RaeesDatabase.get(context).memoryDao().byKind(kind, limit)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Facts mein lafz dhoondho (keyword recall, RAG ka fallback). */
+    fun searchFacts(context: Context, query: String, limit: Int = 5): List<MemoryFactEntity> {
+        val words = query.lowercase()
+            .split(Regex("[^a-zA-Z0-9\\u0600-\\u06FF]+"))
+            .filter { it.length > 2 }.distinct().take(5)
+        if (words.isEmpty()) return emptyList()
+        return try {
+            val db = RaeesDatabase.get(context)
+            val found = LinkedHashMap<Long, MemoryFactEntity>()
+            for (word in words) {
+                for (fact in db.memoryDao().search(word, limit)) {
+                    found[fact.id] = fact
+                }
+            }
+            found.values.sortedByDescending { it.timestamp }.take(limit)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Unsynced yaadein server par bhejta hai. Offline ho to kuch nahi hota.
+     * NOTE (Step 3): sirf memory_facts sync hote hain. Rules, entities
+     * aur learning log KABHI server par nahi jate.
+     */
     fun syncToServer(context: Context, server: String, token: String) {
         if (token.isBlank()) return
         try {

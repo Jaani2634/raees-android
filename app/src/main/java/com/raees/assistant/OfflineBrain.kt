@@ -176,6 +176,12 @@ object OfflineBrain {
      *
      * Stage 2: systemPrompt do to wo system message banta hai (AgentLoop
      * tool prompt ke liye istemal karta hai). Na do to purana prompt.
+     *
+     * Stage 2 Step 3: pehle rulebook flow chalta hai (pending rule ka
+     * jawab, "ye mat seekho", "bhool jao"), phir correction se rule
+     * propose hota hai, phir yaadein aur active rules system prompt
+     * mein judte hain. Memory aur rule flow dono try/catch mein hain,
+     * taake ye fail ho to bhi jawab aaye.
      */
     fun generateReply(
         context: Context,
@@ -186,37 +192,162 @@ object OfflineBrain {
     ) {
         Thread {
             val emotion = EmotionEngine.detect(userText)
-            if (!modelExists(context) || isLiteMode(context)) {
-                val lite = LiteBrain.reply(context, userText, history)
-                onResult(BrainReply(lite, EmotionEngine.detect(lite), false))
+
+            // Rulebook flow: pending rule ka jawab ya revert command
+            // ho to seedha jawab do, LLM ko bulane ki zaroorat nahi.
+            handleRuleFlow(context, userText)?.let { direct ->
+                val clean = Guardrails.cleanOutput(direct)
+                onResult(BrainReply(clean, EmotionEngine.detect(clean), false))
                 return@Thread
             }
-            try {
-                val model = loadModel(context)
-                if (model == null) {
-                    val lite = LiteBrain.reply(context, userText, history)
-                    onResult(BrainReply(lite, EmotionEngine.detect(lite), false))
-                    return@Thread
-                }
-                val prompt = buildChatMlPrompt(userText, history, systemPrompt)
-                val infer = InferenceParameters(prompt)
-                    .withTemperature(0.7f)
-                    .withNPredict(128)
-                    .withStopStrings("<|im_end|>")
-                var reply = model.complete(infer).trim()
-                if (reply.length > 500) reply = reply.substring(0, 500)
-                if (reply.isBlank()) {
-                    reply = LiteBrain.reply(context, userText, history)
-                    onResult(BrainReply(reply, EmotionEngine.detect(reply), false))
-                } else {
-                    onResult(BrainReply(reply, EmotionEngine.detect(reply), true))
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "LLM generate failed: ${e.message}")
-                val lite = LiteBrain.reply(context, userText, history)
-                onResult(BrainReply(lite, EmotionEngine.detect(lite), false))
+
+            // Correction se rule: "hamesha/kabhi" foran active hota
+            // hai, pasand wali baat par "yaad rakhun?" poochha jata hai.
+            val pendingQuestion = proposeRuleIfCorrection(context, userText)
+
+            // Entity nikalna (mera naam X hai, Ammi/Abu ka zikr).
+            MemoryStore.extractEntitiesFromText(context, userText)
+
+            val memoryContext = buildMemoryContext(context, userText)
+            val fullSystemPrompt = if (memoryContext.isBlank()) {
+                systemPrompt
+            } else {
+                (systemPrompt ?: "You are Raees, a friendly personal assistant. Reply briefly, in Roman Urdu, maximum 3 short sentences. Be helpful and human.\n") + "\n" + memoryContext
             }
+
+            var reply: String
+            var fromLlm = false
+            if (!modelExists(context) || isLiteMode(context)) {
+                reply = LiteBrain.reply(context, userText, history)
+            } else {
+                try {
+                    val model = loadModel(context)
+                    if (model == null) {
+                        reply = LiteBrain.reply(context, userText, history)
+                    } else {
+                        val prompt = buildChatMlPrompt(userText, history, fullSystemPrompt)
+                        val infer = InferenceParameters(prompt)
+                            .withTemperature(0.7f)
+                            .withNPredict(128)
+                            .withStopStrings("<|im_end|>")
+                        reply = model.complete(infer).trim()
+                        if (reply.length > 500) reply = reply.substring(0, 500)
+                        if (reply.isBlank()) {
+                            reply = LiteBrain.reply(context, userText, history)
+                        } else {
+                            fromLlm = true
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "LLM generate failed: ${e.message}")
+                    reply = LiteBrain.reply(context, userText, history)
+                    fromLlm = false
+                }
+            }
+
+            if (pendingQuestion != null) {
+                reply += "\n\nMaine ye note kar liya hai: \"$pendingQuestion\". Kya is ko yaad rakhun? Haan kaho to rulebook mein save kar dunga."
+            }
+            val clean = Guardrails.cleanOutput(reply)
+            onResult(BrainReply(clean, EmotionEngine.detect(clean), fromLlm))
         }.start()
+    }
+
+    /**
+     * Rulebook flow: pending rule ka jawab ("haan"/"nahi"), aur
+     * revert commands ("ye mat seekho", "bhool jao X"). Seedha
+     * jawab wapas karo, ya null (koi rule command nahi).
+     */
+    private fun handleRuleFlow(context: Context, userText: String): String? {
+        val lower = userText.lowercase().trim()
+        if (lower.startsWith("ye mat seekho")) {
+            val ok = Rulebook.forgetLast(context)
+            LearningLog.logSignal(
+                context, LearningLog.COMMAND, "ye mat seekho",
+                "aakhri rule delete", userText
+            )
+            return if (ok) "Theek hai, aakhri seekhi hui baat bhool gaya."
+            else "Bhoolne ke liye koi rule nahi mila."
+        }
+        if (lower.startsWith("bhool jao")) {
+            val topic = userText.substringAfter("bhool jao", "").trim()
+            if (topic.isEmpty()) {
+                val ok = Rulebook.forgetLast(context)
+                return if (ok) "Theek hai, aakhri seekhi hui baat bhool gaya."
+                else "Bhoolne ke liye koi rule nahi mila."
+            }
+            val ok = MemoryStore.forgetTopic(context, topic)
+            LearningLog.logSignal(
+                context, LearningLog.COMMAND, "bhool jao $topic",
+                "topic delete", userText
+            )
+            return if (ok) "Theek hai, \"$topic\" ke baare mein sab kuch bhool gaya."
+            else "Us topic par kuch nahi mila."
+        }
+        if (Rulebook.awaitingAnswer(context)) {
+            if (Rulebook.isApproval(userText)) {
+                val rule = Rulebook.approveLatestPending(context)
+                if (rule != null) {
+                    LearningLog.logSignal(
+                        context, LearningLog.APPROVE, "yaad rakhun?",
+                        "rule approve", userText
+                    )
+                    return "Theek hai, yaad rakh liya: ${rule.text}."
+                }
+            }
+            if (Rulebook.isRejection(userText)) {
+                Rulebook.rejectLatestPending(context)
+                LearningLog.logSignal(
+                    context, LearningLog.REJECT, "yaad rakhun?",
+                    "rule reject", userText
+                )
+                return "Theek hai, ye rule nahi rakha."
+            }
+        }
+        return null
+    }
+
+    /**
+     * User ki correction se rule banao: "hamesha/kabhi" wali baat
+     * foran active hoti hai (user ne saaf kaha), pasand wali baat
+     * pending hoti hai aur "yaad rakhun?" ka sawal wapas aata hai.
+     * Wapas: pending rule ka text ya null.
+     */
+    private fun proposeRuleIfCorrection(context: Context, userText: String): String? {
+        val correction = Rulebook.parseCorrection(userText) ?: return null
+        if (correction.first == Rulebook.KIND_ALWAYS ||
+            correction.first == Rulebook.KIND_NEVER
+        ) {
+            Rulebook.addDirectRule(context, correction.second, correction.first)
+            LearningLog.logSignal(
+                context, LearningLog.COMMAND, "direct rule",
+                "rule active", userText
+            )
+            return null
+        }
+        val pending = Rulebook.proposeRule(
+            context, correction.second, correction.first, "user ne correct kiya"
+        )
+        if (pending > 0) {
+            LearningLog.logSignal(
+                context, LearningLog.COMMAND, "correction",
+                "rule propose", userText
+            )
+            return correction.second
+        }
+        return null
+    }
+
+    /** System prompt ke liye yaadein + active rules ka text block. */
+    private fun buildMemoryContext(context: Context, userText: String): String {
+        return try {
+            val memory = MemoryStore.recallForPrompt(context, userText)
+            val rules = Rulebook.promptRules(context)
+            val parts = listOf(memory, rules).filter { it.isNotBlank() }
+            if (parts.isEmpty()) "" else parts.joinToString("\n")
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     @Synchronized

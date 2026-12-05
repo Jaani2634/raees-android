@@ -3,6 +3,7 @@ package com.raees.assistant
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
@@ -10,10 +11,23 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * On-device memory: saari baatein Room database me save hoti hain.
  * Koi baat server par nahi jati jab tak user online sync on na kare.
+ *
+ * Stage 2 Step 3 (v0.1.8): teen yaadein (short/long/entity), rulebook,
+ * learning log, routines, to-do, sessions, checkpoints, drafts.
+ * Rules: yaadein, rules aur learning log KABHI server par nahi jate.
+ * Sirf memory_facts ka purana sync (MemoryRepository.syncToServer) hai,
+ * wo bhi sirf user ke token se aur sirf wohi facts jo user ne bhejne
+ * ke liye chune hon.
+ *
+ * Saare DAO calls synchronous hain: hamesha background thread se
+ * call karo, main thread se kabhi nahi (OfflineBrain aur AgentLoop
+ * pehle se background thread par chalte hain).
  */
 @Entity(tableName = "chat_messages")
 data class ChatMessageEntity(
@@ -32,7 +46,10 @@ data class MemoryFactEntity(
     val category: String,
     val source: String,
     val timestamp: Long,
-    val synced: Boolean = false
+    val synced: Boolean = false,
+    // Step 3: teen yaadein ka kind. short = aaj ki baat, long = routine
+    // aur pasand, entity = kisi shakhs ya cheez se jura fact.
+    val kind: String = "short"
 )
 
 @Entity(tableName = "daily_ideas")
@@ -81,6 +98,122 @@ data class IntruderEntity(
     val sentToWhatsApp: Boolean = false
 )
 
+// ---------- Step 3: teen yaadein, rulebook, learning log ----------
+
+/**
+ * Entity yaad: log aur cheezain (Ammi, Abu, dukaan, gaadi).
+ * kind: person, thing, place. confidence 0 se 1 tak.
+ */
+@Entity(tableName = "memory_entities")
+data class MemoryEntityEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val kind: String,
+    val notes: String,
+    val confidence: Float,
+    val lastUsed: Long,
+    val created: Long
+)
+
+/**
+ * Learning log: har signal save hota hai (waqt, context, Raees ne
+ * kya kiya, user ne kya kiya). kind: takeover, approve, reject,
+ * edit, command, thumbs_up, thumbs_down, routine_fix, self_done,
+ * repeat_command. OTP/password/bank wali baat yahan kabhi nahi aati.
+ */
+@Entity(tableName = "learning_events")
+data class LearningEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val time: Long,
+    val kind: String,
+    val context: String,
+    val raeesAction: String,
+    val userAction: String,
+    val source: String
+)
+
+/**
+ * Rulebook: seekha hua rule. kind: always (hamesha aisa karo),
+ * never (kabhi aisa mat karo), preference (pasand).
+ * level: 0 = sirf suggest karo, 1 = poochh kar karo, 2 = allowlist
+ * par khud karo, 3 = routine par khud karo. Naya rule hamesha
+ * level 0 se shuru hota hai, autonomy earned hoti hai.
+ * status: pending (user se "yaad rakhun?" ka jawab baqi),
+ * active, suspended (30 din istemal na ho ya 3 ghaltiyan),
+ * rejected, superseded (naya version aa gaya).
+ */
+@Entity(tableName = "rules")
+data class RuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val kind: String,
+    val source: String,
+    val confidence: Float,
+    val level: Int,
+    val status: String,
+    val approvals: Int,
+    val created: Long,
+    val lastUsed: Long,
+    val version: Int
+)
+
+/** Rule-based routine: trigger (waqt, din, event) aur action. */
+@Entity(tableName = "routines")
+data class RoutineEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trigger: String,
+    val action: String,
+    val confidence: Float,
+    val timesSeen: Int,
+    val lastRun: Long,
+    val enabled: Boolean
+)
+
+/** To-do: text, waqt, done, source (user ya routine). */
+@Entity(tableName = "todos")
+data class TodoEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val dueTime: Long,
+    val done: Boolean,
+    val created: Long,
+    val source: String
+)
+
+/** Chat session: baat-cheet yaad rahe, resume ke liye. */
+@Entity(tableName = "sessions")
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val started: Long,
+    val lastMessage: Long,
+    val summary: String
+)
+
+/** Agent loop checkpoint: adhoora kaam wahin se resume ho. */
+@Entity(tableName = "checkpoints")
+data class CheckpointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val step: Int,
+    val toolCallsJson: String,
+    val created: Long
+)
+
+/**
+ * Notification draft: sender, app, text, waqt, status.
+ * status: pending, approved, rejected, sent. Sirf approved
+ * draft hi RemoteInput se bheja jata hai (Step 6).
+ */
+@Entity(tableName = "drafts")
+data class DraftEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sender: String,
+    val appPackage: String,
+    val text: String,
+    val time: Long,
+    val status: String
+)
+
 @Dao
 interface ChatDao {
     @Insert
@@ -109,6 +242,15 @@ interface MemoryDao {
 
     @Query("SELECT * FROM memory_facts WHERE key = :key LIMIT 1")
     fun byKey(key: String): MemoryFactEntity?
+
+    @Query("SELECT * FROM memory_facts WHERE kind = :kind ORDER BY timestamp DESC LIMIT :limit")
+    fun byKind(kind: String, limit: Int): List<MemoryFactEntity>
+
+    @Query("SELECT * FROM memory_facts WHERE key LIKE '%' || :word || '%' OR value LIKE '%' || :word || '%' ORDER BY timestamp DESC LIMIT :limit")
+    fun search(word: String, limit: Int): List<MemoryFactEntity>
+
+    @Query("DELETE FROM memory_facts WHERE key LIKE '%' || :word || '%' OR value LIKE '%' || :word || '%'")
+    fun deleteMatching(word: String)
 
     @Update
     fun update(fact: MemoryFactEntity)
@@ -183,9 +325,192 @@ interface IntruderDao {
     fun markRepeat(id: Long, repeat: Boolean)
 }
 
+@Dao
+interface EntityDao {
+    @Insert
+    fun insert(entity: MemoryEntityEntity): Long
+
+    @Query("SELECT * FROM memory_entities WHERE name = :name LIMIT 1")
+    fun byName(name: String): MemoryEntityEntity?
+
+    @Query("SELECT * FROM memory_entities WHERE name LIKE '%' || :word || '%' OR notes LIKE '%' || :word || '%' ORDER BY confidence DESC LIMIT :limit")
+    fun search(word: String, limit: Int): List<MemoryEntityEntity>
+
+    @Query("SELECT * FROM memory_entities ORDER BY lastUsed DESC LIMIT :limit")
+    fun recent(limit: Int): List<MemoryEntityEntity>
+
+    @Query("DELETE FROM memory_entities WHERE name LIKE '%' || :word || '%' OR notes LIKE '%' || :word || '%'")
+    fun deleteMatching(word: String)
+
+    @Update
+    fun update(entity: MemoryEntityEntity)
+}
+
+@Dao
+interface LearningDao {
+    @Insert
+    fun insert(event: LearningEventEntity): Long
+
+    @Query("SELECT * FROM learning_events ORDER BY time DESC LIMIT :limit")
+    fun recent(limit: Int): List<LearningEventEntity>
+
+    @Query("SELECT COUNT(*) FROM learning_events WHERE kind = :kind AND time >= :since")
+    fun countByKindSince(kind: String, since: Long): Int
+
+    @Query("SELECT context, COUNT(*) AS c FROM learning_events WHERE time >= :since GROUP BY context HAVING c >= :minCount ORDER BY c DESC")
+    fun repeatedContexts(since: Long, minCount: Int): List<RepeatedContext>
+
+    @Query("SELECT kind, COUNT(*) AS c FROM learning_events WHERE time >= :since GROUP BY kind")
+    fun countsByKindSince(since: Long): List<KindCount>
+
+    @Query("DELETE FROM learning_events WHERE id = :id")
+    fun deleteById(id: Long)
+
+    @Query("DELETE FROM learning_events")
+    fun deleteAll()
+}
+
+/** repeatedContexts query ka result: context aur kitni dafa aaya. */
+data class RepeatedContext(val context: String, val c: Int)
+
+/** countsByKindSince query ka result: kind aur count. */
+data class KindCount(val kind: String, val c: Int)
+
+@Dao
+interface RuleDao {
+    @Insert
+    fun insert(rule: RuleEntity): Long
+
+    @Query("SELECT * FROM rules WHERE status = 'active' ORDER BY lastUsed DESC")
+    fun active(): List<RuleEntity>
+
+    @Query("SELECT * FROM rules WHERE status = 'pending' ORDER BY created DESC")
+    fun pending(): List<RuleEntity>
+
+    @Query("SELECT * FROM rules WHERE id = :id LIMIT 1")
+    fun byId(id: Long): RuleEntity?
+
+    @Query("SELECT * FROM rules WHERE text = :text AND status IN ('active', 'pending') LIMIT 1")
+    fun byText(text: String): RuleEntity?
+
+    @Query("SELECT * FROM rules WHERE status = 'active' AND lastUsed < :before")
+    fun staleActive(before: Long): List<RuleEntity>
+
+    @Query("SELECT * FROM rules ORDER BY created DESC LIMIT :limit")
+    fun recent(limit: Int): List<RuleEntity>
+
+    @Update
+    fun update(rule: RuleEntity)
+
+    @Query("DELETE FROM rules WHERE id = :id")
+    fun deleteById(id: Long)
+
+    @Query("DELETE FROM rules WHERE text LIKE '%' || :word || '%'")
+    fun deleteMatching(word: String)
+}
+
+@Dao
+interface RoutineDao {
+    @Insert
+    fun insert(routine: RoutineEntity): Long
+
+    @Query("SELECT * FROM routines WHERE enabled = 1 ORDER BY confidence DESC")
+    fun enabled(): List<RoutineEntity>
+
+    @Query("SELECT * FROM routines ORDER BY timesSeen DESC LIMIT :limit")
+    fun recent(limit: Int): List<RoutineEntity>
+
+    @Update
+    fun update(routine: RoutineEntity)
+
+    @Query("DELETE FROM routines WHERE id = :id")
+    fun deleteById(id: Long)
+}
+
+@Dao
+interface TodoDao {
+    @Insert
+    fun insert(todo: TodoEntity): Long
+
+    @Query("SELECT * FROM todos WHERE done = 0 ORDER BY dueTime ASC")
+    fun open(): List<TodoEntity>
+
+    @Query("SELECT * FROM todos ORDER BY dueTime DESC LIMIT :limit")
+    fun recent(limit: Int): List<TodoEntity>
+
+    @Update
+    fun update(todo: TodoEntity)
+
+    @Query("DELETE FROM todos WHERE id = :id")
+    fun deleteById(id: Long)
+}
+
+@Dao
+interface SessionDao {
+    @Insert
+    fun insert(session: SessionEntity): Long
+
+    @Query("SELECT * FROM sessions ORDER BY lastMessage DESC LIMIT 1")
+    fun latest(): SessionEntity?
+
+    @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
+    fun byId(id: Long): SessionEntity?
+
+    @Update
+    fun update(session: SessionEntity)
+}
+
+@Dao
+interface CheckpointDao {
+    @Insert
+    fun insert(checkpoint: CheckpointEntity): Long
+
+    @Query("SELECT * FROM checkpoints WHERE sessionId = :sessionId ORDER BY created DESC LIMIT 1")
+    fun latestForSession(sessionId: Long): CheckpointEntity?
+
+    @Query("DELETE FROM checkpoints WHERE sessionId = :sessionId")
+    fun deleteForSession(sessionId: Long)
+}
+
+@Dao
+interface DraftDao {
+    @Insert
+    fun insert(draft: DraftEntity): Long
+
+    @Query("SELECT * FROM drafts WHERE status = 'pending' ORDER BY time DESC")
+    fun pending(): List<DraftEntity>
+
+    @Query("SELECT * FROM drafts WHERE id = :id LIMIT 1")
+    fun byId(id: Long): DraftEntity?
+
+    @Update
+    fun update(draft: DraftEntity)
+}
+
+/**
+ * Migration 4 se 5: Step 3 ki nayi tables banati hai, aur
+ * memory_facts mein kind column jorti hai. Purana data delete
+ * nahi hota: CREATE TABLE aur ALTER TABLE sirf jorte hain.
+ * CREATE TABLE ke columns entity fields ke order aur types se
+ * milte hain, warna Room schema check par error dega.
+ */
+val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE memory_facts ADD COLUMN kind TEXT NOT NULL DEFAULT 'short'")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `memory_entities` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `notes` TEXT NOT NULL, `confidence` REAL NOT NULL, `lastUsed` INTEGER NOT NULL, `created` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `learning_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `time` INTEGER NOT NULL, `kind` TEXT NOT NULL, `context` TEXT NOT NULL, `raeesAction` TEXT NOT NULL, `userAction` TEXT NOT NULL, `source` TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `rules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `text` TEXT NOT NULL, `kind` TEXT NOT NULL, `source` TEXT NOT NULL, `confidence` REAL NOT NULL, `level` INTEGER NOT NULL, `status` TEXT NOT NULL, `approvals` INTEGER NOT NULL, `created` INTEGER NOT NULL, `lastUsed` INTEGER NOT NULL, `version` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `routines` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trigger` TEXT NOT NULL, `action` TEXT NOT NULL, `confidence` REAL NOT NULL, `timesSeen` INTEGER NOT NULL, `lastRun` INTEGER NOT NULL, `enabled` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `todos` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `text` TEXT NOT NULL, `dueTime` INTEGER NOT NULL, `done` INTEGER NOT NULL, `created` INTEGER NOT NULL, `source` TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `started` INTEGER NOT NULL, `lastMessage` INTEGER NOT NULL, `summary` TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `checkpoints` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` INTEGER NOT NULL, `step` INTEGER NOT NULL, `toolCallsJson` TEXT NOT NULL, `created` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `drafts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sender` TEXT NOT NULL, `appPackage` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL, `status` TEXT NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class],
-    version = 4,
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -196,6 +521,14 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun newsDao(): NewsDao
     abstract fun auditDao(): AuditDao
     abstract fun intruderDao(): IntruderDao
+    abstract fun entityDao(): EntityDao
+    abstract fun learningDao(): LearningDao
+    abstract fun ruleDao(): RuleDao
+    abstract fun routineDao(): RoutineDao
+    abstract fun todoDao(): TodoDao
+    abstract fun sessionDao(): SessionDao
+    abstract fun checkpointDao(): CheckpointDao
+    abstract fun draftDao(): DraftDao
 
     companion object {
         @Volatile
@@ -207,7 +540,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }
