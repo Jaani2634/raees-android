@@ -47,7 +47,7 @@ class RaeesNotificationListener : NotificationListenerService() {
         // ja sake. Voice note aur OTP wale message DraftStore khud
         // chhanta hai.
         val target = findReplyTarget(notification)
-        DraftStore.captureIncoming(this, item.copy(replyTarget = target))
+        DraftStore.captureIncoming(this, item, target)
     }
 
     /**
@@ -69,7 +69,12 @@ class RaeesNotificationListener : NotificationListenerService() {
                 val inputs = action.remoteInputs ?: continue
                 val input = inputs.firstOrNull() ?: continue
                 val pi = action.actionIntent ?: continue
-                return DraftStore.ReplyTarget(pi, input)
+                // WearableExtender ka action androidx ka hai, is liye
+                // input androidx.core.app.RemoteInput hai — ReplyTarget
+                // ko android.app.RemoteInput chahiye, sirf resultKey
+                // se dobara banao.
+                val androidInput = android.app.RemoteInput.Builder(input.resultKey).build()
+                return DraftStore.ReplyTarget(pi, androidInput)
             }
         } catch (e: Exception) {
         }
