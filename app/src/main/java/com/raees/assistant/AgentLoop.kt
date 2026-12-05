@@ -327,6 +327,11 @@ object AgentLoop {
                 .apply()
         } catch (e: Exception) {
         }
+        // v0.1.8 Step 4: durable copy checkpoints table mein bhi.
+        // Hot path yehi prefs rehta hai; DB sirf record ke liye hai.
+        SessionManager.saveCheckpoint(
+            context, SessionManager.ensureSession(context), "step$step", "$tool :: $text"
+        )
     }
 
     private fun loadCheckpoint(context: Context): String? {

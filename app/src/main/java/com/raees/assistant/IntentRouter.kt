@@ -1,0 +1,109 @@
+package com.raees.assistant
+
+import android.content.Context
+
+/**
+ * Step 4 (v0.1.8): user input ko sahi jagah route karo.
+ *
+ * Order:
+ *  1. To-do / reminder pehle — "Kal subah 9 baje Ammi ko call yaad
+ *     dilao" seedha TodoStore mein jata hai, brain ke paas nahi.
+ *  2. OfflineCommands fast path — torch, timer, call, SMS, settings
+ *     waghera (Step 1–2 se kaam karta hua, yahan se guzarta hai).
+ *  3. Baqi sab brain ke paas — keyword classify ke saath (greeting,
+ *     question, task, memory, chat, command). LLM classify alag
+ *     function hai: Qwen ho to woh bolega, na ho to keyword fallback
+ *     (LiteBrain mode mein fallback hi chalta hai).
+ *
+ * OfflineCommands.tryHandle sirf yahan se ek dafa call hota hai —
+ * MainActivity mein dobara call nahi hota, taake command do dafa na
+ * chale (maslan timer do dafa na lage).
+ */
+object IntentRouter {
+
+    enum class Intent { COMMAND, QUESTION, TASK, MEMORY, GREETING, CHAT }
+
+    sealed class Route {
+        data class Todo(val taskText: String, val dueMillis: Long) : Route()
+        data class FastCommand(val outcome: OfflineCommands.Outcome) : Route()
+        data class Brain(val intent: Intent) : Route()
+    }
+
+    fun route(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Route {
+        val lower = TodoStore.normalizeDigits(text).lowercase().trim()
+        // 1. To-do / reminder pehle.
+        if (TodoStore.looksLikeTask(lower)) {
+            val parsed = TodoStore.parseReminder(text)
+            if (parsed != null) return Route.Todo(parsed.taskText, parsed.dueMillis)
+            TodoStore.parseTask(text)?.let { return Route.Todo(it, 0L) }
+        }
+        // 2. OfflineCommands fast path.
+        val outcome = OfflineCommands.tryHandle(context, text, narrator, isOnline)
+        if (outcome !is OfflineCommands.Outcome.NotACommand) {
+            return Route.FastCommand(outcome)
+        }
+        // 3. Brain, keyword classify ke saath.
+        return Route.Brain(classify(lower))
+    }
+
+    /** Tez keyword classify — koi model nahi chahiye. */
+    fun classify(lowerRaw: String): Intent {
+        val t = TodoStore.normalizeDigits(lowerRaw).lowercase().trim()
+        if (t.startsWith("salam") || t.startsWith("aoa") || t.startsWith("hello") ||
+            t == "hi" || t.startsWith("hi ") || t.startsWith("adab") ||
+            t.startsWith("namaste") || t.contains("kya haal") ||
+            t.contains("kaise ho") || t.contains("kesi ho")
+        ) return Intent.GREETING
+        if (t.contains("mera naam") || t.contains("naam kya hai") ||
+            t.contains("yaad hai") || t.contains("yaad karo") ||
+            t.contains("bhool gaye") || t.contains("kaun hun") ||
+            t.contains("mere baare mein") || t.contains("mere baare me")
+        ) return Intent.MEMORY
+        if (t.contains("yaad dilao") || t.contains("reminder") ||
+            t.contains("list mein likh") || t.contains("todo") ||
+            t.contains("to-do")
+        ) return Intent.TASK
+        if (t.contains("?") || t.startsWith("kya ") || t.startsWith("kaun ") ||
+            t.startsWith("kab ") || t.startsWith("kahan ") || t.startsWith("kidhar ") ||
+            t.startsWith("kitna ") || t.startsWith("kitne ") || t.startsWith("kaise ") ||
+            t.startsWith("kyun ") || t.startsWith("kyon ") ||
+            t.contains(" kya hai") || t.contains(" kaise karein") ||
+            t.contains(" kya hota")
+        ) return Intent.QUESTION
+        if (t.contains("karo") || t.contains("chalao") || t.contains("kholo") ||
+            t.contains("batao") || t.contains("bata ") || t.contains("sunao") ||
+            t.contains("likho") || t.contains("bhejo") || t.contains("dikhao")
+        ) return Intent.COMMAND
+        return Intent.CHAT
+    }
+
+    /**
+     * LLM classify: brain se ek lafz mangwao (greeting, command, task,
+     * question, memory, ya chat). Jawab samajh na aaye to keyword
+     * classify fallback — LiteBrain mode mein yahi chalta hai.
+     */
+    fun classifyWithLlm(
+        context: Context,
+        text: String,
+        history: List<Pair<String, String>>,
+        onResult: (Intent) -> Unit
+    ) {
+        val prompt = "Classify the user's message with exactly one word: " +
+            "greeting, command, task, question, memory, or chat. " +
+            "Reply with only that one word, nothing else."
+        OfflineBrain.generateReply(context, text, history, prompt) { reply ->
+            val word = reply.text.trim().lowercase()
+                .split(Regex("\\s+")).firstOrNull().orEmpty()
+            val intent = when (word) {
+                "greeting" -> Intent.GREETING
+                "command" -> Intent.COMMAND
+                "task" -> Intent.TASK
+                "question" -> Intent.QUESTION
+                "memory" -> Intent.MEMORY
+                "chat" -> Intent.CHAT
+                else -> classify(text)
+            }
+            onResult(intent)
+        }
+    }
+}

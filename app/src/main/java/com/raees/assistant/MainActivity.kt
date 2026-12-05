@@ -103,10 +103,16 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(BackupHelper.exportData(this).toString(2).toByteArray())
                 }
+                // v0.1.8 backup fix: SAF write ka logcat saboot, taake
+                // emulator test mein saaf dikhe ke file bani ya nahi.
+                Log.d("RaeesBackup", "backup written: $uri")
                 Toast.makeText(this, R.string.backup_done, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
+                Log.e("RaeesBackup", "backup write failed: ${e.message}")
                 Toast.makeText(this, "Backup nahi ban saka", Toast.LENGTH_SHORT).show()
             }
+        } else {
+            Log.d("RaeesBackup", "backup cancelled (no uri, picker band)")
         }
     }
 
@@ -198,6 +204,17 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         LiteMode.apply(this, binding.waveform, binding.reactor)
 
         narrator = TaskNarrator(this)
+        // v0.1.8 Step 4: pichli session resume — aakhri baat-cheet
+        // (6 messages) chat mein wapas dikhao. Session purani ho to
+        // kuch nahi dikhta, nayi shuruaat hoti hai.
+        SessionManager.restoreHistory(this) { pairs ->
+            runOnUiThread {
+                if (pairs.isNotEmpty()) {
+                    addChatMessage("RAEES", "Pichli baat-cheet se resume ho raha hai")
+                    pairs.forEach { (who, msg) -> addChatMessage(who, msg) }
+                }
+            }
+        }
         vosk = VoskHelper(this)
         // Stage 2: VAD (khamoshi par sunna khud ruke) aur HUD state bus.
         safeRun("vad") { vosk?.setVadHelper(VadHelper(this)) }
@@ -845,11 +862,37 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.reactor.setState(ReactorView.ReactorState.THINKING)
         binding.statusText.text = getString(R.string.status_thinking)
 
-        val outcome = OfflineCommands.tryHandle(this, text, narrator, isOnline)
+        // v0.1.8 Step 4: IntentRouter — to-do seedha TodoStore, baqi
+        // OfflineCommands ya brain. tryHandle sirf router ke andar ek
+        // dafa chalta hai, yahan dobara nahi.
+        SessionManager.ensureSession(this)
+        val route = IntentRouter.route(this, text, narrator, isOnline)
+        if (route is IntentRouter.Route.Todo) {
+            TodoStore.add(this, route.taskText, route.dueMillis, "user") { _, scheduled ->
+                runOnUiThread {
+                    val confirm = if (route.dueMillis > 0L && scheduled) {
+                        "Theek hai, ${TodoStore.formatDue(route.dueMillis)} yaad dila dunga: ${route.taskText}"
+                    } else if (route.dueMillis > 0L) {
+                        "Theek hai, to-do list mein likh liya: ${route.taskText}. Reminder ki ijazat band hai, is liye waqt par notification nahi aayega."
+                    } else {
+                        "Theek hai, to-do list mein likh liya: ${route.taskText}"
+                    }
+                    addChatMessage("RAEES", confirm)
+                    MemoryRepository.saveChat(this, "RAEES", confirm, EmotionEngine.detect(confirm).tag)
+                    SessionManager.recordTurn(this, text, confirm)
+                    speakWithEmotion(confirm, EmotionEngine.detect(confirm))
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
+        val outcome = if (route is IntentRouter.Route.FastCommand) route.outcome
+            else OfflineCommands.Outcome.NotACommand
         when (outcome) {
             is OfflineCommands.Outcome.Done -> {
                 addChatMessage("RAEES", outcome.spoken)
                 MemoryRepository.saveChat(this, "RAEES", outcome.spoken, EmotionEngine.detect(outcome.spoken).tag)
+                SessionManager.recordTurn(this, text, outcome.spoken)
                 speakWithEmotion(outcome.spoken, EmotionEngine.detect(outcome.spoken))
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             }
@@ -878,6 +921,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                             val label = result.text + suffix
                             addChatMessage("RAEES", label)
                             MemoryRepository.saveChat(this, "RAEES", result.text, EmotionEngine.detect(result.text).tag)
+                            SessionManager.recordTurn(this, text, result.text)
                             speakWithEmotion(result.text, EmotionEngine.detect(result.text))
                             showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                         }
@@ -901,6 +945,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                         result.onSuccess { reply ->
                             addChatMessage("RAEES", reply)
                             MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
+                            SessionManager.recordTurn(this, text, reply)
                             speakWithEmotion(reply, EmotionEngine.detect(reply))
                         }.onFailure {
                             val msg = getString(R.string.err_server)
