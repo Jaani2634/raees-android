@@ -10,6 +10,10 @@
     <string name="talk_hint">Tap the orb to speak, or say "Raees"</string>
     <string name="btn_listen">Listen</string>
     <string name="btn_stop">Stop</string>
+    <!-- Step 5 (v0.1.8): type box aur mood picker. -->
+    <string name="type_hint">Yahan likh kar bhejein...</string>
+    <string name="btn_send">Bhejein</string>
+    <string name="btn_mood">Mood</string>
     <string name="btn_dashboard">Dashboard</string>
     <string name="btn_launcher">Make Launcher</string>
     <string name="btn_settings">Settings</string>
