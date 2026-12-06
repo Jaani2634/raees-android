@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.
+# Raees v0.1.6 emulator sandbox test — v2.21
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -23,6 +23,32 @@
 #   (FLAG_INCLUDE_STOPPED_PACKAGES) force-stop ke baad bhi deliver kare.
 # - Har broadcast par result line + RaeesTestHook count chhapta hai.
 # - send_voice / wake / hud / habit / briefing sab isi helper se jate hain.
+#
+# v2.21 changes (Step 1 fix round 2 — Stage 3 items 39, 40, 45 ke test steps):
+# - Steps 47-49 naye: Stage 3 ke items 39 (reactor home + orbital ring),
+#   40 (strip) aur 45 (reactor settings). Steps 01-46 bilkul wese hi hain.
+# - ring_points helper: orbitalRing ke bounds live dump se nikal kar
+#   center, radius, top point aur 90 degree drag swipe ke coordinates
+#   deta hai (run #92 mein ring [0,785][1080,1678] tha, hardcode nahi).
+# - Step 47: ring drag (90 degree arc), core tap (MainActivity khule),
+#   ring app tap (upar wale point par — icons 32.7 degree ke fasle par
+#   hain, is liye top point spin-invariant hai; 3 dafa retry, taake
+#   spin ki wajah se worst-case alignment par bhi aik icon mile).
+# - Step 48: strip values check + WEATHER tap ("Mausam" dialog) +
+#   BATTERY tap (system Battery Saver settings).
+# - Step 49: REACTOR SETTINGS dialog se rang Green, size Bara, pulse
+#   rings 3 — har dafa prefs (raees_reactor_settings.xml) se verify +
+#   home shot + HUD shot (rang/size/pulse HUD aur wallpaper par wahi
+#   prefs se lagte hain, code se verify: ReactorView.kt aur
+#   RaeesWallpaperService.kt).
+# - tap_dialog_item helper: AlertDialog ki single-choice list items ko
+#   android:id/text1 se tap karta hai (peeche launcher ka "3" jesa text
+#   ghalat tap na ho).
+# - Emulator limits: ring ghoomne ka saboot before/after shots hain
+#   (auto-spin bhi icons hilata hai, is liye drag ka farq visual check
+#   se tay hoga); HUD/wallpaper par rang ka saboot shots hain (dump mein
+#   rang nahi dikhta); asal phone par ring drag aur core tap phir bhi
+#   check karne hain (plan 5.2).
 #
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
@@ -303,6 +329,42 @@ PYEOF
   adb shell input tap $coords
 }
 
+tap_dialog_item() {
+  # $1 = exact list item text — AlertDialog ki single-choice list mein
+  # tap karo (masalan reactor settings: Green, Bara, 3). Item ka id
+  # android:id/text1 hota hai, is liye sirf dialog ka item milta hai;
+  # peeche launcher mein waisa hi text ho (masalan badge "3") to bhi
+  # ghalat tap nahi lagta. Sirf text1 wala node chahiye, warna NOT FOUND.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" "$DISP_H" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+disp_h = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2400
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    if node.get('text', '') == want and node.get('resource-id', '').endswith('id/text1'):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 0 and y2 <= disp_h and (y2 - y1) >= 20:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                sys.exit(0)
+            sys.exit(2)
+sys.exit(1)
+PYEOF
+)
+  rc=$?
+  if [ $rc -eq 2 ]; then echo "tap_dialog_item: '$1' off-screen"; return 1; fi
+  if [ -z "$coords" ]; then echo "tap_dialog_item: '$1' NOT FOUND"; return 1; fi
+  echo "tap dialog item '$1' at $coords"
+  adb shell input tap $coords
+}
+
 scroll_tap_id() {
   # $1 = view id suffix — neeche scroll kar ke dhoondo, phir tap karo.
   # Launcher ScrollView hai; fold ke neeche wale buttons dump mein aate
@@ -411,6 +473,40 @@ for node in tree.iter('node'):
         m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
         if m:
             print(' '.join(m.groups()))
+            raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+}
+
+ring_points() {
+  # OrbitalRingView ke bounds live dump se nikal kar ring ke points
+  # print karo: "cx cy ringR topX topY dragX1 dragY1 dragX2 dragY2".
+  # cx/cy = ring ka center (core tap), ringR = ring ka radius
+  # (half * 0.86, OrbitalRingView.kt onDraw jesa), top = ring ke upar
+  # wala point (app tap — icons 32.7 degree ke fasle par hain, is liye
+  # top point par hamesha koi na koi icon milta hai, spin se farq nahi
+  # parta), drag = 0 degree se 90 degree tak ka arc swipe (ring ghoomana).
+  # Bounds hardcode nahi — run #92 mein [0,785][1080,1678] thay, lekin
+  # screen size ya layout badle to live dump se sahi aayenge.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PYEOF'
+import re, xml.etree.ElementTree as ET
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    raise SystemExit(1)
+for node in tree.iter('node'):
+    if node.get('resource-id', '').endswith('id/orbitalRing'):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            cx = (x1 + x2) // 2
+            cy = (y1 + y2) // 2
+            half = min(x2 - x1, y2 - y1) // 2
+            ringR = int(half * 0.86)
+            print(cx, cy, ringR, cx, cy - ringR, cx + ringR, cy, cx, cy + ringR)
             raise SystemExit(0)
 raise SystemExit(1)
 PYEOF
@@ -1853,6 +1949,251 @@ dismiss_anr
 dump_ui 46b-after-resume
 chat_has 46b-after-resume "Session check one two three"
 echo "CHECKPOINT-NOTE: LLM-loop per-round checkpoint needs Qwen (not in test build); emulator mein app-alive + history-resume + no-hang verify hua"
+
+echo "== 47 reactor home + orbital ring (Stage 3 item 39) =="
+# Plan 5.1 item 39: ring ghoome, core tap par assistant khul jaye, app
+# tap par app khul jaye. Steps 01-46 wese hi hain; ye Step 1 ke naye
+# steps hain (fix round 2, v2.21).
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 6
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 47-ring-before
+dump_ui 47-ring-before
+RING_PTS=$(ring_points) || RING_PTS=""
+if [ -z "$RING_PTS" ]; then
+  echo "RING-BOUNDS-NOT-FOUND: orbitalRing dump mein nahi, step 47 skip"
+else
+  read -r RING_CX RING_CY RING_R RING_TOP_X RING_TOP_Y RING_DX1 RING_DY1 RING_DX2 RING_DY2 <<< "$RING_PTS"
+  echo "ring center: $RING_CX $RING_CY, radius: $RING_R"
+  # Ring drag: 90 degree arc swipe (0 degree se 90 degree). Auto-spin
+  # (30s per revolution, ~12 degree/s) bhi icons hilata hai, is liye
+  # drag ka saboot before/after shots ka visual farq hai: 90 degree
+  # drag + ~2s spin (~24 degree) icons ko saaf ghuma deta hai, sirf
+  # spin se ~24 degree hi hilte. Checker dono shots compare kare.
+  adb shell input swipe $RING_DX1 $RING_DY1 $RING_DX2 $RING_DY2 500
+  sleep 1
+  dismiss_anr
+  shot 47-ring-after-drag
+  echo "RING-DRAG-SENT: swipe $RING_DX1 $RING_DY1 -> $RING_DX2 $RING_DY2 (90 degree arc)"
+  # Core tap: center par tap -> MainActivity (auto_listen) khulna chahiye.
+  adb shell input tap $RING_CX $RING_CY
+  sleep 4
+  dismiss_anr
+  shot 47b-core-tap
+  dump_ui 47b-core-tap
+  TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
+  echo "CORE-TAP-FOCUS: $TOP_FOCUS"
+  case "$TOP_FOCUS" in
+    *"MainActivity"*) echo "CORE-TAP-OK: core tap par assistant (MainActivity) khula" ;;
+    *) echo "CORE-TAP-FAIL: core tap par MainActivity nahi khula" ;;
+  esac
+  chat_has 47b-core-tap "Ready" || echo "CORE-TAP-NOTE: HUD 'Ready' dump mein nahi (listening state ho sakta hai)"
+  # Wapas launcher, phir app tap.
+  adb shell am start -n "$PKG/.LauncherActivity"
+  sleep 5
+  dismiss_anr
+  scroll_to_top
+  sleep 1
+  dismiss_anr
+  # App tap: ring ke upar wale point par tap. Icons 32.7 degree ke fasle
+  # par hain (11 apps), icon hit radius 0.9*56dp hai, is liye top point
+  # par hamesha koi na koi icon milta hai (spin se farq nahi parta).
+  # Spin ki wajah se worst-case alignment par bhi aik icon mile, is liye
+  # 3 dafa retry: har retry se pehle ring ko aik icon step (~33 degree)
+  # ghumao. Kaun si app khulegi ye spin par depend karta hai.
+  # Ring mein Raees ka apna icon bhi ho sakta hai — us par tap se
+  # MainActivity khulta hai, wo bhi onAppTap ka saboot hai (tap miss
+  # hone par launcher hi rehta hai).
+  APP_TAP_OK=0
+  for attempt in 1 2 3; do
+    adb shell input tap $RING_TOP_X $RING_TOP_Y
+    sleep 4
+    dismiss_anr
+    TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
+    echo "APP-TAP-FOCUS (attempt $attempt): $TOP_FOCUS"
+    case "$TOP_FOCUS" in
+      *"MainActivity"*) echo "APP-TAP-OK: ring app tap par Raees (apna icon) khula"; APP_TAP_OK=1; break ;;
+      *"$PKG"*)
+        echo "APP-TAP-RETRY: attempt $attempt par koi app nahi khuli, ring ghuma kar dobara"
+        adb shell input swipe $((RING_CX - 120)) $RING_TOP_Y $((RING_CX + 120)) $RING_TOP_Y 300
+        sleep 1
+        dismiss_anr
+        ;;
+      *) echo "APP-TAP-OK: ring app tap par bahari app khuli"; APP_TAP_OK=1; break ;;
+    esac
+  done
+  shot 47c-app-tap
+  dump_ui 47c-app-tap
+  if [ "$APP_TAP_OK" = "0" ]; then
+    echo "APP-TAP-FAIL: 3 dafa koshish par bhi ring app tap se koi app nahi khuli"
+  fi
+  adb shell input keyevent 4
+  sleep 2
+  dismiss_anr
+  adb shell am start -n "$PKG/.LauncherActivity"
+  sleep 4
+  dismiss_anr
+  scroll_to_top
+  sleep 1
+  dismiss_anr
+fi
+
+echo "== 48 clock/weather/battery strip (Stage 3 item 40) =="
+# Plan 5.1 item 40: waqt, tareekh, mosam aur battery sahi dikhein, tap
+# par detail khul jaye. Strip ke sections dump mein labels se milte hain
+# (run #92: WEATHER [540,430][802,469], BATTERY [802,525][1064,564]).
+# Label par tap us ke box ka click chalata hai (label khud clickable
+# nahi, parent box ka onClick lagta hai).
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 6
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 48-strip
+dump_ui 48-strip
+chat_has 48-strip "TIME"
+chat_has 48-strip "DATE"
+chat_has 48-strip "WEATHER"
+chat_has 48-strip "BATTERY"
+# Mosam par tap -> "Mausam" detail dialog khulna chahiye.
+tap_visible_text "WEATHER" || echo "WEATHER section tap failed"
+sleep 3
+dismiss_anr
+shot 48b-weather-detail
+dump_ui 48b-weather-detail
+if grep -F -q "Mausam" "$SHOTS/48b-weather-detail.xml" 2>/dev/null; then
+  echo "WEATHER-TAP-OK: mosam detail dialog khula"
+else
+  echo "WEATHER-TAP-FAIL: mosam detail dialog nahi khula"
+fi
+tap_visible_text "Theek hai" || adb shell input keyevent 4
+sleep 2
+dismiss_anr
+# Battery par tap -> system Battery Saver settings khulni chahiye.
+tap_visible_text "BATTERY" || echo "BATTERY section tap failed"
+sleep 4
+dismiss_anr
+shot 48c-battery-settings
+dump_ui 48c-battery-settings
+TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
+echo "BATTERY-TAP-FOCUS: $TOP_FOCUS"
+case "$TOP_FOCUS" in
+  *"com.android.settings"*) echo "BATTERY-TAP-OK: battery settings khuli" ;;
+  *) echo "BATTERY-TAP-FAIL: battery settings nahi khuli" ;;
+esac
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 49 reactor settings (Stage 3 item 45) =="
+# Plan 5.1 item 45: rang, size aur pulse rings badlo — home, HUD aur
+# wallpaper teeno par setting lag jaye. Prefs file raees_reactor_settings
+# hai; ReactorView (HUD, ReactorView.kt:109-120) aur RaeesWallpaperService
+# (WallpaperService.kt:79-85) wahi prefs parhte hain, is liye prefs +
+# home shot + HUD shot hi emulator saboot hain. Wallpaper preview step 18
+# mein pehle se cover hai, yahan dobara nahi khola.
+# NOTE: launcher settings dialog ke BUTTONS dump mein UPPERCASE aate hain
+# (Material3 Button textAllCaps — step 11-13 wala note), is liye pehle
+# UPPERCASE try karo, phir mixed case. List items (Green, Bara, 3)
+# TextView hote hain, un ka text jaisa hai waisa hi rehta hai.
+# Rang: Green lagao (default Cyan hai).
+open_launcher_settings || echo "launcher settings open failed (color)"
+tap_visible_text "REACTOR SETTINGS" || echo "Reactor settings button tap failed (color)"
+sleep 3
+dismiss_anr
+shot 49-reactor-settings
+dump_ui 49-reactor-settings
+tap_visible_text "REACTOR KA RANG" || tap_visible_text "Reactor ka rang" || echo "reactor color button tap failed"
+sleep 3
+dismiss_anr
+shot 49b-color-list
+dump_ui 49b-color-list
+tap_dialog_item "Green" || echo "Green tap failed"
+sleep 6
+dismiss_anr
+echo "reactor prefs after color change:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | grep -i "reactor_accent" || echo "WARN: reactor_accent not found in prefs"
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 49c-color-green-applied
+dump_ui 49c-color-green-applied
+# Size: Bara lagao. Har selection par activity recreate hoti hai, is
+# liye dialog har dafa dobara kholna parta hai.
+open_launcher_settings || echo "launcher settings reopen failed (size)"
+tap_visible_text "REACTOR SETTINGS" || echo "Reactor settings button tap failed (size)"
+sleep 3
+dismiss_anr
+tap_visible_text "REACTOR KA SIZE" || tap_visible_text "Reactor ka size" || echo "reactor size button tap failed"
+sleep 3
+dismiss_anr
+tap_dialog_item "Bara" || echo "Bara tap failed"
+sleep 6
+dismiss_anr
+echo "reactor prefs after size change:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | grep -i "reactor_size" || echo "WARN: reactor_size not found in prefs"
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 49d-size-large-applied
+dump_ui 49d-size-large-applied
+# Pulse rings: 3 lagao.
+open_launcher_settings || echo "launcher settings reopen failed (pulse)"
+tap_visible_text "REACTOR SETTINGS" || echo "Reactor settings button tap failed (pulse)"
+sleep 3
+dismiss_anr
+tap_visible_text "PULSE RINGS" || tap_visible_text "Pulse rings" || echo "pulse rings button tap failed"
+sleep 3
+dismiss_anr
+tap_dialog_item "3" || echo "pulse rings 3 tap failed"
+sleep 6
+dismiss_anr
+echo "reactor prefs after pulse rings change:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | grep -i "reactor_pulse_rings" || echo "WARN: reactor_pulse_rings not found in prefs"
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 49e-pulse-3-applied
+dump_ui 49e-pulse-3-applied
+# HUD par verify: MainActivity kholo — ReactorView wahi prefs parhta hai
+# (accent, size, pulse rings). Dump mein rang nahi dikhta, is liye shot
+# hi saboot hai: checker 49f PNG ko 01 PNG (cyan, normal) se compare
+# kare — core hara aur bara hona chahiye.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 6
+dismiss_anr
+shot 49f-hud-after-settings
+dump_ui 49f-hud-after-settings
+echo "REACTOR-SETTINGS-APPLIED: prefs upar dekho (accent/size/rings); home shots 49c/49d/49e aur HUD shot 49f visual saboot hain"
+echo "WALLPAPER-SETTINGS-NOTE: RaeesWallpaperService wahi raees_reactor_settings prefs parhta hai (accent, size, rings); live wallpaper preview step 18 mein cover hai, yahan dobara nahi khola"
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
 
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
