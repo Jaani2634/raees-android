@@ -12,8 +12,8 @@ android {
         applicationId = "com.raees.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.8"
+        versionCode = 12
+        versionName = "0.3.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // v0.1.7: Sherpa-ONNX native libs sirf phone ABIs ke liye.
         // x86/x86_64 emulator ke liye nahi, APK 80 MB halka rehta hai.
