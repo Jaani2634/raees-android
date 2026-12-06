@@ -24,4 +24,8 @@
     <color name="wallpaper_amber_dark">#2A1A02</color>
     <color name="wallpaper_green_dark">#022A1A</color>
     <color name="wallpaper_red_dark">#2A0208</color>
+    <!-- Step 2 (v0.1.9) Hybrid theme: gold + cyan + red, dark premium. -->
+    <color name="jarvis_gold">#D4AF37</color>
+    <color name="jarvis_gold_bright">#FFD98A</color>
+    <color name="jarvis_red_bright">#FF453A</color>
 </resources>
