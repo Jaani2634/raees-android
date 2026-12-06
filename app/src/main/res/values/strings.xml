@@ -286,4 +286,27 @@
     <string name="news_cache_notice">Ye kal ka cache hai (%1$s), internet nahi hai</string>
     <string name="news_empty">Abhi koi khabar nahi hai</string>
     <string name="news_open_failed">Khabar nahi khul saki</string>
+    <!-- Step 3 (v0.1.9): gol dialer + call detection + overlay prototype. -->
+    <string name="dialer_title">Dialer</string>
+    <string name="dialer_number_hint">Number likhein</string>
+    <string name="dialer_call">Call karo</string>
+    <string name="dialer_delete">Mitayein</string>
+    <string name="dialer_recent">Recent calls</string>
+    <string name="dialer_contacts">Contacts</string>
+    <string name="dialer_no_number">Pehle number likhein</string>
+    <string name="dialer_permission_text">Call karne aur recent calls dekhne ke liye permission chahiye</string>
+    <string name="dialer_permission_button">Permission dein</string>
+    <string name="dialer_no_recent">Abhi koi recent call nahi hai</string>
+    <string name="dialer_no_contacts">Abhi koi contact nahi hai</string>
+    <string name="dialer_call_failed">Call nahi lag saki</string>
+    <string name="call_unknown">Unknown number</string>
+    <string name="call_greeting">Assalam o alaikum, main Raees hun, Junaid ka AI assistant. Junaid abhi busy hain. Aap apna message bol dein, main un tak pahuncha dunga.</string>
+    <string name="call_overlay_title">Raees Call</string>
+    <string name="call_overlay_listening">Raees sun raha hai</string>
+    <string name="call_overlay_speaking">Raees bol raha hai</string>
+    <string name="call_overlay_takeover">Aap bol rahe hain, Raees khamosh hai</string>
+    <string name="call_overlay_approve">Approve</string>
+    <string name="call_overlay_end">End call</string>
+    <string name="call_overlay_takeover_button">Main bolta hun</string>
+    <string name="call_overlay_no_permission">Overlay permission nahi hai, pehle Settings se dein</string>
 </resources>
