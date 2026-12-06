@@ -113,6 +113,17 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 2 (v0.1.9): NEWS hub + App drawer, sirf launcher se khulte hain. -->
+        <activity
+            android:name=".NewsHub"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".AppDrawerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Raees Launcher: poora home screen, Jarvis wala. -->
         <activity
             android:name=".LauncherActivity"
