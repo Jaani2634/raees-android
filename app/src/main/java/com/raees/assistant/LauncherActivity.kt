@@ -323,7 +323,10 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun setupTiles() {
         val tiles = listOf(
-            getString(R.string.tile_call) to { startActivity(Intent(Intent.ACTION_DIAL)) },
+            // Step 3 (v0.1.9): gol dialer khule, system dialer nahi.
+            getString(R.string.tile_call) to {
+                startActivity(Intent(this, DialerActivity::class.java))
+            },
             getString(R.string.tile_sms) to {
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
                 startActivity(intent)

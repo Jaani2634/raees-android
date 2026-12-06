@@ -490,6 +490,41 @@ interface DraftDao {
     fun update(draft: DraftEntity)
 }
 
+// ---------- Step 3 (v0.1.9): gol dialer + call detection ----------
+
+/**
+ * Call ka record: kis ki call thi, kab, kitni der, summary kya thi.
+ * direction: in (aane wali), out (jaane wali), missed (chhooti hui).
+ * Audio ya recording kabhi save nahi hoti, sirf metadata aur summary
+ * text (plan section 3.4). Stage 4 mein missed-call auto text aur
+ * call summary isi table par banenge.
+ */
+@Entity(tableName = "call_records")
+data class CallRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val number: String,
+    val name: String,
+    val direction: String,
+    val time: Long,
+    val durationSec: Long,
+    val summary: String
+)
+
+@Dao
+interface CallRecordDao {
+    @Insert
+    fun insert(record: CallRecordEntity): Long
+
+    @Query("SELECT * FROM call_records ORDER BY time DESC LIMIT :limit")
+    fun recent(limit: Int): List<CallRecordEntity>
+
+    @Query("SELECT * FROM call_records WHERE id = :id LIMIT 1")
+    fun byId(id: Long): CallRecordEntity?
+
+    @Query("SELECT COUNT(*) FROM call_records WHERE direction = 'missed' AND time >= :since")
+    fun missedCountSince(since: Long): Int
+}
+
 /**
  * Migration 4 se 5: Step 3 ki nayi tables banati hai, aur
  * memory_facts mein kind column jorti hai. Purana data delete
@@ -524,9 +559,24 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
     }
 }
 
+/**
+ * Migration 6 se 7: Step 3 ki call_records table banati hai. Purana
+ * data delete nahi hota: sirf CREATE TABLE jorta hai.
+ * CREATE TABLE ke columns entity fields ke order aur types se milte
+ * hain, warna Room schema check par error dega.
+ * NOTE: Stage 3 ke baqi steps (4, 5, 6, 7) apni tables isi migration
+ * mein jorenge (DB version 7 Stage 3 baqi ka hai, plan section 3.4),
+ * kyunke version 7 ke andar dobara migration nahi banti.
+ */
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `call_records` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `number` TEXT NOT NULL, `name` TEXT NOT NULL, `direction` TEXT NOT NULL, `time` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, `summary` TEXT NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class],
-    version = 6,
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class],
+    version = 7,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -545,6 +595,7 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun sessionDao(): SessionDao
     abstract fun checkpointDao(): CheckpointDao
     abstract fun draftDao(): DraftDao
+    abstract fun callRecordDao(): CallRecordDao
 
     companion object {
         @Volatile
@@ -556,7 +607,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }

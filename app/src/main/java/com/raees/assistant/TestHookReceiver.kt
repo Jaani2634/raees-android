@@ -19,6 +19,15 @@ import android.util.Log
  *   cmd=briefing                -> "briefing sunao" voice command.
  *   cmd=habit, type=..., key=..., count=N -> habit event N dafa
  *                                 record karo (routine test ke liye).
+ *   cmd=call, state=ringing|offhook|idle, number=..., name=...
+ *                               -> test incoming call simulate karo
+ *                                 (CallDetector state machine, item 51).
+ *   cmd=overlay, name=..., number=...
+ *                               -> call overlay test mode mein dikhao
+ *                                 (item 52).
+ *   cmd=callagent, action=start|stop|takeover|text, name=...,
+ *     number=..., text=... -> CallAgent prototype chalao ya caller
+ *                                 ki line simulate karo (item 52).
  *
  * Safe kyun hai:
  * - Sirf debug builds mein kaam karta hai (BuildConfig.DEBUG check).
@@ -87,6 +96,46 @@ class TestHookReceiver : BroadcastReceiver() {
                     }
                     repeat(count) { HabitEngine.recordEvent(context, type, key) }
                     Log.d(TAG, "habit recorded: type=$type key=$key count=$count")
+                }
+                "call" -> {
+                    val state = intent.getStringExtra("state").orEmpty()
+                    val number = intent.getStringExtra("number").orEmpty()
+                    val name = intent.getStringExtra("name").orEmpty()
+                    Log.d(TAG, "call hook: state=$state")
+                    CallDetector.get(context).simulate(state, number, name)
+                }
+                "overlay" -> {
+                    val name = intent.getStringExtra("name").orEmpty()
+                    val number = intent.getStringExtra("number").orEmpty()
+                    Log.d(TAG, "overlay hook: name=$name")
+                    val ok = CallOverlayService.start(
+                        context,
+                        name.ifBlank { "Test Caller" },
+                        number
+                    )
+                    Log.d(TAG, "overlay hook result=$ok")
+                }
+                "callagent" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val name = intent.getStringExtra("name").orEmpty()
+                    val number = intent.getStringExtra("number").orEmpty()
+                    Log.d(TAG, "callagent hook: action=$action")
+                    when (action) {
+                        "start" -> CallAgent.start(
+                            context,
+                            name.ifBlank { "Test Caller" },
+                            number
+                        )
+                        "stop" -> CallAgent.stop()
+                        "takeover" -> CallAgent.takeover()
+                        "text" -> {
+                            val text = intent.getStringExtra("text").orEmpty()
+                            if (text.isNotBlank()) {
+                                CallAgent.simulateCallerText(text)
+                            }
+                        }
+                        else -> Log.d(TAG, "callagent unknown action=$action")
+                    }
                 }
                 else -> Log.d(TAG, "unknown cmd=$cmd, ignoring")
             }

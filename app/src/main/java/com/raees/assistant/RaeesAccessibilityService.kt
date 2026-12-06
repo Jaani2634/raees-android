@@ -2,6 +2,7 @@ package com.raees.assistant
 
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Sirf notification shade kholne ke liye. Launcher ka notification tile
@@ -38,6 +39,51 @@ class RaeesAccessibilityService : AccessibilityService() {
         fun goBack(): Boolean {
             val service = instance ?: return false
             return service.performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+
+        /**
+         * Step 3 (v0.1.9): call ka answer button tap karo (Call Agent
+         * prototype). System dialer ya WhatsApp call screen par
+         * "Answer" button dhoond kar tap karta hai. Service on na ho
+         ya button na mile to false, crash nahi. Is ke liye
+         * accessibility_service_config mein canRetrieveWindowContent
+         * true hai, warna rootInActiveWindow khaali milta hai.
+         */
+        fun tapAnswerButton(): Boolean {
+            val service = instance ?: return false
+            return service.tapNodeByText("Answer") ||
+                service.tapNodeByText("Accept") ||
+                service.tapNodeByText("jawab")
+        }
+
+        /** Kisi bhi screen par text wala node dhoond kar tap karo. */
+        fun tapNodeByText(text: String): Boolean {
+            val service = instance ?: return false
+            return service.tapNodeByText(text)
+        }
+    }
+
+    private fun tapNodeByText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return try {
+            val nodes = root.findAccessibilityNodeInfosByText(text)
+            var tapped = false
+            for (node in nodes) {
+                var target: AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) {
+                    target = target.parent
+                }
+                if (target != null &&
+                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                ) {
+                    tapped = true
+                    break
+                }
+                node.recycle()
+            }
+            tapped
+        } catch (e: Exception) {
+            false
         }
     }
 
