@@ -70,7 +70,12 @@ class VoskHelper(private val context: Context) {
         return try {
             model = Model(modelDir().absolutePath)
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Native lib na ho (masalan x86_64 emulator, APK mein sirf
+            // arm64-v8a + armeabi-v7a hain) to Model() par
+            // UnsatisfiedLinkError aata hai, jo Error hai, Exception
+            // nahi. Is liye Throwable pakro: model na ho to crash
+            // nahi, listener ko onError mile aur HUD par message dikhe.
             Log.e(TAG, "Model load failed: ${e.message}")
             false
         }
