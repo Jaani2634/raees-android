@@ -21,7 +21,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         if (!TokenStore.isAlwaysListen(context)) return
-        if (!VoskHelper(context).modelExists()) return
+        // Fix round 6: x86_64 par Vosk native load SIGILL se process
+        // maarta hai, is liye wahan hamesha sunne wali service boot par
+        // shuru hi na ho (VoiceService khud bhi canListen se rukta hai).
+        if (!VoskHelper(context).isVoskUsable()) return
         val serviceIntent = Intent(context, VoiceService::class.java)
         try {
             ContextCompat.startForegroundService(context, serviceIntent)
