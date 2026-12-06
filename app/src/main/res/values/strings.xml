@@ -44,6 +44,22 @@
     <string name="launcher_mic">Tap to speak</string>
     <string name="launcher_weather_loading">Loading weather…</string>
     <string name="launcher_weather_fail">Weather nahi mila</string>
+    <string name="weather_detail_title">Mausam</string>
+    <!-- Stage 3 Step 1: reactor settings -->
+    <string name="reactor_settings_title">Reactor settings</string>
+    <string name="reactor_color">Reactor ka rang</string>
+    <string name="reactor_color_cyan">Cyan</string>
+    <string name="reactor_color_amber">Amber</string>
+    <string name="reactor_color_green">Green</string>
+    <string name="reactor_size">Reactor ka size</string>
+    <string name="reactor_size_small">Chhota</string>
+    <string name="reactor_size_normal">Normal</string>
+    <string name="reactor_size_large">Bara</string>
+    <string name="reactor_pulse_rings">Pulse rings</string>
+    <string name="reactor_pulse_speed">Pulse ki raftaar</string>
+    <string name="reactor_speed_slow">Dheemi</string>
+    <string name="reactor_speed_normal">Normal</string>
+    <string name="reactor_speed_fast">Tez</string>
     <string name="quick_apps">Quick apps</string>
     <string name="home_apps">Apps</string>
     <string name="default_launcher_title">Raees ko default launcher banayein</string>
