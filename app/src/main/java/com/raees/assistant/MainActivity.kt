@@ -2185,7 +2185,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private fun addChatMessage(who: String, text: String, emotion: EmotionEngine.Emotion?) {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.panel_bg)
+            // Step 2 (v0.1.9): Hybrid chat bubbles, mockup 12 jese.
+            background = HybridChatStyle.bubbleFor(this@MainActivity, who)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2194,11 +2195,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             params.setMargins(0, 0, 0, dp(8))
             layoutParams = params
         }
-        val whoColor = when {
-            who == "Aap" -> ContextCompat.getColor(this, R.color.jarvis_amber)
-            emotion != null -> emotion.color
-            else -> ContextCompat.getColor(this, R.color.jarvis_cyan)
-        }
+        // Step 2 (v0.1.9): "Aap" cyan, Raees gold, emotion ho to us ka rang.
+        val whoColor = HybridChatStyle.whoColor(who, emotion)
         val whoTv = TextView(this).apply {
             this.text = who
             setTextColor(whoColor)

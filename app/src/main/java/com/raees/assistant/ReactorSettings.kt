@@ -26,6 +26,8 @@ object ReactorSettings {
     const val ACCENT_CYAN = "cyan"
     const val ACCENT_AMBER = "amber"
     const val ACCENT_GREEN = "green"
+    // Step 2 (v0.1.9) Hybrid theme: gold accent.
+    const val ACCENT_GOLD = "gold"
 
     const val SIZE_SMALL = "small"
     const val SIZE_NORMAL = "normal"
@@ -42,7 +44,7 @@ object ReactorSettings {
         prefs(context).getString(KEY_ACCENT, ACCENT_CYAN) ?: ACCENT_CYAN
 
     fun setAccent(context: Context, accent: String) {
-        val safe = if (accent in listOf(ACCENT_CYAN, ACCENT_AMBER, ACCENT_GREEN)) accent else ACCENT_CYAN
+        val safe = if (accent in listOf(ACCENT_CYAN, ACCENT_AMBER, ACCENT_GREEN, ACCENT_GOLD)) accent else ACCENT_CYAN
         prefs(context).edit().putString(KEY_ACCENT, safe).apply()
     }
 
@@ -51,6 +53,7 @@ object ReactorSettings {
         return when (getAccent(context)) {
             ACCENT_AMBER -> Color.parseColor("#FFB300")
             ACCENT_GREEN -> Color.parseColor("#00E676")
+            ACCENT_GOLD -> Color.parseColor("#D4AF37")
             else -> Color.parseColor("#00E5FF")
         }
     }

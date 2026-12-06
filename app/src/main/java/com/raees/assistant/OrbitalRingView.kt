@@ -39,6 +39,17 @@ class OrbitalRingView @JvmOverloads constructor(
     var onCoreTap: (() -> Unit)? = null
     var onAppTap: ((LauncherActivity.AppInfo) -> Unit)? = null
 
+    /**
+     * Step 2 (v0.1.9): true ho to beech wala canvas core NAHI banta,
+     * us ki jagah peeche ReactorCoreView (3D shader) dikhta hai.
+     * Ring, drag, core tap aur app tap wese hi rehte hain.
+     */
+    var use3dCore: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private var apps: List<LauncherActivity.AppInfo> = emptyList()
     private var iconBitmaps: Map<String, Bitmap> = emptyMap()
 
@@ -135,18 +146,21 @@ class OrbitalRingView @JvmOverloads constructor(
         val amber = Color.parseColor("#FFB300")
 
         // Beech mein gol reactor core (ReactorPainter, Stage 1 wala look).
-        val coreBase = half * 0.42f * ReactorSettings.sizeScale(context)
-        val phase = ((pulse - 1f) / 0.06f).coerceIn(0f, 1f)
-        ReactorPainter.draw(
-            canvas, cx, cy, coreBase,
-            spinAngle, pulse,
-            listening = false,
-            thinking = false,
-            accent = accent,
-            amber = amber,
-            pulseRings = ReactorSettings.getPulseRings(context),
-            pulsePhase = phase
-        )
+        // Step 2: use3dCore ho to canvas core band, 3D shader peeche dikhta hai.
+        if (!use3dCore) {
+            val coreBase = half * 0.42f * ReactorSettings.sizeScale(context)
+            val phase = ((pulse - 1f) / 0.06f).coerceIn(0f, 1f)
+            ReactorPainter.draw(
+                canvas, cx, cy, coreBase,
+                spinAngle, pulse,
+                listening = false,
+                thinking = false,
+                accent = accent,
+                amber = amber,
+                pulseRings = ReactorSettings.getPulseRings(context),
+                pulsePhase = phase
+            )
+        }
 
         if (apps.isEmpty()) return
 

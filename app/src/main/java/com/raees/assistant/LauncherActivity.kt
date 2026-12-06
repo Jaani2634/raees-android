@@ -24,6 +24,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.Typeface
 import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
@@ -74,6 +75,8 @@ class LauncherActivity : AppCompatActivity() {
     // v0.1.7 fix round 2: homepage paged grid (ViewPager2) + live badges.
     private var homePagerAdapter: HomePagerAdapter? = null
     private var homePageCount: Int = 0
+    // Step 2 (v0.1.9): chuni hui category, home pages us ki apps dikhate hain.
+    private var selectedCategory: String = AppCategories.ALL
     private val badgeRefreshListener = { runOnUiThread { loadApps() } }
 
     private val widgetPickLauncher = registerForActivityResult(
@@ -110,7 +113,13 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    data class AppInfo(val label: String, val packageName: String, val icon: Drawable)
+    data class AppInfo(
+        val label: String,
+        val packageName: String,
+        val icon: Drawable,
+        // Step 2 (v0.1.9): activityName, per-app icon override ke liye.
+        val activityName: String = ""
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -151,6 +160,8 @@ class LauncherActivity : AppCompatActivity() {
         setupDrawer()
         setupFolders()
         setupWidgets()
+        // Step 2 (v0.1.9): Hybrid redesign + NEWS hub wiring.
+        setupStep2()
         // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
         // launcher home screen hai, is liye yahan bhi.
         BundledPacks.prepareAllInBackground(this)
@@ -221,6 +232,8 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     /** Gallery se chuna hua launcher background lagao. */
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun applyLauncherBackground() {
         try {
             binding.launcherRoot.background =
@@ -332,7 +345,11 @@ class LauncherActivity : AppCompatActivity() {
             getString(R.string.tile_settings) to {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
             },
-            getString(R.string.tile_notify) to { openNotificationShade() }
+            getString(R.string.tile_notify) to { openNotificationShade() },
+            // Step 2 (v0.1.9): NEWS hub tile.
+            getString(R.string.tile_news) to {
+                startActivity(Intent(this, NewsHub::class.java))
+            }
         )
         val inflater = LayoutInflater.from(this)
         tiles.forEachIndexed { index, (label, action) ->
@@ -350,6 +367,59 @@ class LauncherActivity : AppCompatActivity() {
             ).apply { width = 0 }
             tv.layoutParams = params
             binding.tileGrid.addView(tv)
+        }
+    }
+
+    // ---------------- Step 2 (v0.1.9): Hybrid redesign + NEWS hub ----------------
+
+    /** Step 2 wiring: theme default, 3D core, search pill, category chips. */
+    private fun setupStep2() {
+        ThemeEngine.applyDefaultIfNeeded(this)
+        // 3D core: ReactorCoreView peeche, OrbitalRingView ka canvas core band.
+        // EGL fail ho to fallback par canvas core wapas.
+        binding.reactorCore.onFallback = {
+            binding.orbitalRing.use3dCore = false
+        }
+        binding.orbitalRing.use3dCore = true
+        // Search pill: tap par AppDrawerActivity (A-Z, voice search, contacts).
+        binding.searchPill.setOnClickListener {
+            HapticHelper.tap(binding.searchPill)
+            startActivity(Intent(this, AppDrawerActivity::class.java))
+        }
+        setupCategoryChips()
+    }
+
+    /** Category chips: Sab / Social / Music / Shopping / Baaki + user categories. */
+    private fun setupCategoryChips() {
+        val cats = listOf(AppCategories.ALL) + AppCategories.allCategories(this)
+        binding.categoryChips.removeAllViews()
+        for (cat in cats) {
+            val chip = TextView(this).apply {
+                text = cat
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                FontHelper.applyTo(this)
+                val selected = cat == selectedCategory
+                background = if (selected) {
+                    HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.GOLD)
+                } else {
+                    HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.CYAN)
+                }
+                setTextColor(if (selected) HybridTheme.GOLD else HybridTheme.CYAN)
+                setOnClickListener {
+                    if (selectedCategory != cat) {
+                        selectedCategory = cat
+                        setupCategoryChips()
+                        setupHomePages(allApps)
+                    }
+                }
+            }
+            val params = android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            params.setMargins(0, 0, dp(8), 0)
+            binding.categoryChips.addView(chip, params)
         }
     }
 
@@ -476,7 +546,8 @@ class LauncherActivity : AppCompatActivity() {
                     AppInfo(
                         it.loadLabel(pm).toString(),
                         pkg,
-                        packIcon ?: it.loadIcon(pm)
+                        packIcon ?: it.loadIcon(pm),
+                        it.activityInfo.name
                     )
                 }
             }.sortedBy { it.label.lowercase() }
@@ -496,9 +567,12 @@ class LauncherActivity : AppCompatActivity() {
      *  "Quick apps" (sirf pehli 12) khatam — baqi apps bhi home par hain.
      *  Drawer (neeche appList + search) wesa hi hai. */
     private fun setupHomePages(apps: List<AppInfo>) {
+        // Step 2: category chip chuni ho to sirf us category ki apps.
+        // Ring ko hamesha saari apps milti hain (loadApps mein setApps).
+        val shown = AppCategories.appsIn(this, selectedCategory, apps)
         val cols = LauncherPrefs.getGridCols(this)
         val perPage = cols * 3
-        val pages = if (apps.isEmpty()) emptyList() else apps.chunked(perPage)
+        val pages = if (shown.isEmpty()) emptyList() else shown.chunked(perPage)
         homePageCount = pages.size
         if (binding.homePager.currentItem >= pages.size) {
             binding.homePager.setCurrentItem(0, false)
@@ -622,10 +696,11 @@ class LauncherActivity : AppCompatActivity() {
     ) {
         val ctx = cell.context
         val sizePx = (LauncherPrefs.getIconSizeDp(ctx) * cell.resources.displayMetrics.density).toInt()
-        icon.setImageDrawable(IconHelper.processIcon(ctx, app.icon, sizePx))
+        // Step 2: WidgetPolish — icon override, dynamic icon, themed tint.
+        icon.setImageDrawable(WidgetPolish.displayIcon(ctx, app, sizePx))
         icon.layoutParams.width = sizePx
         icon.layoutParams.height = sizePx
-        name.text = app.label
+        name.text = WidgetPolish.displayLabel(ctx, app.packageName, app.label)
         name.visibility = if (LauncherPrefs.labelsOn(ctx)) View.VISIBLE else View.GONE
         FontHelper.applyTo(name)
         // v0.1.7 badges: unread count, amber dot.
@@ -680,48 +755,119 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun showAppActions(app: AppInfo) {
         val canHide = app.packageName != packageName
-        val options = if (canHide) {
-            arrayOf(
-                getString(R.string.action_open),
-                getString(R.string.action_folder),
-                getString(R.string.action_uninstall),
-                getString(R.string.action_info),
-                getString(R.string.hide_app)
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items.add(getString(R.string.action_open) to { launchApp(app) })
+        items.add(getString(R.string.action_folder) to { showAddToFolderDialog(app) })
+        items.add(getString(R.string.action_uninstall) to {
+            val intent = Intent(
+                Intent.ACTION_DELETE,
+                Uri.parse("package:${app.packageName}")
             )
-        } else {
-            arrayOf(
-                getString(R.string.action_open),
-                getString(R.string.action_folder),
-                getString(R.string.action_uninstall),
-                getString(R.string.action_info)
+            startActivity(intent)
+        })
+        items.add(getString(R.string.action_info) to {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${app.packageName}")
             )
+            startActivity(intent)
+        })
+        if (canHide) {
+            items.add(getString(R.string.hide_app) to {
+                LauncherPrefs.hideApp(this, app.packageName)
+                Toast.makeText(this, getString(R.string.app_hidden, app.label), Toast.LENGTH_SHORT).show()
+                loadApps()
+            })
+        }
+        // Step 2: naam badlo, icon badlo, category badlo.
+        items.add(getString(R.string.action_rename) to { showRenameDialog(app) })
+        items.add(getString(R.string.action_icon) to { showIconOverrideDialog(app) })
+        items.add(getString(R.string.action_category) to { showCategoryDialog(app) })
+        val names = items.map { it.first }.toTypedArray()
+        DialogHelper.builder(this)
+            .setTitle(app.label)
+            .setItems(names) { _, which -> items[which].second() }
+            .show()
+    }
+
+    /** Step 2: app ka naam badlo (sirf launcher mein dikhta hai). */
+    private fun showRenameDialog(app: AppInfo) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.action_rename)
+            setText(WidgetPolish.displayLabel(this@LauncherActivity, app.packageName, app.label))
         }
         DialogHelper.builder(this)
             .setTitle(app.label)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> launchApp(app)
-                    1 -> showAddToFolderDialog(app)
-                    2 -> {
-                        val intent = Intent(
-                            Intent.ACTION_DELETE,
-                            Uri.parse("package:${app.packageName}")
-                        )
-                        startActivity(intent)
-                    }
-                    3 -> {
-                        val intent = Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${app.packageName}")
-                        )
-                        startActivity(intent)
-                    }
-                    4 -> {
-                        LauncherPrefs.hideApp(this, app.packageName)
-                        Toast.makeText(this, getString(R.string.app_hidden, app.label), Toast.LENGTH_SHORT).show()
-                        loadApps()
-                    }
+            .setView(input)
+            .setPositiveButton("Badlo") { _, _ ->
+                WidgetPolish.setLabel(this, app.packageName, input.text.toString())
+                loadApps()
+            }
+            .setNegativeButton("Radd karein", null)
+            .show()
+    }
+
+    /** Step 2: is app ka icon installed pack se badlo, ya system icon wapas. */
+    private fun showIconOverrideDialog(app: AppInfo) {
+        val packs = IconPackManager.installedPacks(this)
+        if (packs.isEmpty()) {
+            Toast.makeText(this, R.string.icon_pack_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = packs.map { it.label }.toTypedArray()
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.action_icon))
+            .setItems(names) { _, which ->
+                val packPkg = packs[which].packageName
+                val mapping = IconPackManager.loadMapping(this, packPkg)
+                val component = ComponentName(app.packageName, app.activityName)
+                val icon = IconPackManager.packIcon(this, packPkg, mapping, component)
+                if (icon == null) {
+                    Toast.makeText(this, R.string.icon_not_in_pack, Toast.LENGTH_SHORT).show()
+                    return@setItems
                 }
+                WidgetPolish.setIconOverride(this, app.packageName, packPkg, app.activityName)
+                loadApps()
+            }
+            .setNeutralButton(getString(R.string.icon_reset)) { _, _ ->
+                WidgetPolish.setIconOverride(this, app.packageName, "", "")
+                loadApps()
+            }
+            .show()
+    }
+
+    /** Step 2: app ko aik category se doosri mein le jao, ya nayi category banao. */
+    private fun showCategoryDialog(app: AppInfo) {
+        val cats = AppCategories.allCategories(this)
+        val current = AppCategories.categoryOf(this, app.packageName)
+        val currentIdx = cats.indexOf(current).coerceAtLeast(0)
+        val names = (cats + getString(R.string.category_new)).toTypedArray()
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.action_category))
+            .setSingleChoiceItems(names, currentIdx) { dialog, which ->
+                if (which == cats.size) {
+                    val input = EditText(this).apply {
+                        hint = getString(R.string.category_name_hint)
+                    }
+                    DialogHelper.builder(this)
+                        .setTitle(getString(R.string.category_new))
+                        .setView(input)
+                        .setPositiveButton("Banao") { _, _ ->
+                            val name = input.text.toString().trim()
+                            if (name.isNotEmpty() && AppCategories.addCategory(this, name)) {
+                                AppCategories.moveApp(this, app.packageName, name)
+                                Toast.makeText(this, R.string.category_moved, Toast.LENGTH_SHORT).show()
+                                loadApps()
+                            }
+                        }
+                        .setNegativeButton("Radd karein", null)
+                        .show()
+                } else {
+                    AppCategories.moveApp(this, app.packageName, cats[which])
+                    Toast.makeText(this, R.string.category_moved, Toast.LENGTH_SHORT).show()
+                    loadApps()
+                }
+                dialog.dismiss()
             }
             .show()
     }
@@ -826,14 +972,43 @@ class LauncherActivity : AppCompatActivity() {
     private fun widgetPrefs() = getSharedPreferences("raees_launcher", Context.MODE_PRIVATE)
 
     private fun addWidgetView(view: android.appwidget.AppWidgetHostView, widgetId: Int) {
-        view.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        view.minimumHeight = 160
+        applyWidgetSize(view, widgetId)
+        view.setOnLongClickListener {
+            showWidgetSizeDialog(widgetId, view)
+            true
+        }
         binding.widgetContainer.addView(view)
         saveWidgetId(widgetId)
         Toast.makeText(this, R.string.widget_added, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Widget polish (Step 2): save hua size lagao (Chhota 120dp, Bara 260dp, Normal wrap). */
+    private fun applyWidgetSize(view: android.appwidget.AppWidgetHostView, widgetId: Int) {
+        val heightDp = WidgetPolish.widgetHeightDp(this, widgetId)
+        view.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            if (heightDp > 0) (heightDp * resources.displayMetrics.density).toInt()
+            else ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        view.minimumHeight = 160
+    }
+
+    /** Widget par long-press: size badlo (Chhota / Normal / Bara). */
+    private fun showWidgetSizeDialog(widgetId: Int, view: android.appwidget.AppWidgetHostView) {
+        val sizes = arrayOf(
+            getString(R.string.widget_size_small),
+            getString(R.string.widget_size_normal),
+            getString(R.string.widget_size_large)
+        )
+        val current = WidgetPolish.widgetSize(this, widgetId)
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.widget_size_title))
+            .setSingleChoiceItems(sizes, current) { dialog, which ->
+                WidgetPolish.setWidgetSize(this, widgetId, which)
+                applyWidgetSize(view, widgetId)
+                dialog.dismiss()
+            }
+            .show()
     }
 
     private fun saveWidgetId(widgetId: Int) {
@@ -857,11 +1032,11 @@ class LauncherActivity : AppCompatActivity() {
         for (id in getSavedWidgetIds()) {
             val view = widgetHelper.createView(id)
             if (view != null) {
-                view.layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-                view.minimumHeight = 160
+                applyWidgetSize(view, id)
+                view.setOnLongClickListener {
+                    showWidgetSizeDialog(id, view)
+                    true
+                }
                 binding.widgetContainer.addView(view)
             }
         }
@@ -943,6 +1118,23 @@ class LauncherActivity : AppCompatActivity() {
 
     // ---------------- v0.1.7 launcher settings ----------------
 
+    /** One-tap theme dialog (Step 2): aik tap mein icons, rang, font, wallpaper. */
+    private fun showThemeDialog() {
+        val names = ThemeEngine.THEMES.map { getString(it.labelRes) }.toTypedArray()
+        val current = ThemeEngine.THEMES
+            .indexOfFirst { it.id == ThemeEngine.currentThemeId(this) }
+            .coerceAtLeast(0)
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.theme_title))
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                ThemeEngine.applyTheme(this, ThemeEngine.THEMES[which].id)
+                Toast.makeText(this, R.string.theme_applied, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                recreate()
+            }
+            .show()
+    }
+
     /** Launcher settings dialog: icon pack, theme, font, grid, hide, badges, wallpaper. */
     private fun showLauncherSettingsDialog() {
         val layout = android.widget.LinearLayout(this).apply {
@@ -959,6 +1151,8 @@ class LauncherActivity : AppCompatActivity() {
             }
         }
         actionButton(getString(R.string.icon_pack_title)) { showIconPackDialog() }
+        // Step 2 (v0.1.9): one-tap theme (Hybrid / Classic / Emerald).
+        actionButton(getString(R.string.theme_title)) { showThemeDialog() }
         // Stage 3 Step 1: reactor settings (rang, size, pulse rings, raftaar).
         actionButton(getString(R.string.reactor_settings_title)) { showReactorSettingsDialog() }
         actionButton(getString(R.string.accent_title)) {
@@ -966,12 +1160,14 @@ class LauncherActivity : AppCompatActivity() {
                 getString(R.string.accent_cyan),
                 getString(R.string.accent_amber),
                 getString(R.string.accent_emerald),
-                getString(R.string.accent_crimson)
+                getString(R.string.accent_crimson),
+                getString(R.string.accent_gold)
             )
             val current = when (LauncherPrefs.getAccent(this)) {
                 LauncherPrefs.ACCENT_AMBER -> 1
                 LauncherPrefs.ACCENT_EMERALD -> 2
                 LauncherPrefs.ACCENT_CRIMSON -> 3
+                LauncherPrefs.ACCENT_GOLD -> 4
                 else -> 0
             }
             DialogHelper.builder(this)
@@ -981,6 +1177,7 @@ class LauncherActivity : AppCompatActivity() {
                         1 -> LauncherPrefs.ACCENT_AMBER
                         2 -> LauncherPrefs.ACCENT_EMERALD
                         3 -> LauncherPrefs.ACCENT_CRIMSON
+                        4 -> LauncherPrefs.ACCENT_GOLD
                         else -> LauncherPrefs.ACCENT_CYAN
                     }
                     LauncherPrefs.setAccent(this, pick)
@@ -1099,11 +1296,13 @@ class LauncherActivity : AppCompatActivity() {
             val colors = arrayOf(
                 getString(R.string.reactor_color_cyan),
                 getString(R.string.reactor_color_amber),
-                getString(R.string.reactor_color_green)
+                getString(R.string.reactor_color_green),
+                getString(R.string.reactor_color_gold)
             )
             val current = when (ReactorSettings.getAccent(this)) {
                 ReactorSettings.ACCENT_AMBER -> 1
                 ReactorSettings.ACCENT_GREEN -> 2
+                ReactorSettings.ACCENT_GOLD -> 3
                 else -> 0
             }
             DialogHelper.builder(this)
@@ -1112,6 +1311,7 @@ class LauncherActivity : AppCompatActivity() {
                     val pick = when (which) {
                         1 -> ReactorSettings.ACCENT_AMBER
                         2 -> ReactorSettings.ACCENT_GREEN
+                        3 -> ReactorSettings.ACCENT_GOLD
                         else -> ReactorSettings.ACCENT_CYAN
                     }
                     ReactorSettings.setAccent(this, pick)

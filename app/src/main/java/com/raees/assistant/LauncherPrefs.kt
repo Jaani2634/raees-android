@@ -24,6 +24,8 @@ object LauncherPrefs {
     const val ACCENT_AMBER = "amber"
     const val ACCENT_EMERALD = "emerald"
     const val ACCENT_CRIMSON = "crimson"
+    // Step 2 (v0.1.9) Hybrid theme: gold accent.
+    const val ACCENT_GOLD = "gold"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -41,6 +43,7 @@ object LauncherPrefs {
             ACCENT_AMBER -> android.graphics.Color.parseColor("#FFB300")
             ACCENT_EMERALD -> android.graphics.Color.parseColor("#00E676")
             ACCENT_CRIMSON -> android.graphics.Color.parseColor("#FF1744")
+            ACCENT_GOLD -> android.graphics.Color.parseColor("#D4AF37")
             else -> android.graphics.Color.parseColor("#00E5FF")
         }
     }
