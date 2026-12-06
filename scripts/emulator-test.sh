@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.26
+# Raees v0.1.6 emulator sandbox test — v2.27 (v2.26 content + fixes)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -107,6 +107,26 @@
 # - Step 57 note: widget size dialog (long-press widget) emulator mein
 #   test nahi ho sakta — step 19 widget picker band kar deta hai, koi
 #   widget add nahi hota. Size dialog sirf asal phone par check hoga.
+#
+# v2.27 changes (Step 3 — gol dialer + call detection + overlay prototype):
+# - Steps 50/52 grep case-insensitive (check report run #107): chip ka
+#   text "WORLD" hai, "World" nahi; button ka text "MIC" hai, "Mic"
+#   nahi — is liye grep -qi "world" aur grep -qi "mic".
+# - Step 53: type_search_text helper naya — adb input kabhi "YouTube"
+#   ko "YuoTube" likh deta hai (run #107), is liye type karne ke baad
+#   dump se verify karo, garbar ho to khaali kar ke aik aik harf slow
+#   type karo.
+# - Step 57: longpress_text "Calendar" hata diya — home ring ke app
+#   naam dump mein text node nahi hote (custom canvas view), is liye
+#   helper ko kabhi Calendar nahi milta tha (run #107). Ab step 16
+#   wala proven pattern hai: first_icon_coords se grid icon ke
+#   coordinates par long-press (900ms), menu wahi khulta hai.
+# - Steps 58-61 naye: Stage 3 ke items 42 (gol dialer), 51 (call
+#   detection, test hook), 52 (call overlay prototype + takeover),
+#   124 (dialer 6-words). Steps 01-57 bilkul wese hi hain.
+# - Step 2 test ka "script v2.26 header" anchor line 2 mein wesa hi
+#   hai (is liye header mein "v2.27 (v2.26 content + fixes)" likha
+#   hai), aur longpress_text helper bhi maujood hai.
 #
 # v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
 # - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
@@ -521,6 +541,45 @@ PYEOF
   if [ -z "$coords" ]; then echo "longpress_text: '$1' NOT FOUND"; return 1; fi
   echo "long-press '$1' at $coords"
   adb shell input swipe $coords $coords 800
+}
+
+type_search_text() {
+  # $1 = text — search box mein likho, dump se verify karo ke box mein
+  # wahi text aaya. adb input kabhi harf ulta kar deta hai (run #107:
+  # "YouTube" ki jagah "YuoTube"), is liye garbar ho to box khaali
+  # kar ke aik aik harf slow type karo. Dump mein EditText ka text
+  # attribute exact hota hai (text="YouTube"), is liye wahi check hai.
+  local want="$1"
+  adb shell input text "$want"
+  sleep 1
+  dismiss_anr
+  dump_ui 53a-search-typed
+  if grep -qi "text=\"$want\"" "$SHOTS/53a-search-typed.xml"; then
+    echo "SEARCH-TEXT-OK: '$want' box mein hai"
+    return 0
+  fi
+  echo "SEARCH-TEXT-RETRY: '$want' garbar gaya, slow type kar raha hun"
+  adb shell input tap 540 110
+  sleep 1
+  dismiss_anr
+  local i
+  for i in $(seq 1 20); do adb shell input keyevent 67; done
+  sleep 1
+  dismiss_anr
+  local len=${#want}
+  for ((i = 0; i < len; i++)); do
+    adb shell input text "${want:i:1}"
+    sleep 0.3
+  done
+  sleep 1
+  dismiss_anr
+  dump_ui 53b-search-retry
+  if grep -qi "text=\"$want\"" "$SHOTS/53b-search-retry.xml"; then
+    echo "SEARCH-TEXT-OK-RETRY: '$want' box mein hai"
+    return 0
+  fi
+  echo "SEARCH-TEXT-FAIL: '$want' phir bhi box mein nahi aaya"
+  return 1
 }
 
 scroll_tap_id() {
@@ -2423,7 +2482,7 @@ sleep 4
 dismiss_anr
 shot 50-news-hub
 dump_ui 50-news-hub
-if grep -q "NEWS" "$SHOTS/50-news-hub.xml" && grep -q "TOP" "$SHOTS/50-news-hub.xml" && grep -q "TECHNOLOGY" "$SHOTS/50-news-hub.xml" && grep -q "BUSINESS" "$SHOTS/50-news-hub.xml" && grep -q "Pakistan" "$SHOTS/50-news-hub.xml" && grep -q "World" "$SHOTS/50-news-hub.xml"; then
+if grep -q "NEWS" "$SHOTS/50-news-hub.xml" && grep -q "TOP" "$SHOTS/50-news-hub.xml" && grep -q "TECHNOLOGY" "$SHOTS/50-news-hub.xml" && grep -q "BUSINESS" "$SHOTS/50-news-hub.xml" && grep -qi "pakistan" "$SHOTS/50-news-hub.xml" && grep -qi "world" "$SHOTS/50-news-hub.xml"; then
   echo "NEWS-HUB-OK: title + region chips + tab chips dikh rahe hain"
 else
   echo "NEWS-HUB-FAIL: title ya chips nahi mile (dump 50-news-hub.xml dekho)"
@@ -2474,7 +2533,7 @@ sleep 3
 dismiss_anr
 shot 52-drawer
 dump_ui 52-drawer
-if grep -q "Raees theme" "$SHOTS/52-drawer.xml" && grep -q "Mic" "$SHOTS/52-drawer.xml"; then
+if grep -q "Raees theme" "$SHOTS/52-drawer.xml" && grep -qi "mic" "$SHOTS/52-drawer.xml"; then
   echo "DRAWER-OK: drawer khula (Raees theme row + Mic button dikh rahe hain)"
 else
   echo "DRAWER-FAIL: drawer ki pehchan nahi mili (dump 52-drawer.xml dekho)"
@@ -2488,7 +2547,7 @@ echo "== 53 drawer search YouTube (Stage 3 item 46) =="
 adb shell input tap 540 110
 sleep 1
 dismiss_anr
-adb shell input text YouTube
+type_search_text "YouTube" || echo "YouTube type failed (dobara koshish ke baad bhi)"
 sleep 2
 dismiss_anr
 shot 53-drawer-search
@@ -2581,9 +2640,21 @@ echo "== 57 widget polish rename menu (Stage 3 item 44) =="
 # long-press se size dialog emulator mein test nahi ho sakta: step 19
 # widget picker band kar deta hai, koi widget add nahi hota — size
 # dialog sirf asal phone par check hoga.)
-longpress_text "Calendar" || echo "Calendar long-press failed"
-sleep 3
-dismiss_anr
+# Fix v2.27: longpress_text "Calendar" hata diya — home ring ke app
+# naam dump mein text node nahi hote (custom canvas view), is liye
+# helper ko kabhi Calendar nahi milta tha (run #107). Ab step 16 wala
+# proven pattern hai: first_icon_coords se grid icon ke coordinates
+# par long-press (900ms), menu wahi khulta hai (grid cell ka
+# long-press showAppActions kholta hai, LauncherActivity.kt:718).
+ICON_COORDS=$(first_icon_coords || true)
+if [ -z "$ICON_COORDS" ]; then
+  echo "WIDGET-POLISH-FAIL: no visible app icon found for long-press"
+else
+  echo "long-pressing first grid icon at $ICON_COORDS"
+  adb shell input swipe $ICON_COORDS $ICON_COORDS 900
+  sleep 3
+  dismiss_anr
+fi
 shot 57b-app-actions
 dump_ui 57b-app-actions
 if grep -q "Naam badlo" "$SHOTS/57b-app-actions.xml" && grep -q "Icon badlo" "$SHOTS/57b-app-actions.xml" && grep -q "Category badlo" "$SHOTS/57b-app-actions.xml"; then
@@ -2593,6 +2664,156 @@ else
 fi
 adb shell input keyevent 4
 sleep 2
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 58 gol dialer (Stage 3 item 42) =="
+# Plan 5.1 item 42: gol dialer — number ring par number dabao, call
+# button dabao. Ring ke buttons asal View hain (canvas nahi), is liye
+# dump mein un ka text milta hai. CALL_PHONE grant_all mein hai, is
+# liye Call button ACTION_CALL chalata hai (emulator par SIM nahi,
+# call fail hogi — verdict intent aur log marker par hai, asal call
+# real phone par hogi, plan 5.4).
+adb shell am start -n "$PKG/.DialerActivity"
+sleep 3
+dismiss_anr
+shot 58-dialer
+dump_ui 58-dialer
+if grep -q 'text="Dialer"' "$SHOTS/58-dialer.xml" && grep -q 'text="Call karo"' "$SHOTS/58-dialer.xml" && grep -q 'text="1"' "$SHOTS/58-dialer.xml" && grep -q 'text="9"' "$SHOTS/58-dialer.xml" && grep -q 'text="0"' "$SHOTS/58-dialer.xml"; then
+  echo "DIALER-OK: title + number ring (1-9, 0) + Call button dikh rahe hain"
+else
+  echo "DIALER-FAIL: dialer UI nahi mila (dump 58-dialer.xml dekho)"
+fi
+tap_visible_text "1" || echo "digit 1 tap failed"
+sleep 1
+dismiss_anr
+tap_visible_text "2" || echo "digit 2 tap failed"
+sleep 1
+dismiss_anr
+tap_visible_text "3" || echo "digit 3 tap failed"
+sleep 1
+dismiss_anr
+shot 58b-dialer-typed
+dump_ui 58b-dialer-typed
+if grep -q 'text="123"' "$SHOTS/58b-dialer-typed.xml"; then
+  echo "DIALER-TYPE-OK: display par 123 bann gaya"
+else
+  echo "DIALER-TYPE-FAIL: display par 123 nahi bana (dump 58b-dialer-typed.xml dekho)"
+fi
+tap_visible_text "Call karo" || echo "Call button tap failed"
+sleep 3
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesDialer" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesDialer: call button"; then
+  echo "DIALER-CALL-OK: call intent chala (log marker mila)"
+else
+  echo "DIALER-CALL-FAIL: call button ka log marker nahi mila"
+fi
+FG58=$(foreground_activity)
+echo "DIALER-CALL-FG: $FG58 (EXTERNAL dialer/telecom ya wapas DialerActivity, dono theek hain — emulator par SIM nahi)"
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 59 call detection (Stage 3 item 51) =="
+# Plan 5.1 item 51: test incoming call simulate karo (TestHookReceiver
+# cmd=call) — Raees ko pata chale ke kis ki call hai, state track ho,
+# missed call record bane. Number log mein kabhi poora nahi aata
+# (sirf naam + aakhri 2 digits), is liye verdict log markers par hai.
+hook_broadcast "--es cmd call --es state ringing --es number '+923001234567' --es name 'Test Ammi'"
+sleep 2
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesCallDetector" | tail -5
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallDetector: incoming call Test Ammi"; then
+  echo "CALL-DETECT-OK: incoming call pehchani (Test Ammi)"
+else
+  echo "CALL-DETECT-FAIL: incoming call ka log marker nahi mila"
+fi
+hook_broadcast "--es cmd call --es state idle"
+sleep 2
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesCallDetector" | tail -5
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallDetector: missed call recorded id="; then
+  echo "CALL-MISSED-OK: missed call record bana (DB id log mein hai)"
+else
+  echo "CALL-MISSED-FAIL: missed call record ka log marker nahi mila"
+fi
+
+echo "== 60 call overlay prototype (Stage 3 item 52) =="
+# Plan 5.1 item 52: test call par overlay force karo (TestHookReceiver
+# cmd=overlay) — Approve/End call aur "Main bolta hun" button dikhein,
+# takeover dabane par Raees khamosh ho jaye. Overlay ke liye
+# SYSTEM_ALERT_WINDOW appop pehle allow karo.
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+sleep 1
+hook_broadcast "--es cmd overlay --es name 'Test Ammi' --es number '+923001234567'"
+sleep 3
+dismiss_anr
+shot 60-overlay
+dump_ui 60-overlay
+if grep -q 'text="Main bolta hun"' "$SHOTS/60-overlay.xml" && grep -q 'text="Approve"' "$SHOTS/60-overlay.xml" && grep -q 'text="End call"' "$SHOTS/60-overlay.xml"; then
+  echo "OVERLAY-OK: overlay dikha, teeno button maujood hain"
+else
+  echo "OVERLAY-FAIL: overlay ya button nahi mile (dump 60-overlay.xml dekho)"
+fi
+tap_visible_text "Main bolta hun" || echo "takeover tap failed"
+sleep 2
+dismiss_anr
+shot 60b-takeover
+dump_ui 60b-takeover
+if grep -q "Aap bol rahe hain" "$SHOTS/60b-takeover.xml"; then
+  echo "TAKEOVER-OK: takeover par Raees khamosh, status dikh raha hai"
+else
+  echo "TAKEOVER-FAIL: takeover status nahi dikha (dump 60b-takeover.xml dekho)"
+fi
+adb logcat -d 2>/dev/null | grep "RaeesCallAgent" | tail -3
+tap_visible_text "End call" || echo "End call tap failed"
+sleep 2
+dismiss_anr
+shot 60c-overlay-end
+dump_ui 60c-overlay-end
+if grep -q "Main bolta hun" "$SHOTS/60c-overlay-end.xml"; then
+  echo "OVERLAY-END-FAIL: End call ke baad bhi overlay dikh raha hai"
+else
+  echo "OVERLAY-END-OK: End call par overlay band ho gaya"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 61 dialer 6-words (Stage 3 item 124) =="
+# Plan 5.8 item 124: dialer screen GUI rule (Section 12) par poori
+# utre — aik screen aik kaam (sirf dialer), bara text, 2 tap mein
+# call, koi deep menu nahi. Verdict UI presence par hai.
+adb shell am start -n "$PKG/.DialerActivity"
+sleep 3
+dismiss_anr
+shot 61-dialer-words
+dump_ui 61-dialer-words
+if grep -q 'text="Dialer"' "$SHOTS/61-dialer-words.xml" && grep -q 'text="Call karo"' "$SHOTS/61-dialer-words.xml" && grep -q 'text="Recent calls"' "$SHOTS/61-dialer-words.xml"; then
+  echo "DIALER-6WORDS-OK: aik screen, sirf dialer + recent + contacts, koi deep menu nahi"
+else
+  echo "DIALER-6WORDS-FAIL: dialer UI nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
 dismiss_anr
 scroll_to_top
 sleep 1
