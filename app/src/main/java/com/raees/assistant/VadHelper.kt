@@ -75,7 +75,8 @@ class VadHelper(context: Context) {
         startMs = System.currentTimeMillis()
         try {
             sherpaVad?.reset()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // reset bhi Sherpa native call hai; lib na ho to Error aata hai.
         }
     }
 
@@ -108,7 +109,10 @@ class VadHelper(context: Context) {
                     val floats = FloatArray(count) { i -> samples[i] / 32768f }
                     vad.acceptWaveform(floats)
                     vad.isSpeechDetected()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // Sherpa Vad bhi native lib mangta hai; x86_64 emulator
+                    // par lib nahi, is liye Error (Exception nahi) aata hai.
+                    // Throwable pakro, warna amplitude fallback kabhi nahi chalega.
                     Log.e(TAG, "Sherpa VAD failed, amplitude par ja raha hun: ${e.message}")
                     sherpaFailed = true
                     releaseSherpa()
@@ -141,7 +145,11 @@ class VadHelper(context: Context) {
                 sampleRate = SAMPLE_RATE
             )
             Vad(appContext.assets, config).also { sherpaVad = it }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Vad(...) Sherpa native lib load karta hai; x86_64 emulator par
+            // lib nahi, is liye UnsatisfiedLinkError (Error) aata hai, jo
+            // catch (Exception) se nahi pakra jata. Throwable pakro taake
+            // amplitude fallback chale, app na mare.
             Log.e(TAG, "Sherpa VAD init failed: ${e.message}")
             sherpaFailed = true
             null

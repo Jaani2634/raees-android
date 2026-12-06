@@ -189,10 +189,13 @@ class VoskHelper(private val context: Context) {
      */
     fun startListening(keywordMode: Boolean, listener: Listener) {
         if (listening) return
+        Log.d(TAG, "RaeesCoreTap: startListening keyword=$keywordMode")
         if (!loadModel()) {
+            Log.d(TAG, "RaeesCoreTap: loadModel false, onError bhej raha hun")
             listener.onError("Offline model nahi hai")
             return
         }
+        Log.d(TAG, "RaeesCoreTap: loadModel ok, listen thread shuru")
         listening = true
         if (!keywordMode) {
             try {
@@ -265,7 +268,11 @@ class VoskHelper(private val context: Context) {
                         }
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Recognizer banana ya acceptWaveform bhi native lib mangta
+                // hai; x86_64 emulator par lib nahi, is liye Error bhi aa
+                // sakta hai (Exception nahi). Throwable pakro, warna
+                // listen thread ka uncaught Error poora process maar deta hai.
                 Log.e(TAG, "Listen failed: ${e.message}")
                 listener.onError(e.message ?: "Mic error")
             } finally {

@@ -313,6 +313,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
 
         if (intent?.getBooleanExtra("auto_listen", false) == true) {
+            Log.d("RaeesCoreTap", "onCreate: auto_listen=true, requestMicAndListen post kar raha hun")
             binding.btnListen.post { requestMicAndListen() }
         }
 
@@ -327,7 +328,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private fun safeRun(name: String, block: () -> Unit) {
         try {
             block()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Exception hi nahi, Error bhi pakro: startup block mein native
+            // lib load (Vosk/Sherpa/onnx) UnsatisfiedLinkError de sakta hai,
+            // jo Error hai. Is ka maqsad hi ye hai ke aik hissa fail ho to
+            // poori app na mare — Error ko chhor dena is maqsad ko tor deta hai.
             Log.e("RaeesStartup", "$name failed", e)
         }
     }
@@ -766,6 +771,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun requestMicAndListen() {
+        Log.d("RaeesCoreTap", "requestMicAndListen: permission check")
         val needed = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.RECORD_AUDIO)
@@ -790,7 +796,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.statusText.text = getString(R.string.status_listening)
         // Offline pehle: Vosk model ho to usi se suno, slow data par Google
         // STT ghalat sunta hai. Google sirf fallback hai, jab model na ho.
+        Log.d("RaeesCoreTap", "startVoiceSession: modelExists=${vosk?.modelExists()}, online=$isOnline")
         if (vosk?.modelExists() == true) {
+            Log.d("RaeesCoreTap", "startVoiceSession: Vosk rasta")
             startVoskListening()
         } else if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
             startGoogleListening()
@@ -850,7 +858,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
             speechRecognizer?.startListening(intent)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // createSpeechRecognizer bhi Error de sakta hai jab recognition
+            // service ya us ki native lib na ho; Throwable pakro, warna
+            // uncaught Error poora process maar deta hai.
             listening = false
             binding.waveform.setActive(false)
             showStatus(getString(R.string.err_mic), ReactorView.ReactorState.IDLE)

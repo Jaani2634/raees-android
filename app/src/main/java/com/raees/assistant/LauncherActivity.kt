@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -160,6 +161,7 @@ class LauncherActivity : AppCompatActivity() {
         binding.btnSetDefaultLauncher.setOnClickListener { requestDefaultLauncher() }
         // Stage 3 Step 1: orbital ring — core tap par assistant, app tap par app.
         binding.orbitalRing.onCoreTap = {
+            Log.d("RaeesCoreTap", "core tap: MainActivity auto_listen=true khol raha hun")
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
         }
         binding.orbitalRing.onAppTap = { app -> launchApp(app) }
