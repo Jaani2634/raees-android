@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.24
+# Raees v0.1.6 emulator sandbox test — v2.25
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -92,6 +92,20 @@
 #   core tap ke baad logcat grep (FATAL / AndroidRuntime /
 #   UnsatisfiedLinkError / MainActivity / ActivityTaskManager) taake agle
 #   run mein crash ka saboot ya na hone ka saboot dono milen.
+#
+# v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
+# - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
+#   main thread par native SIGILL (signal 4), do dafa wahi rip. APK mein
+#   x86_64 .so zero hai, ARM libs Houdini se load ho kar SIGILL deti hain;
+#   Java catch signal ko pakar nahi sakta. Fix: x86_64 par Vosk native
+#   load bilkul skip (NativeSupport guard), asal phone arm64 par unchanged.
+# - Step 47 HUD check: x86 skip ki wajah se HUD par "Ready" ki jagah
+#   "Listening…" (Google STT) ya "Mic permission not granted" (koi
+#   recognition service nahi) bhi aa sakta hai — teeno ka matlab hai
+#   MainActivity zinda hai, is liye teeno accept hain.
+# - Crash-check grep mein naye guard tags bhi (RaeesVad, RaeesWakeWord,
+#   RaeesPiper, RaeesVoiceprint, RaeesEmbed, RaeesBrain) taake skip ka
+#   saboot log mein mile.
 #
 # v2.24 changes (Step 1 fix round 5 — core tap par app 1-3s mein marta hai):
 # - Asal wajah run #96 se SABIT NAHI ho saki: crash-check sirf tail -15
@@ -2104,7 +2118,7 @@ else
   echo "CORE-TAP-LOGCAT (YouTube kis ne khola, agar khula to):"
   adb shell logcat -d -t 500 2>/dev/null | grep -i "youtube" | tail -5 || true
   echo "CORE-TAP-CRASH-CHECK (poora logcat, tail -15 cut hata diya - run #96 mein FATAL isi cut mein gum hua tha):"
-  adb shell logcat -d -t 2000 2>/dev/null | grep -iE "FATAL|AndroidRuntime|UnsatisfiedLinkError|MainActivity|ActivityTaskManager|DEBUG|libc|tombstone|signal|SIGSEGV|SIGABRT|RaeesVosk|RaeesCoreTap|RaeesStartup|RaeesCrash|app died|lowmemorykiller|am_kill" | tail -80 || true
+  adb shell logcat -d -t 2000 2>/dev/null | grep -iE "FATAL|AndroidRuntime|UnsatisfiedLinkError|MainActivity|ActivityTaskManager|DEBUG|libc|tombstone|signal|SIGSEGV|SIGABRT|RaeesVosk|RaeesCoreTap|RaeesStartup|RaeesCrash|RaeesVad|RaeesWakeWord|RaeesPiper|RaeesVoiceprint|RaeesEmbed|RaeesBrain|app died|lowmemorykiller|am_kill" | tail -80 || true
   echo "CORE-TAP-CRASH-BUFFER (logcat -b crash, FATAL yahan bhi hota hai):"
   adb shell logcat -d -b crash 2>/dev/null | tail -40 || true
   echo "CORE-TAP-CRASHLOG-FILE (CrashLog ne phone mein kya save kiya):"
@@ -2125,7 +2139,15 @@ else
     MAIN) echo "CORE-TAP-OK: core tap par assistant (MainActivity) khula" ;;
     *) echo "CORE-TAP-FAIL: core tap par MainActivity nahi khula (upar: $FG)" ;;
   esac
-  chat_has 47b-core-tap "Ready" || echo "CORE-TAP-NOTE: HUD 'Ready' dump mein nahi (listening state ho sakta hai)"
+  # Fix round 6 (v2.25): x86_64 par Vosk skip hota hai, is liye HUD par
+  # "Ready" ki jagah "Listening…" (Google STT) ya "Mic permission not
+  # granted" (koi recognition service nahi) bhi aa sakta hai — teeno ka
+  # matlab hai MainActivity zinda hai. Sirf tab NOTE jab koi bhi na ho.
+  if grep -F -q "Ready" "$SHOTS/47b-core-tap.xml" 2>/dev/null || grep -F -q "Listening" "$SHOTS/47b-core-tap.xml" 2>/dev/null || grep -F -q "Mic permission not granted" "$SHOTS/47b-core-tap.xml" 2>/dev/null; then
+    echo "CORE-TAP-HUD-OK: HUD zinda hai (Ready/Listening/Mic message)"
+  else
+    echo "CORE-TAP-NOTE: HUD 'Ready' dump mein nahi (listening state ho sakta hai)"
+  fi
   # Wapas launcher, phir app tap.
   adb shell am start -n "$PKG/.LauncherActivity"
   sleep 5
