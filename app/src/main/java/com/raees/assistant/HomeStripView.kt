@@ -53,20 +53,6 @@ class HomeStripView @JvmOverloads constructor(
         }
     }
 
-    private val batteryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
-            batteryText.text = if (percent >= 0) "$percent%" else "--"
-            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-            batteryState.text = if (charging) "Charging" else ""
-            batteryState.visibility = if (charging) VISIBLE else GONE
-        }
-    }
     private var batteryReceiverOn = false
 
     init {
@@ -157,6 +143,26 @@ class HomeStripView @JvmOverloads constructor(
         addView(batteryBox)
 
         updateDate()
+    }
+
+    // NOTE: batteryReceiver init ke BAAD aata hai, kyun ke us ka
+    // onReceive batteryText/batteryState parhta hai, jo init mein assign
+    // hote hain. Pehle ye init se pehle tha, is liye Kotlin ke
+    // definite-assignment rule se compile fail hota tha
+    // ("Variable 'batteryText' must be initialized").
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+            batteryText.text = if (percent >= 0) "$percent%" else "--"
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            batteryState.text = if (charging) "Charging" else ""
+            batteryState.visibility = if (charging) VISIBLE else GONE
+        }
     }
 
     /** Mosam set karo (LauncherActivity se, Open-Meteo ke baad). */
