@@ -38,6 +38,10 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v0.1.9 Step 3: gol dialer + call detection + overlay prototype. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
@@ -124,6 +128,12 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Step 3 (v0.1.9): gol dialer, sirf launcher tile se khulta hai. -->
+        <activity
+            android:name=".DialerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Raees Launcher: poora home screen, Jarvis wala. -->
         <activity
             android:name=".LauncherActivity"
@@ -146,6 +156,12 @@
         <!-- Hamesha sunne wali service, foreground notification ke sath. -->
         <service
             android:name=".VoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Step 3 (v0.1.9): call overlay, mic ke liye foreground service. -->
+        <service
+            android:name=".CallOverlayService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
