@@ -124,7 +124,7 @@ object WidgetPolish {
             setShadowLayer(4f, 0f, 2f, Color.BLACK)
         }
         val y = sizePx / 2f - (paint.descent() + paint.ascent()) / 2f
-        canvas.drawText(text, sizePx / 2f, y, paint)
+        canvas.drawText(text ?: "", sizePx / 2f, y, paint)
         return BitmapDrawable(context.resources, bitmap)
     }
 

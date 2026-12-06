@@ -59,7 +59,7 @@ object HybridTheme {
 
     /** Cut-corner frame: mockup ke panels jese kate hue kone. */
     fun cutCornerFrame(context: Context, borderColor: Int): Drawable =
-        CutCornerDrawable(borderColor, dp(context, 2f).toFloat(), dp(context, 14f))
+        CutCornerDrawable(borderColor, dp(context, 2f).toFloat(), dp(context, 14f).toFloat())
 
     /**
      * Kate hue konon wala frame, aik Drawable ke tor par. IconHelper

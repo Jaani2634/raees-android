@@ -94,7 +94,7 @@ class ReactorCoreEgl {
                 EGL14.eglTerminate(disp)
                 return false
             }
-            val surf = EGL14.eglCreateWindowSurface(disp, config, surface, null)
+            val surf = EGL14.eglCreateWindowSurface(disp, config, surface, null, 0)
             if (surf == null || surf === EGL14.EGL_NO_SURFACE) {
                 Log.w(TAG, "EGL window surface nahi bani")
                 EGL14.eglDestroyContext(disp, ctx)
