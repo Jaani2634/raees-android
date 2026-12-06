@@ -159,7 +159,7 @@ class CallDetector private constructor(private val appContext: Context) {
             TelephonyManager.CALL_STATE_RINGING -> {
                 ringingNumber = number
                 ringingName = nameOverride?.takeIf { it.isNotBlank() }
-                    ?: lookupContactName(number)
+                    ?: lookupContactName(appContext, number)
                 ringingSince = now
                 answered = false
                 offhookSince = 0L

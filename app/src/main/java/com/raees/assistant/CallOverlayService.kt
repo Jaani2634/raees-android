@@ -208,7 +208,7 @@ class CallOverlayService : Service() {
             textSize = 14f
             setPadding(0, 0, 0, dp(8))
         }
-        FontHelper.applyTo(statusTv)
+        statusTv?.let { FontHelper.applyTo(it) }
         column.addView(statusTv)
 
         transcriptTv = TextView(this).apply {
@@ -216,7 +216,7 @@ class CallOverlayService : Service() {
             setTextColor(HybridTheme.TEXT)
             textSize = 14f
         }
-        FontHelper.applyTo(transcriptTv)
+        transcriptTv?.let { FontHelper.applyTo(it) }
         transcriptScroll = ScrollView(this).apply {
             addView(transcriptTv)
             val params = LinearLayout.LayoutParams(
@@ -243,7 +243,7 @@ class CallOverlayService : Service() {
                 approveCall()
             }
         }
-        FontHelper.applyTo(approveBtn)
+        approveBtn?.let { FontHelper.applyTo(it) }
         val approveParams = LinearLayout.LayoutParams(0, dp(52), 1f)
         approveParams.setMargins(0, 0, dp(8), 0)
         buttonsRow.addView(approveBtn, approveParams)
@@ -276,7 +276,7 @@ class CallOverlayService : Service() {
                 applyTakeover()
             }
         }
-        FontHelper.applyTo(takeoverBtn)
+        takeoverBtn?.let { FontHelper.applyTo(it) }
         val takeoverParams = LinearLayout.LayoutParams(0, dp(52), 1f)
         buttonsRow.addView(takeoverBtn, takeoverParams)
         column.addView(buttonsRow)

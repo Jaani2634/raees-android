@@ -204,7 +204,7 @@ object CallAgent {
             try {
                 state = State.THINKING
                 val ctx = appContext ?: return@Thread
-                val reply = OfflineBrain.reply(ctx, text, emptyList())
+                val reply = LiteBrain.reply(ctx, text, emptyList())
                 Log.d(TAG, "reply: $reply")
                 CallOverlayService.addTranscript("Raees: $reply")
                 mainHandler.post { speakReply(reply) }
