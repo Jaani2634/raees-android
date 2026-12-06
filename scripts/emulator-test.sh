@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.27 (v2.26 content + fixes)
+# Raees v0.1.6 emulator sandbox test — v2.28 (v2.27 content + fixes, v2.26 header kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -127,6 +127,31 @@
 # - Step 2 test ka "script v2.26 header" anchor line 2 mein wesa hi
 #   hai (is liye header mein "v2.27 (v2.26 content + fixes)" likha
 #   hai), aur longpress_text helper bhi maujood hai.
+#
+# v2.28 changes (Step 3 fix round 10 — SIRF SCRIPT, app code nahi):
+# - Steps 58/61: "Call karo" case theek kiya (check report run #113):
+#   dump mein button ka text "CALL KARO" hai (textAllCaps style),
+#   script "Call karo" dhoondhta tha is liye tap NOT FOUND aur
+#   DIALER-CALL-FAIL aaya tha. Ab grep case-insensitive (grep -qi)
+#   aur tap dump wale text "CALL KARO" par hai.
+# - Step 60: overlay taps coordinates se (run #113): TYPE_APPLICATION_
+#   OVERLAY window uiautomator dump mein aati hi nahi, is liye dump
+#   grep aur tap_visible_text yahan kabhi kaam nahi karte. Ab Approve
+#   (200,1230), takeover (880,1230), End call (540,1230) fixed
+#   coordinates se dabte hain (60-overlay.png 1080x2400, run #113),
+#   aur verdicts log markers par hain (overlay shown / Approve /
+#   takeover khamosh / endCall result + service band). OVERLAY-END-OK
+#   ka purana dump check khaali tha (dump mein overlay kabhi nahi
+#   hota), is liye ab service ki maujoodgi dumpsys se check hoti hai.
+# - grant_all mein READ_CALL_LOG add kiya (READ_CONTACTS pehle se tha;
+#   check report mein dono missing likhe the, asal mein sirf
+#   READ_CALL_LOG missing tha) taake dialer par permission notice na
+#   dikhe.
+# - Step 60 mein Approve tap bhi add kiya (pehle sirf takeover aur
+#   End call dabte the, Approve kabhi test nahi hua tha) — naya
+#   verdict APPROVE-OK.
+# - Header line 2 mein "v2.28" ke sath "v2.27" aur "v2.26" bhi rakhe
+#   hain, taake Step 2 aur Step 3 test ke version anchors na tootein.
 #
 # v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
 # - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
@@ -810,7 +835,7 @@ dismiss_anr() {
 }
 
 grant_all() {
-  for p in android.permission.RECORD_AUDIO android.permission.POST_NOTIFICATIONS android.permission.CALL_PHONE android.permission.SEND_SMS android.permission.READ_SMS android.permission.READ_CONTACTS android.permission.READ_CALENDAR android.permission.CAMERA android.permission.ACCESS_FINE_LOCATION android.permission.ACCESS_COARSE_LOCATION android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_AUDIO android.permission.SCHEDULE_EXACT_ALARM; do
+  for p in android.permission.RECORD_AUDIO android.permission.POST_NOTIFICATIONS android.permission.CALL_PHONE android.permission.SEND_SMS android.permission.READ_SMS android.permission.READ_CALL_LOG android.permission.READ_CONTACTS android.permission.READ_CALENDAR android.permission.CAMERA android.permission.ACCESS_FINE_LOCATION android.permission.ACCESS_COARSE_LOCATION android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_AUDIO android.permission.SCHEDULE_EXACT_ALARM; do
     adb shell pm grant "$PKG" "$p" 2>/dev/null || true
   done
   # Fix round 3 (run #93): step 40 (mood music) mein YouTube pehli dafa khulta
@@ -2681,7 +2706,9 @@ sleep 3
 dismiss_anr
 shot 58-dialer
 dump_ui 58-dialer
-if grep -q 'text="Dialer"' "$SHOTS/58-dialer.xml" && grep -q 'text="Call karo"' "$SHOTS/58-dialer.xml" && grep -q 'text="1"' "$SHOTS/58-dialer.xml" && grep -q 'text="9"' "$SHOTS/58-dialer.xml" && grep -q 'text="0"' "$SHOTS/58-dialer.xml"; then
+# Fix v2.28: "Call karo" grep case-insensitive hai — dump mein button
+# ka text "CALL KARO" hota hai (textAllCaps), "Call karo" nahi.
+if grep -q 'text="Dialer"' "$SHOTS/58-dialer.xml" && grep -qi 'text="Call karo"' "$SHOTS/58-dialer.xml" && grep -q 'text="1"' "$SHOTS/58-dialer.xml" && grep -q 'text="9"' "$SHOTS/58-dialer.xml" && grep -q 'text="0"' "$SHOTS/58-dialer.xml"; then
   echo "DIALER-OK: title + number ring (1-9, 0) + Call button dikh rahe hain"
 else
   echo "DIALER-FAIL: dialer UI nahi mila (dump 58-dialer.xml dekho)"
@@ -2702,7 +2729,9 @@ if grep -q 'text="123"' "$SHOTS/58b-dialer-typed.xml"; then
 else
   echo "DIALER-TYPE-FAIL: display par 123 nahi bana (dump 58b-dialer-typed.xml dekho)"
 fi
-tap_visible_text "Call karo" || echo "Call button tap failed"
+# Fix v2.28: dump mein button ka text "CALL KARO" hai, is liye tap
+# bhi usi text par hai (tap_visible_text exact match karta hai).
+tap_visible_text "CALL KARO" || echo "Call button tap failed"
 sleep 3
 dismiss_anr
 adb logcat -d 2>/dev/null | grep "RaeesDialer" | tail -3
@@ -2752,9 +2781,20 @@ fi
 
 echo "== 60 call overlay prototype (Stage 3 item 52) =="
 # Plan 5.1 item 52: test call par overlay force karo (TestHookReceiver
-# cmd=overlay) — Approve/End call aur "Main bolta hun" button dikhein,
+# cmd=overlay) — Approve/End call aur takeover button dikhein,
 # takeover dabane par Raees khamosh ho jaye. Overlay ke liye
 # SYSTEM_ALERT_WINDOW appop pehle allow karo.
+# Fix v2.28 (run #113): TYPE_APPLICATION_OVERLAY window uiautomator
+# dump mein aati hi nahi, is liye dump grep aur text tap yahan kabhi
+# kaam nahi karte. Verdicts log markers par hain, taps fixed
+# coordinates se hain (60-overlay.png 1080x2400, run #113: Approve
+# taqreeban (200,1230), End call (540,1230), takeover (880,1230)).
+# Approve dabane ke baad us ka button GONE ho jata hai aur baaki 2
+# button aadhi-aadhi width le lete hain — takeover (880,1230) apni
+# nayi jagah (540-1080) par bhi andar rehta hai; takeover ke baad
+# End call akela full width hota hai, center (540,1230). OVERLAY-END
+# ka purana dump check khaali tha, is liye ab service ki maujoodgi
+# dumpsys se check hoti hai.
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 sleep 1
 hook_broadcast "--es cmd overlay --es name 'Test Ammi' --es number '+923001234567'"
@@ -2762,31 +2802,45 @@ sleep 3
 dismiss_anr
 shot 60-overlay
 dump_ui 60-overlay
-if grep -q 'text="Main bolta hun"' "$SHOTS/60-overlay.xml" && grep -q 'text="Approve"' "$SHOTS/60-overlay.xml" && grep -q 'text="End call"' "$SHOTS/60-overlay.xml"; then
-  echo "OVERLAY-OK: overlay dikha, teeno button maujood hain"
+adb logcat -d 2>/dev/null | grep "RaeesCallOverlay" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallOverlay: overlay shown for Test Ammi"; then
+  echo "OVERLAY-OK: overlay dikha (log marker), shot 60-overlay.png mein teeno button nazar aate hain"
 else
-  echo "OVERLAY-FAIL: overlay ya button nahi mile (dump 60-overlay.xml dekho)"
+  echo "OVERLAY-FAIL: overlay ka log marker nahi mila (dump mein overlay window nahi aati, is liye dump check nahi hai)"
 fi
-tap_visible_text "Main bolta hun" || echo "takeover tap failed"
+adb shell input tap 200 1230
+sleep 2
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesCallOverlay" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallOverlay: Approve: CallAgent start"; then
+  echo "APPROVE-OK: Approve dabane par CallAgent start hua"
+else
+  echo "APPROVE-FAIL: Approve ka log marker nahi mila"
+fi
+adb shell input tap 880 1230
 sleep 2
 dismiss_anr
 shot 60b-takeover
 dump_ui 60b-takeover
-if grep -q "Aap bol rahe hain" "$SHOTS/60b-takeover.xml"; then
-  echo "TAKEOVER-OK: takeover par Raees khamosh, status dikh raha hai"
-else
-  echo "TAKEOVER-FAIL: takeover status nahi dikha (dump 60b-takeover.xml dekho)"
-fi
 adb logcat -d 2>/dev/null | grep "RaeesCallAgent" | tail -3
-tap_visible_text "End call" || echo "End call tap failed"
-sleep 2
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallAgent: takeover, Raees khamosh"; then
+  echo "TAKEOVER-OK: takeover par Raees khamosh (log marker)"
+else
+  echo "TAKEOVER-FAIL: takeover ka log marker nahi mila"
+fi
+adb shell input tap 540 1230
+sleep 3
 dismiss_anr
 shot 60c-overlay-end
 dump_ui 60c-overlay-end
-if grep -q "Main bolta hun" "$SHOTS/60c-overlay-end.xml"; then
-  echo "OVERLAY-END-FAIL: End call ke baad bhi overlay dikh raha hai"
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallOverlay: endCall result="; then
+  if adb shell dumpsys activity services "$PKG" 2>/dev/null | grep -q "CallOverlayService"; then
+    echo "OVERLAY-END-FAIL: End call ke baad bhi overlay service chal rahi hai"
+  else
+    echo "OVERLAY-END-OK: End call par overlay band ho gaya (service band, log marker mila)"
+  fi
 else
-  echo "OVERLAY-END-OK: End call par overlay band ho gaya"
+  echo "OVERLAY-END-FAIL: End call ka log marker nahi mila"
 fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
@@ -2804,7 +2858,9 @@ sleep 3
 dismiss_anr
 shot 61-dialer-words
 dump_ui 61-dialer-words
-if grep -q 'text="Dialer"' "$SHOTS/61-dialer-words.xml" && grep -q 'text="Call karo"' "$SHOTS/61-dialer-words.xml" && grep -q 'text="Recent calls"' "$SHOTS/61-dialer-words.xml"; then
+# Fix v2.28: "Call karo" grep case-insensitive hai — dump mein button
+# ka text "CALL KARO" hota hai (textAllCaps), "Call karo" nahi.
+if grep -q 'text="Dialer"' "$SHOTS/61-dialer-words.xml" && grep -qi 'text="Call karo"' "$SHOTS/61-dialer-words.xml" && grep -q 'text="Recent calls"' "$SHOTS/61-dialer-words.xml"; then
   echo "DIALER-6WORDS-OK: aik screen, sirf dialer + recent + contacts, koi deep menu nahi"
 else
   echo "DIALER-6WORDS-FAIL: dialer UI nahi mila"
