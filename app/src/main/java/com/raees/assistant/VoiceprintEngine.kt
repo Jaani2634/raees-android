@@ -268,6 +268,12 @@ object VoiceprintEngine {
     /** Vosk speaker model se 128-dim x-vector nikalta hai. */
     private fun extractSpkVector(context: Context, pcm: ShortArray): FloatArray? {
         if (!spkSupported() || !spkModelExists(context)) return null
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: Vosk SpeakerModel native load SIGILL dega; acoustic
+            // fallback chale, kabhi Model()/SpeakerModel() na banao.
+            Log.d(TAG, "x86_64 par Vosk SpeakerModel skip, acoustic fallback")
+            return null
+        }
         val helper = VoskHelper(context)
         if (!helper.modelExists()) return null
         return try {

@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import android.util.Log
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -46,6 +47,8 @@ object EmbeddingHelper {
 
     const val DIM = 384
     const val MAX_TOKENS = 128
+
+    private const val TAG = "RaeesEmbed"
 
     const val MODEL_URL =
         "https://huggingface.co/shahidha/paraphrase-multilingual-MiniLM-L12-v2/resolve/main/model.onnx"
@@ -422,6 +425,13 @@ object EmbeddingHelper {
     private fun getSession(context: Context): OrtSession? {
         ortSession?.let { return it }
         if (sessionFailed) return null
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: ONNX Runtime native lib (arm-only) Houdini se SIGILL
+            // de sakti hai; caller keyword fallback le.
+            Log.d(TAG, "x86_64 par ONNX Runtime skip, keyword fallback")
+            sessionFailed = true
+            return null
+        }
         return try {
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions()

@@ -67,6 +67,11 @@ class WakeWordManager(private val context: Context) {
 
         /** Teenon openWakeWord files hon to hi openWakeWord chalega. */
         fun openWakeWordReady(context: Context): Boolean {
+            if (!NativeSupport.isNativeSupported) {
+                // x86_64: WakeWordEngine ONNX Runtime native lib mangta
+                // hai (arm-only) — SIGILL se bachne ke liye kabhi na chalao.
+                return false
+            }
             return modelAvailable(context, RAEES_MODEL_NAME) &&
                 modelAvailable(context, MEL_MODEL_NAME) &&
                 modelAvailable(context, EMBEDDING_MODEL_NAME)
@@ -82,7 +87,7 @@ class WakeWordManager(private val context: Context) {
 
     /** Wake word sunna mumkin hai ya nahi (koi aik rasta ho). */
     fun canListen(): Boolean {
-        return openWakeWordReady(appContext) || VoskHelper(appContext).modelExists()
+        return openWakeWordReady(appContext) || VoskHelper(appContext).isVoskUsable()
     }
 
     fun isRunning(): Boolean = running
@@ -138,7 +143,7 @@ class WakeWordManager(private val context: Context) {
         if (fallbackStarted) return
         fallbackStarted = true
         val helper = VoskHelper(appContext)
-        if (!helper.modelExists()) {
+        if (!helper.isVoskUsable()) {
             Log.e(TAG, "Vosk model bhi nahi hai, wake word sunna mumkin nahi")
             running = false
             return

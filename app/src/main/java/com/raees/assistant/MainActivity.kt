@@ -796,8 +796,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.statusText.text = getString(R.string.status_listening)
         // Offline pehle: Vosk model ho to usi se suno, slow data par Google
         // STT ghalat sunta hai. Google sirf fallback hai, jab model na ho.
-        Log.d("RaeesCoreTap", "startVoiceSession: modelExists=${vosk?.modelExists()}, online=$isOnline")
-        if (vosk?.modelExists() == true) {
+        // Fix round 6: isVoskUsable() — x86_64 emulator par Vosk native
+        // load SIGILL se process maarta hai, is liye wahan Vosk rasta
+        // bilkul na lo; online ho to Google STT, offline ho to message.
+        // Asal phone (arm64) par rasta wese hi Vosk hai.
+        Log.d("RaeesCoreTap", "startVoiceSession: modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline")
+        if (vosk?.isVoskUsable() == true) {
             Log.d("RaeesCoreTap", "startVoiceSession: Vosk rasta")
             startVoskListening()
         } else if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -834,7 +838,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 override fun onError(error: Int) {
                     listening = false
                     binding.waveform.setActive(false)
-                    if (vosk?.modelExists() == true) {
+                    if (vosk?.isVoskUsable() == true) {
                         startVoskListening()
                     } else {
                         showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
@@ -2133,7 +2137,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             stopService(Intent(this, VoiceService::class.java))
             return
         }
-        if (vosk?.modelExists() != true) {
+        if (vosk?.isVoskUsable() != true) {
             binding.switchAlwaysListen.isChecked = false
             TokenStore.setAlwaysListen(this, false)
             Toast.makeText(this, R.string.no_model, Toast.LENGTH_LONG).show()

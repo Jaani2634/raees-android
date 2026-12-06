@@ -127,6 +127,13 @@ class VadHelper(context: Context) {
     private fun getSherpaVad(): Vad? {
         sherpaVad?.let { return it }
         if (sherpaFailed) return null
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: Sherpa native lib (arm-only) Houdini se SIGILL de
+            // sakti hai; amplitude fallback hi chale, kabhi Vad() na banao.
+            Log.d(TAG, "x86_64 par Sherpa VAD skip, amplitude fallback")
+            sherpaFailed = true
+            return null
+        }
         return try {
             val modelPath = when {
                 modelExists(appContext) -> modelFile(appContext).absolutePath

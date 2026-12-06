@@ -37,6 +37,11 @@ class VoskHelper(private val context: Context) {
         const val MODEL_DIR_NAME = "vosk-model-small-en-us-0.15"
         private const val SAMPLE_RATE = 16000
         private const val TAG = "RaeesVosk"
+
+        // x86 skip ka log aik dafa: modelExists() har voice session par
+        // chalta hai, har dafa log likhna spam hoga.
+        @Volatile
+        private var x86SkipLogged = false
     }
 
     interface Listener {
@@ -64,8 +69,38 @@ class VoskHelper(private val context: Context) {
         return dir.exists() && File(dir, "am").exists() && File(dir, "conf").exists()
     }
 
+    /**
+     * Vosk chal sakta hai ya nahi: model files hon AUR device ka ABI
+     * bundled native libs (arm64-v8a / armeabi-v7a) se mile. x86_64
+     * emulator par model files maujood hain lekin libvosk sirf arm ke
+     * liye hai — Houdini translation se load ho kar SIGILL (signal 4)
+     * se process marta hai, Java catch is ko pakar nahi sakta (run #98).
+     * Is liye x86 par false: caller Google STT ya "no model" rasta le.
+     * Asal phone (arm64) par wese hi true rehta hai. modelExists()
+     * storage ka sach rehta hai (files hain ya nahi), taake download /
+     * extract rasta ghalat na ho.
+     */
+    fun isVoskUsable(): Boolean {
+        if (!NativeSupport.isNativeSupported) {
+            if (!x86SkipLogged) {
+                x86SkipLogged = true
+                Log.d(TAG, "x86_64 par native Vosk skip, isVoskUsable=false")
+            }
+            return false
+        }
+        return modelExists()
+    }
+
     private fun loadModel(): Boolean {
         if (model != null) return true
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: Model() native lib load karega jo SIGILL se marega.
+            // Yahan tak pahuncha hi nahi hona chahiye (isVoskUsable
+            // pehle hi false deta hai), lekin defense in depth: kabhi
+            // Model() na chalao, false do, HUD zinda rahe.
+            Log.d(TAG, "x86_64 par native Vosk skip")
+            return false
+        }
         if (!modelExists()) return false
         return try {
             model = Model(modelDir().absolutePath)
@@ -190,6 +225,14 @@ class VoskHelper(private val context: Context) {
     fun startListening(keywordMode: Boolean, listener: Listener) {
         if (listening) return
         Log.d(TAG, "RaeesCoreTap: startListening keyword=$keywordMode")
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: listen thread mein Recognizer() bhi native lib
+            // mangta hai — SIGILL se process marta hai. Is liye sunna
+            // shuru hi na karo, Urdu message do, HUD zinda rahe.
+            Log.d(TAG, "x86_64 par native Vosk skip, onError bhej raha hun")
+            listener.onError("Offline model is device par nahi chal sakta")
+            return
+        }
         if (!loadModel()) {
             Log.d(TAG, "RaeesCoreTap: loadModel false, onError bhej raha hun")
             listener.onError("Offline model nahi hai")

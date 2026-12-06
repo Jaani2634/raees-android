@@ -354,6 +354,12 @@ object OfflineBrain {
     private fun loadModel(context: Context): LlamaModel? {
         if (llamaModel != null) return llamaModel
         if (loading) return null
+        if (!NativeSupport.isNativeSupported) {
+            // x86_64: llama.cpp native libs (arm-only) Houdini se SIGILL
+            // de sakti hain; caller LiteBrain fallback le.
+            Log.d(TAG, "x86_64 par llama load skip, LiteBrain fallback")
+            return null
+        }
         loading = true
         return try {
             val params = ModelParameters()

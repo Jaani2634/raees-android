@@ -80,6 +80,14 @@ object PiperTtsEngine {
         }
         preparing = true
         Thread {
+            if (!NativeSupport.isNativeSupported) {
+                // x86_64: Sherpa OfflineTts native lib (arm-only) Houdini
+                // se SIGILL de sakti hai; caller system TTS fallback le.
+                Log.d(TAG, "x86_64 par Sherpa TTS skip, system TTS fallback")
+                preparing = false
+                onDone(false)
+                return@Thread
+            }
             try {
                 val ok = BundledPacks.ensureTts(context, voice)
                 if (!ok) {
