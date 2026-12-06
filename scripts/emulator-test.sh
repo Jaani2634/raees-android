@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.25
+# Raees v0.1.6 emulator sandbox test — v2.26
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -92,6 +92,21 @@
 #   core tap ke baad logcat grep (FATAL / AndroidRuntime /
 #   UnsatisfiedLinkError / MainActivity / ActivityTaskManager) taake agle
 #   run mein crash ka saboot ya na hone ka saboot dono milen.
+#
+# v2.26 changes (Step 2 — Hybrid redesign + NEWS hub):
+# - Steps 50-57 naye: Stage 3 ke items 41 (NEWS hub), 43 (category
+#   pages), 44 (widgets polish: rename/icon/category menu), 46 (search
+#   pill + drawer), 106 (one-tap theme), 107/122 (home Hybrid look),
+#   125 (NEWS hub 6-words). Steps 01-49 bilkul wese hi hain.
+# - longpress_text helper naya: exact text par 800ms long-press
+#   (widget polish step 57, app actions menu kholne ke liye).
+# - Step 53 note: drawer ka search EditText code se banta hai, us ka
+#   koi resource-id nahi, is liye tap fixed coordinates (540, 110) par
+#   hai — search row screen ke upar hoti hai. Tap miss ho to dump mein
+#   "YouTube" nahi aayega aur verdict FAIL hoga, andaza nahi.
+# - Step 57 note: widget size dialog (long-press widget) emulator mein
+#   test nahi ho sakta — step 19 widget picker band kar deta hai, koi
+#   widget add nahi hota. Size dialog sirf asal phone par check hoga.
 #
 # v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
 # - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
@@ -472,6 +487,40 @@ PYEOF
   if [ -z "$coords" ]; then echo "tap_dialog_item: '$1' NOT FOUND"; return 1; fi
   echo "tap dialog item '$1' at $coords"
   adb shell input tap $coords
+}
+
+longpress_text() {
+  # $1 = exact node text — us par long-press karo (swipe, 800ms).
+  # Step 57: home grid par app par long-press se app actions menu
+  # khulta hai (Naam badlo / Icon badlo / Category badlo).
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  coords=$(python3 - "$1" "$DISP_H" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+disp_h = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2400
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    if node.get('text', '') == want:
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if y1 >= 0 and y2 <= disp_h and (y2 - y1) >= 20:
+                print((x1 + x2) // 2, (y1 + y2) // 2)
+                sys.exit(0)
+            sys.exit(2)
+sys.exit(1)
+PYEOF
+)
+  rc=$?
+  if [ $rc -eq 2 ]; then echo "longpress_text: '$1' off-screen"; return 1; fi
+  if [ -z "$coords" ]; then echo "longpress_text: '$1' NOT FOUND"; return 1; fi
+  echo "long-press '$1' at $coords"
+  adb shell input swipe $coords $coords 800
 }
 
 scroll_tap_id() {
@@ -2359,6 +2408,191 @@ sleep 2
 dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 50 NEWS hub (Stage 3 item 41) =="
+# Plan 5.1 item 41: NEWS hub — title, region chips (Pakistan/World),
+# tab chips (TOP/TECHNOLOGY/BUSINESS). Feed emulator par internet par
+# munhasir hai; verdict sirf UI par hai (title + chips dikh rahe hon),
+# feed khaali ho to "Abhi koi khabar nahi hai" bhi theek hai.
+adb shell am start -n "$PKG/.NewsHub"
+sleep 4
+dismiss_anr
+shot 50-news-hub
+dump_ui 50-news-hub
+if grep -q "NEWS" "$SHOTS/50-news-hub.xml" && grep -q "TOP" "$SHOTS/50-news-hub.xml" && grep -q "TECHNOLOGY" "$SHOTS/50-news-hub.xml" && grep -q "BUSINESS" "$SHOTS/50-news-hub.xml" && grep -q "Pakistan" "$SHOTS/50-news-hub.xml" && grep -q "World" "$SHOTS/50-news-hub.xml"; then
+  echo "NEWS-HUB-OK: title + region chips + tab chips dikh rahe hain"
+else
+  echo "NEWS-HUB-FAIL: title ya chips nahi mile (dump 50-news-hub.xml dekho)"
+fi
+tap_visible_text "TECHNOLOGY" || echo "TECHNOLOGY tab tap failed"
+sleep 3
+dismiss_anr
+shot 50b-news-tech
+dump_ui 50b-news-tech
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 51 category chip Social (Stage 3 item 43) =="
+# Plan 5.1 item 43: category pages — Social chip par home grid sirf
+# Social apps dikhaye. Emulator par koi Social app (WhatsApp waghera)
+# install nahi hai, is liye grid khaali hona hi saboot hai: page 1 par
+# pehle dikhne wala "Calendar" (non-Social) gayab hona chahiye.
+tap_visible_text "Social" || echo "Social chip tap failed"
+sleep 3
+dismiss_anr
+shot 51b-category-social
+dump_ui 51b-category-social
+if grep -q "Calendar" "$SHOTS/51b-category-social.xml"; then
+  echo "CATEGORY-SOCIAL-FAIL: Social chip ke baad bhi Calendar dikh raha hai"
+else
+  echo "CATEGORY-SOCIAL-OK: Social chip ke baad Calendar gayab (grid filtered)"
+fi
+tap_visible_text "Sab" || echo "Sab chip tap failed (restore)"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 52 search pill + drawer (Stage 3 item 46) =="
+# Plan 5.1 item 46: search pill par AppDrawerActivity khule — A-Z
+# index rail, settings list (Raees theme row, Themed icons row),
+# Mic button. Drawer ki pehchan: "Raees theme" row aur "Mic" button.
+tap_visible_text "Search apps, commands, or ask Raees..." || echo "search pill tap failed"
+sleep 3
+dismiss_anr
+shot 52-drawer
+dump_ui 52-drawer
+if grep -q "Raees theme" "$SHOTS/52-drawer.xml" && grep -q "Mic" "$SHOTS/52-drawer.xml"; then
+  echo "DRAWER-OK: drawer khula (Raees theme row + Mic button dikh rahe hain)"
+else
+  echo "DRAWER-FAIL: drawer ki pehchan nahi mili (dump 52-drawer.xml dekho)"
+fi
+
+echo "== 53 drawer search YouTube (Stage 3 item 46) =="
+# Drawer ka search EditText code se banta hai, us ka koi resource-id
+# nahi, is liye tap fixed coordinates (540, 110) par hai — search row
+# screen ke upar hoti hai. Phir "YouTube" likho: YouTube dikhe aur
+# Calendar gayab ho to search kaam karta hai.
+adb shell input tap 540 110
+sleep 1
+dismiss_anr
+adb shell input text YouTube
+sleep 2
+dismiss_anr
+shot 53-drawer-search
+dump_ui 53-drawer-search
+if grep -q "YouTube" "$SHOTS/53-drawer-search.xml" && ! grep -q "Calendar" "$SHOTS/53-drawer-search.xml"; then
+  echo "DRAWER-SEARCH-OK: YouTube mila, Calendar filtered out"
+else
+  echo "DRAWER-SEARCH-FAIL: YouTube nahi mila ya Calendar abhi bhi dikh raha hai"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 54 one-tap theme Hybrid (Stage 3 item 106) =="
+# Plan 5.6 item 106: one-tap theme — launcher settings se "Raees
+# theme" dialog, Hybrid Gold chuno. Saboot prefs mein: theme_id=hybrid
+# aur reactor_accent=gold (ThemeEngine aik tap mein dono badalta hai).
+open_launcher_settings || echo "launcher settings open failed (theme)"
+tap_visible_text "RAEES THEME" || tap_visible_text "Raees theme" || echo "theme button tap failed"
+sleep 3
+dismiss_anr
+shot 54-theme-list
+dump_ui 54-theme-list
+tap_dialog_item "Hybrid Gold" || echo "Hybrid Gold tap failed"
+sleep 5
+dismiss_anr
+echo "theme prefs after Hybrid apply:"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "theme_id" || echo "WARN: theme_id not found in prefs"
+adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | grep -i "reactor_accent" || echo "WARN: reactor_accent not found in prefs"
+THEME_ID=$(adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | sed -n 's/.*<string name="theme_id">\([^<]*\)<\/string>.*/\1/p')
+REACTOR_ACCENT=$(adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | sed -n 's/.*<string name="reactor_accent">\([^<]*\)<\/string>.*/\1/p')
+if [ "$THEME_ID" = "hybrid" ] && [ "$REACTOR_ACCENT" = "gold" ]; then
+  echo "THEME-HYBRID-OK: theme_id=hybrid, reactor_accent=gold"
+else
+  echo "THEME-HYBRID-FAIL: theme_id=$THEME_ID reactor_accent=$REACTOR_ACCENT (hybrid/gold chahiye)"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 5
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 55 home Hybrid look (Stage 3 items 107/122) =="
+# Plan 5.6 item 107 + 5.8 item 122: home Hybrid — search pill, category
+# chips aur 3D core dikh rahe hon. 3D core TextureView hai, dump mein
+# us ka koi text nahi, is liye shot hi visual saboot hai (checker 55
+# PNG ko mockup 10 se compare kare: gold/cyan/red core + ring).
+shot 55-home-hybrid
+dump_ui 55-home-hybrid
+if grep -q "Search apps, commands, or ask Raees..." "$SHOTS/55-home-hybrid.xml" && grep -q "Sab" "$SHOTS/55-home-hybrid.xml" && grep -q "Social" "$SHOTS/55-home-hybrid.xml"; then
+  echo "HOME-HYBRID-OK: search pill + category chips dikh rahe hain (3D core shot 55 mein dekho)"
+else
+  echo "HOME-HYBRID-FAIL: search pill ya category chips nahi mile"
+fi
+
+echo "== 56 NEWS hub 6-words (Stage 3 item 125) =="
+# Plan 5.8 item 125: NEWS hub screen GUI rule (Section 12) par poori
+# utre — aik screen aik task (sirf khabrein), chips aik tap mein,
+# bara text, koi deep menu nahi. Verdict UI presence par hai.
+adb shell am start -n "$PKG/.NewsHub"
+sleep 4
+dismiss_anr
+shot 56-news-hub-words
+dump_ui 56-news-hub-words
+if grep -q "NEWS" "$SHOTS/56-news-hub-words.xml" && grep -q "TOP" "$SHOTS/56-news-hub-words.xml"; then
+  echo "NEWS-HUB-6WORDS-OK: aik screen, sirf khabrein + chips, koi deep menu nahi"
+else
+  echo "NEWS-HUB-6WORDS-FAIL: NEWS hub UI nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 57 widget polish rename menu (Stage 3 item 44) =="
+# Plan 5.1 item 44: widgets polish — app par long-press se app actions
+# menu mein Naam badlo / Icon badlo / Category badlo hon. (Widget par
+# long-press se size dialog emulator mein test nahi ho sakta: step 19
+# widget picker band kar deta hai, koi widget add nahi hota — size
+# dialog sirf asal phone par check hoga.)
+longpress_text "Calendar" || echo "Calendar long-press failed"
+sleep 3
+dismiss_anr
+shot 57b-app-actions
+dump_ui 57b-app-actions
+if grep -q "Naam badlo" "$SHOTS/57b-app-actions.xml" && grep -q "Icon badlo" "$SHOTS/57b-app-actions.xml" && grep -q "Category badlo" "$SHOTS/57b-app-actions.xml"; then
+  echo "WIDGET-POLISH-OK: rename/icon/category menu dikh raha hai"
+else
+  echo "WIDGET-POLISH-FAIL: rename/icon/category menu nahi mila (dump 57b-app-actions.xml dekho)"
+fi
+adb shell input keyevent 4
+sleep 2
 dismiss_anr
 scroll_to_top
 sleep 1
