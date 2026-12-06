@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.21
+# Raees v0.1.6 emulator sandbox test — v2.22
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -49,6 +49,28 @@
 #   se tay hoga); HUD/wallpaper par rang ka saboot shots hain (dump mein
 #   rang nahi dikhta); asal phone par ring drag aur core tap phir bhi
 #   check karne hain (plan 5.2).
+#
+# v2.22 changes (Step 1 fix round 3 — core tap hijack + focus check + step 16):
+# - Asal wajah (code se verify, report ki inference ghalat thi): due routine
+#   HabitReceiver se YouTube NAHI khol sakti — autoplay hamesha off hai
+#   (HabitEngine.setAutoPlay ka koi caller nahi) — aur core tap ke baad koi
+#   voice command bhi nahi chala (49f chat mein "Aap" ka naya message nahi).
+#   Aik hi saboot-shuda YouTube launch step 40 ka mood music hai (user ne
+#   gaana manga tha, wo by design hai). Us ka leftover task + first-launch
+#   notification permission dialog 47b ko dhak raha tha. Is liye test-side:
+#   setup mein YouTube ko POST_NOTIFICATIONS grant karo, step 47 se pehle
+#   YouTube force-stop karo, aur core tap ke baad logcat se YouTube launch
+#   ka caller note karo (agar phir bhi khule to agle round mein saboot hoga).
+# - Focus check fix: dumpsys window wala mCurrentFocus is emulator par
+#   khaali lot-ta hai (run #93: CORE-TAP-FAIL + BATTERY-TAP-FAIL dono
+#   ghalat the). Naya foreground_activity helper live UI dump se batata
+#   hai ke upar kaun hai: MAIN / LAUNCHER / EXTERNAL:<pkg> / DIALOG /
+#   UNKNOWN. Permission dialog upar ho to pehle use hata kar dobara dekho.
+# - Step 16: long-press se pehle scroll_to_top pakka karo (run #93 mein
+#   item 7 test hi nahi hua kyun ke launcher scrolled tha).
+# - Koi Kotlin file nahi badli — code gate is liye nahi lagaya ke routine
+#   wala rasta pehle se band hai (autoplay off), gate kisi na hone wale
+#   bug ko theek karta aur Stage 2 ka behavior chheerta.
 #
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
@@ -198,6 +220,35 @@ dump_ui() {
   # $1 = name; UI text dump taake dialog ka text check ho sake
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
   adb pull /sdcard/window_dump.xml "$SHOTS/$1.xml" >/dev/null 2>&1 && echo "ui dump: $1.xml" || true
+}
+
+foreground_activity() {
+  # Upar kaun hai, live UI dump se — MAIN / LAUNCHER / EXTERNAL:<pkg> /
+  # DIALOG / UNKNOWN. dumpsys window wala mCurrentFocus is emulator par
+  # khaali lot-ta hai (run #93: CORE-TAP-FAIL aur BATTERY-TAP-FAIL dono
+  # ghalat the), is liye dump hi ground truth hai. Markers run #93 ke
+  # asal dumps se verify hain: launcher mein orbitalRing/homeStrip hota
+  # hai, HUD mein "Tap the orb to speak" ya type box ka hint hota hai,
+  # bahari app ka pehla node us ka package hota hai, permission dialog ka
+  # pehla node com.google.android.permissioncontroller hota hai.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || { echo "UNKNOWN"; return 0; }
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || { echo "UNKNOWN"; return 0; }
+  python3 - <<'PYEOF'
+import re
+x = open('/tmp/dump.xml', encoding='utf-8', errors='ignore').read()
+pkgs = re.findall(r'package="([^"]+)"', x)
+root = pkgs[0] if pkgs else ''
+if root == 'com.google.android.permissioncontroller':
+    print('DIALOG')
+elif 'orbitalRing' in x or 'homeStrip' in x:
+    print('LAUNCHER')
+elif 'Tap the orb to speak' in x or 'Yahan likh kar bhejein' in x:
+    print('MAIN')
+elif root:
+    print('EXTERNAL:' + root)
+else:
+    print('UNKNOWN')
+PYEOF
 }
 
 tap_id() {
@@ -596,6 +647,12 @@ grant_all() {
   for p in android.permission.RECORD_AUDIO android.permission.POST_NOTIFICATIONS android.permission.CALL_PHONE android.permission.SEND_SMS android.permission.READ_SMS android.permission.READ_CONTACTS android.permission.READ_CALENDAR android.permission.CAMERA android.permission.ACCESS_FINE_LOCATION android.permission.ACCESS_COARSE_LOCATION android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_AUDIO android.permission.SCHEDULE_EXACT_ALARM; do
     adb shell pm grant "$PKG" "$p" 2>/dev/null || true
   done
+  # Fix round 3 (run #93): step 40 (mood music) mein YouTube pehli dafa khulta
+  # hai aur us ki first-launch notification permission dialog ("Allow YouTube
+  # to send you notifications?") baad ke steps ke foreground check ko dhak
+  # deti hai. YouTube ko POST_NOTIFICATIONS grant kar do, taake wo dialog
+  # kabhi na aaye. Best effort hai, fail ho to bhi aage barho.
+  adb shell pm grant com.google.android.youtube android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 }
 
 skip_onboarding() {
@@ -931,6 +988,11 @@ sleep 2
 echo "== 16 hide apps + unhide (v0.1.7) =="
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
+dismiss_anr
+# Fix round 3 (run #93): item 7 test hi nahi hua kyun ke launcher scrolled
+# tha aur long-press helper ko icon nahi mila. Pehle upar scroll karo.
+scroll_to_top
+sleep 1
 dismiss_anr
 ICON_COORDS=$(first_icon_coords || true)
 if [ -z "$ICON_COORDS" ]; then
@@ -1377,10 +1439,12 @@ else
   # kha jata hai (Run #50 mein 24b launcher par wapas nahi aaya tha).
   # Is liye check karo: agar foreground mein abhi bhi Raees launcher
   # nahi, to back dobara dabao. Agar launcher aa gaya to dobara nahi.
-  TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
-  echo "after first back: $TOP_FOCUS"
-  case "$TOP_FOCUS" in
-    *"$PKG"*) echo "back to launcher after first back" ;;
+  # Fix round 3: yahan bhi toota hua mCurrentFocus check tha, is liye
+  # foreground_activity (dump ground truth) se badlo.
+  FG=$(foreground_activity)
+  echo "after first back: $FG"
+  case "$FG" in
+    LAUNCHER) echo "back to launcher after first back" ;;
     *)
       echo "still in other app, pressing back again"
       adb shell input keyevent 4
@@ -1979,16 +2043,34 @@ else
   shot 47-ring-after-drag
   echo "RING-DRAG-SENT: swipe $RING_DX1 $RING_DY1 -> $RING_DX2 $RING_DY2 (90 degree arc)"
   # Core tap: center par tap -> MainActivity (auto_listen) khulna chahiye.
+  # Fix round 3 (run #93): step 40 (mood music) mein YouTube khul chuka
+  # hota hai, us ka leftover task core tap ke waqt upar aa sakta hai. Is
+  # liye tap se pehle YouTube band karo, taake 47b mein asal foreground
+  # nazar aaye. Agar phir bhi YouTube khule to logcat se caller note karo
+  # (agle round mein saboot hoga ke kis ne khola).
+  adb shell am force-stop com.google.android.youtube 2>/dev/null || true
   adb shell input tap $RING_CX $RING_CY
   sleep 4
   dismiss_anr
   shot 47b-core-tap
   dump_ui 47b-core-tap
-  TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
-  echo "CORE-TAP-FOCUS: $TOP_FOCUS"
-  case "$TOP_FOCUS" in
-    *"MainActivity"*) echo "CORE-TAP-OK: core tap par assistant (MainActivity) khula" ;;
-    *) echo "CORE-TAP-FAIL: core tap par MainActivity nahi khula" ;;
+  echo "CORE-TAP-LOGCAT (YouTube kis ne khola, agar khula to):"
+  adb shell logcat -d -t 500 2>/dev/null | grep -i "youtube" | tail -5 || true
+  FG=$(foreground_activity)
+  echo "CORE-TAP-FG: $FG"
+  if [ "$FG" = "DIALOG" ]; then
+    echo "CORE-TAP-NOTE: permission dialog upar hai, hata kar dobara check"
+    tap_visible_text "Don't allow" || tap_visible_text "Don’t allow" || adb shell input keyevent 4
+    sleep 2
+    dismiss_anr
+    shot 47b-core-tap-after-dialog
+    dump_ui 47b-core-tap-after-dialog
+    FG=$(foreground_activity)
+    echo "CORE-TAP-FG-AFTER-DIALOG: $FG"
+  fi
+  case "$FG" in
+    MAIN) echo "CORE-TAP-OK: core tap par assistant (MainActivity) khula" ;;
+    *) echo "CORE-TAP-FAIL: core tap par MainActivity nahi khula (upar: $FG)" ;;
   esac
   chat_has 47b-core-tap "Ready" || echo "CORE-TAP-NOTE: HUD 'Ready' dump mein nahi (listening state ho sakta hai)"
   # Wapas launcher, phir app tap.
@@ -2012,17 +2094,29 @@ else
     adb shell input tap $RING_TOP_X $RING_TOP_Y
     sleep 4
     dismiss_anr
-    TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
-    echo "APP-TAP-FOCUS (attempt $attempt): $TOP_FOCUS"
-    case "$TOP_FOCUS" in
-      *"MainActivity"*) echo "APP-TAP-OK: ring app tap par Raees (apna icon) khula"; APP_TAP_OK=1; break ;;
-      *"$PKG"*)
+    FG=$(foreground_activity)
+    echo "APP-TAP-FG (attempt $attempt): $FG"
+    case "$FG" in
+      MAIN) echo "APP-TAP-OK: ring app tap par Raees (apna icon) khula"; APP_TAP_OK=1; break ;;
+      LAUNCHER)
         echo "APP-TAP-RETRY: attempt $attempt par koi app nahi khuli, ring ghuma kar dobara"
         adb shell input swipe $((RING_CX - 120)) $RING_TOP_Y $((RING_CX + 120)) $RING_TOP_Y 300
         sleep 1
         dismiss_anr
         ;;
-      *) echo "APP-TAP-OK: ring app tap par bahari app khuli"; APP_TAP_OK=1; break ;;
+      DIALOG)
+        echo "APP-TAP-RETRY: attempt $attempt par dialog upar hai, hata kar dobara"
+        tap_visible_text "Don't allow" || tap_visible_text "Don’t allow" || adb shell input keyevent 4
+        sleep 2
+        dismiss_anr
+        ;;
+      EXTERNAL:*) echo "APP-TAP-OK: ring app tap par bahari app khuli ($FG)"; APP_TAP_OK=1; break ;;
+      *)
+        echo "APP-TAP-RETRY: attempt $attempt par foreground pehchana nahi gaya ($FG), ring ghuma kar dobara"
+        adb shell input swipe $((RING_CX - 120)) $RING_TOP_Y $((RING_CX + 120)) $RING_TOP_Y 300
+        sleep 1
+        dismiss_anr
+        ;;
     esac
   done
   shot 47c-app-tap
@@ -2079,11 +2173,11 @@ sleep 4
 dismiss_anr
 shot 48c-battery-settings
 dump_ui 48c-battery-settings
-TOP_FOCUS=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 "mCurrentFocus" | tr -d '\r')
-echo "BATTERY-TAP-FOCUS: $TOP_FOCUS"
-case "$TOP_FOCUS" in
-  *"com.android.settings"*) echo "BATTERY-TAP-OK: battery settings khuli" ;;
-  *) echo "BATTERY-TAP-FAIL: battery settings nahi khuli" ;;
+FG=$(foreground_activity)
+echo "BATTERY-TAP-FG: $FG"
+case "$FG" in
+  EXTERNAL:com.android.settings) echo "BATTERY-TAP-OK: battery settings khuli" ;;
+  *) echo "BATTERY-TAP-FAIL: battery settings nahi khuli (upar: $FG)" ;;
 esac
 adb shell input keyevent 4
 sleep 2
