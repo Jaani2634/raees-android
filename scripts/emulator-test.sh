@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.22
+# Raees v0.1.6 emulator sandbox test — v2.23
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -71,6 +71,27 @@
 # - Koi Kotlin file nahi badli — code gate is liye nahi lagaya ke routine
 #   wala rasta pehle se band hai (autoplay off), gate kisi na hone wale
 #   bug ko theek karta aur Stage 2 ka behavior chheerta.
+#
+# v2.23 changes (Step 1 fix round 4 — core tap asal bug: Vosk native load crash):
+# - Asal wajah (code + build + run #94 log se verify): core tap par
+#   MainActivity auto_listen=true se khulta hai, phir Vosk Model()
+#   banata hai. APK mein sirf arm64-v8a + armeabi-v7a .so hain
+#   (build.gradle.kts abiFilters), x86_64 emulator par libvosk.so hai
+#   hi nahi, is liye Model() par UnsatisfiedLinkError (Error, Exception
+#   nahi) aata hai aur loadModel ka catch (Exception) use pakar nahi
+#   sakta — main thread par crash, process mar jata hai, launcher wapas.
+#   App tap kaam karta hai (Vosk nahi), am start MainActivity kaam karta
+#   hai (auto_listen nahi, Vosk start nahi hota) — sirf core tap (aur mic
+#   button) hi asal Vosk listening shuru karte hain. Asal phone (arm64)
+#   par lib maujood hai, is liye ye crash emulator-only hai.
+# - Fix: VoskHelper.loadModel() mein catch (e: Exception) se catch
+#   (e: Throwable) — native load fail ho to false mile, onError chale,
+#   HUD par message dikhe, crash nahi. Asal phone ka behavior nahi badla.
+# - Step 47 diagnostic: tap ke 1 second baad bhi shot + dump
+#   (47b-core-tap-1s, "khul kar band hua" case pakarne ke liye), aur
+#   core tap ke baad logcat grep (FATAL / AndroidRuntime /
+#   UnsatisfiedLinkError / MainActivity / ActivityTaskManager) taake agle
+#   run mein crash ka saboot ya na hone ka saboot dono milen.
 #
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
@@ -2050,12 +2071,17 @@ else
   # (agle round mein saboot hoga ke kis ne khola).
   adb shell am force-stop com.google.android.youtube 2>/dev/null || true
   adb shell input tap $RING_CX $RING_CY
-  sleep 4
+  sleep 1
+  shot 47b-core-tap-1s
+  dump_ui 47b-core-tap-1s
+  sleep 3
   dismiss_anr
   shot 47b-core-tap
   dump_ui 47b-core-tap
   echo "CORE-TAP-LOGCAT (YouTube kis ne khola, agar khula to):"
   adb shell logcat -d -t 500 2>/dev/null | grep -i "youtube" | tail -5 || true
+  echo "CORE-TAP-CRASH-CHECK (MainActivity crash ya Vosk native load fail?):"
+  adb shell logcat -d -t 1000 2>/dev/null | grep -iE "FATAL|AndroidRuntime|UnsatisfiedLinkError|MainActivity|ActivityTaskManager" | tail -15 || true
   FG=$(foreground_activity)
   echo "CORE-TAP-FG: $FG"
   if [ "$FG" = "DIALOG" ]; then
