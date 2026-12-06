@@ -35,13 +35,24 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp" />
 
-        <!-- Stage 3 Step 1: gol reactor home + orbital app ring. -->
-        <com.raees.assistant.OrbitalRingView
-            android:id="@+id/orbitalRing"
+        <!-- Step 2 (v0.1.9): 3D reactor core peeche, orbital ring upar. -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="340dp"
-            android:layout_gravity="center"
-            android:layout_marginTop="8dp" />
+            android:layout_marginTop="8dp">
+
+            <com.raees.assistant.ReactorCoreView
+                android:id="@+id/reactorCore"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- Stage 3 Step 1: gol reactor home + orbital app ring. -->
+            <com.raees.assistant.OrbitalRingView
+                android:id="@+id/orbitalRing"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center" />
+        </FrameLayout>
 
         <!-- v0.1.7 mockup jaisa gol mic button + state text. -->
         <ImageButton
@@ -84,6 +95,31 @@
              "Quick apps" (sirf pehli 12) khatam. Normal mobile ki tarah:
              swipe se page badlo, neeche dots, app kholne par slide
              transition. Drawer (neeche appList + search) wesa hi hai. -->
+        <!-- Step 2 (v0.1.9): search pill + category chips. -->
+        <TextView
+            android:id="@+id/searchPill"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/frame_scifi"
+            android:padding="12dp"
+            android:text="@string/search_pill_hint"
+            android:textColor="@color/jarvis_cyan"
+            android:textSize="15sp" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/categoryChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <TextView
             android:id="@+id/homeAppsTitle"
             android:layout_width="match_parent"
