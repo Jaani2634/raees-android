@@ -28,91 +28,18 @@
             android:textColor="@color/jarvis_amber"
             android:textSize="14sp" />
 
-        <LinearLayout
+        <!-- Stage 3 Step 1: upar ki strip (waqt, tareekh, mosam, battery). -->
+        <com.raees.assistant.HomeStripView
+            android:id="@+id/homeStrip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="12dp" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/frame_scifi"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:text="TIME"
-                    android:textColor="@color/jarvis_amber"
-                    android:textSize="12sp" />
-
-                <TextClock
-                    android:id="@+id/launcherClock"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:format24Hour="HH:mm"
-                    android:format12Hour="hh:mm a"
-                    android:gravity="center"
-                    android:textColor="@color/jarvis_cyan"
-                    android:textSize="36sp" />
-
-                <TextView
-                    android:id="@+id/launcherDate"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:textColor="@color/jarvis_text_dim"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/frame_scifi"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:text="WEATHER"
-                    android:textColor="@color/jarvis_amber"
-                    android:textSize="12sp" />
-
-                <ImageView
-                    android:id="@+id/launcherWeatherIcon"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_gravity="center"
-                    android:layout_marginTop="4dp"
-                    android:contentDescription="@string/launcher_weather_loading"
-                    android:src="@drawable/ic_weather_sun"
-                    android:tint="@color/jarvis_cyan"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/launcherWeather"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:text="@string/launcher_weather_loading"
-                    android:textColor="@color/jarvis_cyan"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <com.raees.assistant.ReactorView
-            android:id="@+id/launcherReactor"
-            android:layout_width="300dp"
-            android:layout_height="300dp"
+        <!-- Stage 3 Step 1: gol reactor home + orbital app ring. -->
+        <com.raees.assistant.OrbitalRingView
+            android:id="@+id/orbitalRing"
+            android:layout_width="match_parent"
+            android:layout_height="340dp"
             android:layout_gravity="center"
             android:layout_marginTop="8dp" />
 
