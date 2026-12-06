@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.23
+# Raees v0.1.6 emulator sandbox test — v2.24
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -92,6 +92,29 @@
 #   core tap ke baad logcat grep (FATAL / AndroidRuntime /
 #   UnsatisfiedLinkError / MainActivity / ActivityTaskManager) taake agle
 #   run mein crash ka saboot ya na hone ka saboot dono milen.
+#
+# v2.24 changes (Step 1 fix round 5 — core tap par app 1-3s mein marta hai):
+# - Asal wajah run #96 se SABIT NAHI ho saki: crash-check sirf tail -15
+#   tha, is liye FATAL line ho bhi to cut gayi; device logcat kabhi poora
+#   parha hi nahi. APK mein x86_64 .so hai hi nahi (arm64-v8a +
+#   armeabi-v7a only, unzip -l se verify), is liye native SIGSEGV
+#   mumkin hi nahi — maut ya to uncaught Java Error hai (catch
+#   (Exception) se bahar), ya system kill (LMK/OOM, RAM sirf 2048M).
+#   Dono live hypotheses hain, andaza nahi.
+# - Fix (defense in depth, minimal): auto_listen/startup raste ki har
+#   catch (Exception) ko catch (Throwable) karo — VoskHelper listen
+#   thread, VadHelper Sherpa Vad, MainActivity safeRun (is ka maqsad hi
+#   ye hai ke aik hissa fail ho to poori app na mare), startGoogleListening.
+#   Asal phone (arm64) ka behavior nahi badla: lib wahan hai, rasta wese
+#   hi chalega; sirf Error ab crash ki jagah message banega.
+# - Log lines: onCoreTap, onCreate auto_listen, requestMicAndListen,
+#   startVoiceSession branch, Vosk startListening/loadModel (tag RaeesCoreTap).
+# - Step 47 diagnostic: crash-check grep mein DEBUG|libc|tombstone|
+#   signal|SIGSEGV|SIGABRT|RaeesVosk|RaeesCoreTap|RaeesStartup|RaeesCrash|
+#   app died|lowmemorykiller|am_kill joro, tail -15 ki jagah tail -80,
+#   plus logcat -b crash buffer, plus phone mein saved CrashLog file
+#   (run-as cat files/raees-crash-log.txt) — agle run mein asal stack
+#   trace milega, andaza nahi.
 #
 # v2.15 changes (fix round 5 - badges end-to-end, debug Activity rasta):
 # - Shell-post rasta hata diya (3 rounds se kaam nahi kiya): cmd
@@ -2080,8 +2103,12 @@ else
   dump_ui 47b-core-tap
   echo "CORE-TAP-LOGCAT (YouTube kis ne khola, agar khula to):"
   adb shell logcat -d -t 500 2>/dev/null | grep -i "youtube" | tail -5 || true
-  echo "CORE-TAP-CRASH-CHECK (MainActivity crash ya Vosk native load fail?):"
-  adb shell logcat -d -t 1000 2>/dev/null | grep -iE "FATAL|AndroidRuntime|UnsatisfiedLinkError|MainActivity|ActivityTaskManager" | tail -15 || true
+  echo "CORE-TAP-CRASH-CHECK (poora logcat, tail -15 cut hata diya - run #96 mein FATAL isi cut mein gum hua tha):"
+  adb shell logcat -d -t 2000 2>/dev/null | grep -iE "FATAL|AndroidRuntime|UnsatisfiedLinkError|MainActivity|ActivityTaskManager|DEBUG|libc|tombstone|signal|SIGSEGV|SIGABRT|RaeesVosk|RaeesCoreTap|RaeesStartup|RaeesCrash|app died|lowmemorykiller|am_kill" | tail -80 || true
+  echo "CORE-TAP-CRASH-BUFFER (logcat -b crash, FATAL yahan bhi hota hai):"
+  adb shell logcat -d -b crash 2>/dev/null | tail -40 || true
+  echo "CORE-TAP-CRASHLOG-FILE (CrashLog ne phone mein kya save kiya):"
+  adb shell run-as "$PKG" cat files/raees-crash-log.txt 2>/dev/null | tail -40 || echo "CORE-TAP-CRASHLOG-NONE"
   FG=$(foreground_activity)
   echo "CORE-TAP-FG: $FG"
   if [ "$FG" = "DIALOG" ]; then
