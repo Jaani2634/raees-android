@@ -59,22 +59,24 @@ class ReactorView @JvmOverloads constructor(
     private fun applyStateAnimation() {
         rotationAnimator?.cancel()
         pulseAnimator?.cancel()
+        // Stage 3: raftaar setting se durations badlein.
+        val speed = ReactorSettings.speedFactor(context)
         when (state) {
             ReactorState.IDLE -> {
-                startRotation(9000L)
-                startPulse(1f, 1.06f, 2600L)
+                startRotation((9000L * speed).toLong())
+                startPulse(1f, 1.06f, (2600L * speed).toLong())
             }
             ReactorState.LISTENING -> {
-                startRotation(1200L)
-                startPulse(1f, 1.12f, 900L)
+                startRotation((1200L * speed).toLong())
+                startPulse(1f, 1.12f, (900L * speed).toLong())
             }
             ReactorState.SPEAKING -> {
-                startRotation(2200L)
-                startPulse(1f, 1.18f, 450L)
+                startRotation((2200L * speed).toLong())
+                startPulse(1f, 1.18f, (450L * speed).toLong())
             }
             ReactorState.THINKING -> {
-                startRotation(600L)
-                startPulse(1f, 1.04f, 1200L)
+                startRotation((600L * speed).toLong())
+                startPulse(1f, 1.04f, (1200L * speed).toLong())
             }
         }
     }
@@ -103,16 +105,20 @@ class ReactorView @JvmOverloads constructor(
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        val base = min(width, height) / 2f
-        // Emotion ka rang ho to wo, warna chuna hua accent (cyan default).
-        val accent = emotionColor ?: LauncherPrefs.accentColor(context)
+        // Stage 3: size setting se base badle, rang setting se accent.
+        val base = min(width, height) / 2f * ReactorSettings.sizeScale(context)
+        // Emotion ka rang ho to wo, warna reactor setting ka rang.
+        val accent = emotionColor ?: ReactorSettings.accentColor(context)
+        val phase = ((pulse - 1f) / 0.18f).coerceIn(0f, 1f)
         ReactorPainter.draw(
             canvas, cx, cy, base,
             rotationDeg, pulse,
             listening = state == ReactorState.LISTENING,
             thinking = state == ReactorState.THINKING,
             accent = accent,
-            amber = android.graphics.Color.parseColor("#FFB300")
+            amber = android.graphics.Color.parseColor("#FFB300"),
+            pulseRings = ReactorSettings.getPulseRings(context),
+            pulsePhase = phase
         )
     }
 

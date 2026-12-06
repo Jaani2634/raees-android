@@ -65,7 +65,8 @@ object ReactorPainter {
      * Reactor banao. base = view ke chhote side ka aadha (radius).
      * rotationDeg ghoomne wale hisse ka angle hai, pulse 1.0..1.2 core ki
      * dhadkan hai. listening/thinking state ke hisab se dots aur
-     * spinner dikhte hain.
+     * spinner dikhte hain. pulseRings (Stage 3) core ke gird phailte
+     * hue rings ki tadad hai, pulsePhase 0..1 un ki phailao ki halat hai.
      */
     fun draw(
         canvas: Canvas,
@@ -77,7 +78,9 @@ object ReactorPainter {
         listening: Boolean,
         thinking: Boolean,
         accent: Int,
-        amber: Int
+        amber: Int,
+        pulseRings: Int = 2,
+        pulsePhase: Float = 0f
     ) {
         val outer = base * 0.96f
         val tickR = base * 0.88f
@@ -173,6 +176,19 @@ object ReactorPainter {
         corePaint.shader = gradient
         canvas.drawCircle(cx, cy, coreR, corePaint)
         corePaint.shader = null
+
+        // Pulse rings (Stage 3): core ke gird phailte hue halke rings.
+        // Har ring core se bahar ki taraf phailti hai, phase ke sath.
+        val rings = pulseRings.coerceIn(0, 3)
+        for (i in 0 until rings) {
+            val spread = (pulsePhase + i * 0.33f) % 1f
+            val ringR = coreR * (1.25f + spread * 1.1f)
+            thinPaint.color = accent
+            thinPaint.alpha = (150 * (1f - spread)).toInt().coerceIn(0, 255)
+            thinPaint.strokeWidth = 3f
+            canvas.drawCircle(cx, cy, ringR, thinPaint)
+        }
+        thinPaint.alpha = 255
 
         // Listening dots.
         if (listening) {

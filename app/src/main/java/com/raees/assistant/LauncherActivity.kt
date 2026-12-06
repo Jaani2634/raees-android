@@ -42,9 +42,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.raees.assistant.databinding.ActivityLauncherBinding
 import org.json.JSONArray
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -67,6 +64,8 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var appAdapter: AppAdapter
     private lateinit var recentAdapter: RecentAdapter
     private var weatherLoaded = false
+    // Stage 3 Step 1: aakhri mosam ka text, detail dialog ke liye.
+    private var lastWeatherText: String? = null
     // v0.1.7: icon pack cache + double-tap lock detector.
     private var iconPackMapping: Map<String, String> = emptyMap()
     private var iconPackPkg: String = ""
@@ -159,14 +158,21 @@ class LauncherActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java))
         }
         binding.btnSetDefaultLauncher.setOnClickListener { requestDefaultLauncher() }
+        // Stage 3 Step 1: orbital ring — core tap par assistant, app tap par app.
+        binding.orbitalRing.onCoreTap = {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+        }
+        binding.orbitalRing.onAppTap = { app -> launchApp(app) }
+        // Stage 3 Step 1: strip — mosam par tap par detail, battery par tap par setting.
+        binding.homeStrip.onWeatherClick = { showWeatherDetailDialog() }
+        binding.homeStrip.onBatteryClick = {
+            startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        }
         binding.btnLauncherSettings.setOnClickListener { showLauncherSettingsDialog() }
         binding.btnAddWidget.setOnClickListener {
             widgetPickLauncher.launch(widgetHelper.pickWidget())
         }
         binding.btnNewFolder.setOnClickListener { showNewFolderDialog() }
-        binding.launcherReactor.setOnClickListener {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
-        }
         binding.launcherMic.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
         }
@@ -181,7 +187,6 @@ class LauncherActivity : AppCompatActivity() {
             doubleTapDetector.onTouchEvent(event)
             false
         }
-        updateDate()
         maybeAskDefaultLauncher()
     }
 
@@ -204,7 +209,6 @@ class LauncherActivity : AppCompatActivity() {
         loadApps()
         loadRecent()
         loadFolders()
-        updateDate()
         updateStatusLine()
         loadWeather()
     }
@@ -259,27 +263,35 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateDate() {
-        val fmt = SimpleDateFormat(getString(R.string.date_format), Locale.getDefault())
-        binding.launcherDate.text = fmt.format(Date())
-    }
-
-    /** Mausam (Rahim Yar Khan, Open-Meteo, koi key nahi). Offline ho to wahi likho. */
+    /** Mausam (Rahim Yar Khan, Open-Meteo, koi key nahi). Offline ho to wahi likho.
+     *  Stage 3 Step 1: mosam strip par dikhta hai, purana panel khatam. */
     private fun loadWeather() {
         if (weatherLoaded) return
         Thread {
             val w = OfflineUtils.weatherNow(this)
             runOnUiThread {
                 if (w != null) {
-                    binding.launcherWeather.text = w.text
-                    binding.launcherWeatherIcon.setImageResource(weatherIconFor(w.code))
-                    binding.launcherWeatherIcon.visibility = View.VISIBLE
+                    lastWeatherText = w.text
+                    binding.homeStrip.setWeather(w.text, weatherIconFor(w.code))
                     weatherLoaded = true
                 } else {
-                    binding.launcherWeather.text = getString(R.string.launcher_weather_fail)
+                    binding.homeStrip.setWeather(
+                        getString(R.string.launcher_weather_fail),
+                        R.drawable.ic_weather_cloud
+                    )
                 }
             }
         }.start()
+    }
+
+    /** Strip par mosam tap: detail dialog (mosam ka text). */
+    private fun showWeatherDetailDialog() {
+        val text = lastWeatherText ?: getString(R.string.launcher_weather_fail)
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.weather_detail_title))
+            .setMessage(text)
+            .setPositiveButton("Theek hai", null)
+            .show()
     }
 
     /** WMO weather code se icon: suraj, badal, barish, baraf, dhund. */
@@ -470,6 +482,8 @@ class LauncherActivity : AppCompatActivity() {
                 allApps = apps
                 appAdapter.update(apps)
                 setupHomePages(apps)
+                // Stage 3 Step 1: ring par pehli 12 apps.
+                binding.orbitalRing.setApps(apps)
             }
         }.start()
     }
@@ -943,6 +957,8 @@ class LauncherActivity : AppCompatActivity() {
             }
         }
         actionButton(getString(R.string.icon_pack_title)) { showIconPackDialog() }
+        // Stage 3 Step 1: reactor settings (rang, size, pulse rings, raftaar).
+        actionButton(getString(R.string.reactor_settings_title)) { showReactorSettingsDialog() }
         actionButton(getString(R.string.accent_title)) {
             val accents = arrayOf(
                 getString(R.string.accent_cyan),
@@ -1053,6 +1069,119 @@ class LauncherActivity : AppCompatActivity() {
         actionButton(getString(R.string.live_wallpaper_title)) { openLiveWallpaperPicker() }
         val dialog = DialogHelper.builder(this)
             .setTitle(getString(R.string.launcher_settings_title))
+            .setView(layout)
+            .setNegativeButton("Band karein", null)
+            .create()
+        dialog.show()
+        DialogHelper.darkWindow(dialog)
+    }
+
+    /** Reactor settings (Stage 3 Step 1): rang, size, pulse rings, raftaar.
+     *  Setting save hote hi activity recreate hoti hai, taake home, HUD
+     *  aur wallpaper teeno par lag jaye. */
+    private fun showReactorSettingsDialog() {
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 24)
+        }
+        fun actionButton(text: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                this.text = text
+                setBackgroundColor(ContextCompat.getColor(this@LauncherActivity, R.color.jarvis_panel))
+                setTextColor(ContextCompat.getColor(this@LauncherActivity, R.color.jarvis_text))
+                setOnClickListener { onClick() }
+                layout.addView(this)
+            }
+        }
+        actionButton(getString(R.string.reactor_color)) {
+            val colors = arrayOf(
+                getString(R.string.reactor_color_cyan),
+                getString(R.string.reactor_color_amber),
+                getString(R.string.reactor_color_green)
+            )
+            val current = when (ReactorSettings.getAccent(this)) {
+                ReactorSettings.ACCENT_AMBER -> 1
+                ReactorSettings.ACCENT_GREEN -> 2
+                else -> 0
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.reactor_color))
+                .setSingleChoiceItems(colors, current) { dialog, which ->
+                    val pick = when (which) {
+                        1 -> ReactorSettings.ACCENT_AMBER
+                        2 -> ReactorSettings.ACCENT_GREEN
+                        else -> ReactorSettings.ACCENT_CYAN
+                    }
+                    ReactorSettings.setAccent(this, pick)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.reactor_size)) {
+            val sizes = arrayOf(
+                getString(R.string.reactor_size_small),
+                getString(R.string.reactor_size_normal),
+                getString(R.string.reactor_size_large)
+            )
+            val current = when (ReactorSettings.getSize(this)) {
+                ReactorSettings.SIZE_SMALL -> 0
+                ReactorSettings.SIZE_LARGE -> 2
+                else -> 1
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.reactor_size))
+                .setSingleChoiceItems(sizes, current) { dialog, which ->
+                    val pick = when (which) {
+                        0 -> ReactorSettings.SIZE_SMALL
+                        2 -> ReactorSettings.SIZE_LARGE
+                        else -> ReactorSettings.SIZE_NORMAL
+                    }
+                    ReactorSettings.setSize(this, pick)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.reactor_pulse_rings)) {
+            val counts = arrayOf("1", "2", "3")
+            val current = ReactorSettings.getPulseRings(this) - 1
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.reactor_pulse_rings))
+                .setSingleChoiceItems(counts, current) { dialog, which ->
+                    ReactorSettings.setPulseRings(this, which + 1)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        actionButton(getString(R.string.reactor_pulse_speed)) {
+            val speeds = arrayOf(
+                getString(R.string.reactor_speed_slow),
+                getString(R.string.reactor_speed_normal),
+                getString(R.string.reactor_speed_fast)
+            )
+            val current = when (ReactorSettings.getPulseSpeed(this)) {
+                ReactorSettings.SPEED_SLOW -> 0
+                ReactorSettings.SPEED_FAST -> 2
+                else -> 1
+            }
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.reactor_pulse_speed))
+                .setSingleChoiceItems(speeds, current) { dialog, which ->
+                    val pick = when (which) {
+                        0 -> ReactorSettings.SPEED_SLOW
+                        2 -> ReactorSettings.SPEED_FAST
+                        else -> ReactorSettings.SPEED_NORMAL
+                    }
+                    ReactorSettings.setPulseSpeed(this, pick)
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+        }
+        val dialog = DialogHelper.builder(this)
+            .setTitle(getString(R.string.reactor_settings_title))
             .setView(layout)
             .setNegativeButton("Band karein", null)
             .create()

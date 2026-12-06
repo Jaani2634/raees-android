@@ -66,18 +66,24 @@ class RaeesWallpaperService : WallpaperService() {
                 canvas.drawColor(Color.parseColor("#02080F"))
                 val w = canvas.width.toFloat()
                 val h = canvas.height.toFloat()
-                rotation = (rotation + 1.5f) % 360f
+                // Stage 3: raftaar setting se ghoomne ki speed badle.
+                val speed = ReactorSettings.speedFactor(this@RaeesWallpaperService)
+                rotation = (rotation + 1.5f / speed) % 360f
                 pulse += 0.01f * pulseDir
                 if (pulse > 1.12f || pulse < 1f) pulseDir = -pulseDir
+                // Stage 3: rang, size aur pulse rings setting se aayein.
+                val phase = ((pulse - 1f) / 0.12f).coerceIn(0f, 1f)
                 ReactorPainter.draw(
                     canvas,
                     w / 2f, h / 2f,
-                    min(w, h) / 2f,
+                    min(w, h) / 2f * ReactorSettings.sizeScale(this@RaeesWallpaperService),
                     rotation, pulse,
                     listening = false,
                     thinking = false,
-                    accent = Color.parseColor("#00E5FF"),
-                    amber = Color.parseColor("#FFB300")
+                    accent = ReactorSettings.accentColor(this@RaeesWallpaperService),
+                    amber = Color.parseColor("#FFB300"),
+                    pulseRings = ReactorSettings.getPulseRings(this@RaeesWallpaperService),
+                    pulsePhase = phase
                 )
             } finally {
                 try {

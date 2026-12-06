@@ -1,0 +1,249 @@
+package com.raees.assistant
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Orbital app ring (Stage 3 Step 1, Full Plan feature 36).
+ *
+ * Home screen ke beech mein gol reactor core, us ke gird apps ka ring
+ * jo dheere ghoomta hai aur ungli se bhi ghoomta hai. Core tap par
+ * assistant khulta hai, ring par app tap par app khulti hai. Ring mein
+ * zyada se zyada 12 apps hote hain, baqi apps neeche paged grid mein
+ * hote hain (LauncherActivity, "Apps" pages wese hi rahte hain).
+ *
+ * Reactor ka look Stage 1 wala hi hai: ReactorPainter use hota hai,
+ * rang/size/pulse rings ReactorSettings se aate hain.
+ */
+class OrbitalRingView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    /** Core tap par assistant khule, app tap par app khule. */
+    var onCoreTap: (() -> Unit)? = null
+    var onAppTap: ((LauncherActivity.AppInfo) -> Unit)? = null
+
+    private var apps: List<LauncherActivity.AppInfo> = emptyList()
+    private var iconBitmaps: Map<String, Bitmap> = emptyMap()
+
+    /** Drag se jama hua angle, spin animator is ke upar ghoomta hai. */
+    private var baseAngle = -90f
+    private var spinAngle = 0f
+    private var pulse = 1f
+    private var spinAnimator: ValueAnimator? = null
+    private var pulseAnimator: ValueAnimator? = null
+
+    /** Hit test ke liye icon ki jagah (x, y, app). */
+    private var iconSpots: List<Triple<Float, Float, LauncherActivity.AppInfo>> = emptyList()
+
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+    private var lastTouchAngle = 0f
+    private var dragged = false
+
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#D6F4FF")
+        textAlign = Paint.Align.CENTER
+        textSize = 11f * resources.displayMetrics.density
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+
+    init {
+        contentDescription = "Reactor home, apps ka ring"
+        startSpin()
+        startPulse()
+    }
+
+    /** Ring ki apps: zyada se zyada 12, icon bitmap pehle se banao. */
+    fun setApps(newApps: List<LauncherActivity.AppInfo>) {
+        apps = newApps.take(12)
+        val sizePx = (56 * resources.displayMetrics.density).toInt()
+        iconBitmaps = apps.associate { it.packageName to drawableToBitmap(it.icon, sizePx) }
+        invalidate()
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null &&
+            drawable.bitmap.width == sizePx && drawable.bitmap.height == sizePx
+        ) {
+            return drawable.bitmap
+        }
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    private fun startSpin() {
+        spinAnimator?.cancel()
+        val speed = ReactorSettings.speedFactor(context)
+        spinAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = (30000L * speed).toLong()
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { spinAngle = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    private fun startPulse() {
+        pulseAnimator?.cancel()
+        val speed = ReactorSettings.speedFactor(context)
+        pulseAnimator = ValueAnimator.ofFloat(1f, 1.06f).apply {
+            duration = (2600L * speed).toLong()
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    /** Settings badalne par animation dobara lagao (recreate ke baad bhi). */
+    fun refreshSettings() {
+        startSpin()
+        startPulse()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val half = min(width, height) / 2f
+        val accent = ReactorSettings.accentColor(context)
+        val amber = Color.parseColor("#FFB300")
+
+        // Beech mein gol reactor core (ReactorPainter, Stage 1 wala look).
+        val coreBase = half * 0.42f * ReactorSettings.sizeScale(context)
+        val phase = ((pulse - 1f) / 0.06f).coerceIn(0f, 1f)
+        ReactorPainter.draw(
+            canvas, cx, cy, coreBase,
+            spinAngle, pulse,
+            listening = false,
+            thinking = false,
+            accent = accent,
+            amber = amber,
+            pulseRings = ReactorSettings.getPulseRings(context),
+            pulsePhase = phase
+        )
+
+        if (apps.isEmpty()) return
+
+        // Ring ka halka rasta dikhao.
+        val ringR = half * 0.86f
+        ringPaint.color = accent
+        ringPaint.alpha = 50
+        canvas.drawCircle(cx, cy, ringR, ringPaint)
+
+        // Apps ring par: har app ka icon aur naam.
+        val iconPx = (56 * resources.displayMetrics.density).toInt()
+        val halfIcon = iconPx / 2f
+        val spots = mutableListOf<Triple<Float, Float, LauncherActivity.AppInfo>>()
+        val step = 360f / apps.size
+        for (i in apps.indices) {
+            val angle = Math.toRadians((baseAngle + spinAngle + i * step).toDouble())
+            val x = cx + cos(angle).toFloat() * ringR
+            val y = cy + sin(angle).toFloat() * ringR
+            val bitmap = iconBitmaps[apps[i].packageName] ?: continue
+            canvas.drawBitmap(bitmap, x - halfIcon, y - halfIcon, null)
+            val label = apps[i].label.let { if (it.length > 10) it.take(10) + "…" else it }
+            canvas.drawText(label, x, y + halfIcon + labelPaint.textSize + 4f, labelPaint)
+            spots.add(Triple(x, y, apps[i]))
+        }
+        iconSpots = spots
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val cx = width / 2f
+        val cy = height / 2f
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                downTime = System.currentTimeMillis()
+                lastTouchAngle = touchAngle(event.x, event.y, cx, cy)
+                dragged = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val moved = kotlin.math.hypot(event.x - downX, event.y - downY)
+                if (moved > 12f) dragged = true
+                if (dragged) {
+                    val angle = touchAngle(event.x, event.y, cx, cy)
+                    var delta = angle - lastTouchAngle
+                    if (delta > 180f) delta -= 360f
+                    if (delta < -180f) delta += 360f
+                    baseAngle += delta
+                    lastTouchAngle = angle
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (event.action == MotionEvent.ACTION_UP && !dragged &&
+                    System.currentTimeMillis() - downTime < 400L
+                ) {
+                    handleTap(event.x, event.y, cx, cy)
+                }
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun touchAngle(x: Float, y: Float, cx: Float, cy: Float): Float {
+        return Math.toDegrees(atan2((y - cy).toDouble(), (x - cx).toDouble())).toFloat()
+    }
+
+    private fun handleTap(x: Float, y: Float, cx: Float, cy: Float) {
+        val half = min(width, height) / 2f
+        val coreBase = half * 0.42f * ReactorSettings.sizeScale(context)
+        val distCenter = kotlin.math.hypot(x - cx, y - cy)
+        if (distCenter <= coreBase * 1.1f) {
+            onCoreTap?.invoke()
+            return
+        }
+        val iconPx = (56 * resources.displayMetrics.density).toInt()
+        var best: LauncherActivity.AppInfo? = null
+        var bestDist = Float.MAX_VALUE
+        for ((ix, iy, app) in iconSpots) {
+            val d = kotlin.math.hypot(x - ix, y - iy)
+            if (d < bestDist) {
+                bestDist = d
+                best = app
+            }
+        }
+        if (best != null && bestDist <= iconPx * 0.9f) {
+            onAppTap?.invoke(best)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        spinAnimator?.cancel()
+        pulseAnimator?.cancel()
+    }
+}
