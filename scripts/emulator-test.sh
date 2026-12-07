@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.37 (v2.36 content + Step 7 fix round 1: alarm guard, step 80 shot/dump, step 85 crash dialog dismiss, KeyStatus dashboard button; v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.38 (v2.37 content + Step 8: WhatsApp auto-reply + trusted circle + missed call, steps 86-89; v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,21 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.38 changes (Step 8 — WhatsApp auto-reply + trusted circle + missed call):
+# - Steps 86-89 naye: Stage 4 ke items 60-66. Emulator mein asal
+#   WhatsApp notification nahi aata, is liye TestHookReceiver cmd=wa
+#   se message simulate hota hai (target=true par test RemoteInput
+#   target banta hai, auto send ka rasta end-to-end chalta hai aur
+#   WA-SENT-OK broadcast wapas aata hai). Asal send real phone par
+#   hoga, emulator mein draft + log + allowlist faisla check hota hai.
+# - Step 86 (item 60): ajnabi ka message, sirf draft bane.
+# - Step 87 (item 61): allowlist (Ammi, Level 1) par auto send.
+# - Step 88 (items 62-63): switch off par koi auto reply nahi;
+#   sensitive lafz (paise bhej do) par auto send ruk kar Level 1 par.
+# - Step 89 (items 64-66): missed call simulate, auto text (emulator
+#   mein SIM nahi, is liye status failed_no_sim + draft), reminder,
+#   summary, CALL BACK tap par dialer.
 #
 # v2.37 changes (Step 7 fix round 1 — app code + script):
 # - Step 80: alarm command ke baad shot 80-voice-alarm + dump bhi liye
@@ -4071,6 +4086,151 @@ else
   echo "GUI-RECHECK-FAIL: aik ya zyada screens 6 words par nahi utri"
 fi
 echo "VISION-127-DEFERRED: Vision screen v0.2.0 mein aayega, is run mein test nahi"
+
+echo "== 86 WhatsApp auto-reply draft (Stage 4 item 60) =="
+# Switch ON karo (default OFF hai), phir ajnabi ka WhatsApp message
+# simulate karo. Faisla draft_only hona chahiye: draft bane, user ko
+# dikhe, Approve se pehle kuch na jaye (koi WA-SENT-OK nahi).
+hook_broadcast "--es cmd wa --es action toggle --ez on true"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd wa --es action simulate --es name 'Ajnabi' --es number '+923009999999' --es text 'Salam, kaise ho?'"
+sleep 10
+dismiss_anr
+if log_has "WA-DECISION: draft_only" "ajnabi par draft_only faisla"; then
+  echo "WA-DRAFT-DECISION-OK: ajnabi par draft_only (60)"
+else
+  echo "WA-DRAFT-DECISION-FAIL: ajnabi par draft_only faisla nahi mila"
+fi
+if log_has "WA-DRAFT-OK" "draft bana"; then
+  echo "WA-DRAFT-OK-60: draft bana (60)"
+else
+  echo "WA-DRAFT-FAIL-60: draft ka log marker nahi mila"
+fi
+adb shell am start -n "$PKG/.WhatsAppActivity"
+sleep 3
+dismiss_anr
+shot 86-wa-draft
+dump_ui 86-wa-draft
+if grep -qi "WhatsApp reply" "$SHOTS/86-wa-draft.xml" && grep -qi "Ajnabi" "$SHOTS/86-wa-draft.xml"; then
+  echo "WA-DRAFT-SCREEN-OK: WhatsApp screen par ajnabi ka draft dikha (60)"
+else
+  echo "WA-DRAFT-SCREEN-FAIL: WhatsApp screen par draft nahi dikha"
+fi
+
+echo "== 87 WhatsApp auto-reply allowlist (Stage 4 item 61) =="
+# Ammi ko trusted circle mein Level 1 par jodo, phir un ka message
+# test RemoteInput target ke sath simulate karo. Faisla auto_send
+# hona chahiye aur WA-SENT-OK broadcast wapas aana chahiye (RemoteInput
+# send ka rasta emulator mein end-to-end chala).
+hook_broadcast "--es cmd wa --es action add --es name 'Ammi' --es number '+923001234567' --ei level 1"
+sleep 3
+dismiss_anr
+hook_broadcast "--es cmd wa --es action simulate --es name 'Ammi' --es number '+923001234567' --es text 'Salam, kal aaoge?' --ez target true"
+sleep 10
+dismiss_anr
+if log_has "WA-DECISION: auto_send" "allowlist par auto_send faisla"; then
+  echo "WA-AUTO-DECISION-OK: allowlist par auto_send (61)"
+else
+  echo "WA-AUTO-DECISION-FAIL: allowlist par auto_send faisla nahi mila"
+fi
+if log_has "WA-SENT-OK" "RemoteInput send hua"; then
+  echo "WA-AUTO-SENT-OK: allowlist par khud bhej diya (61)"
+else
+  echo "WA-AUTO-SENT-FAIL: WA-SENT-OK nahi mila, auto send prove nahi hua"
+fi
+adb shell am start -n "$PKG/.WhatsAppActivity"
+sleep 3
+dismiss_anr
+shot 87-wa-auto
+dump_ui 87-wa-auto
+if grep -qi "Bhej diya" "$SHOTS/87-wa-auto.xml"; then
+  echo "WA-AUTO-SCREEN-OK: log mein Bhej diya dikha (61)"
+else
+  echo "WA-AUTO-SCREEN-FAIL: log mein Bhej diya nahi dikha"
+fi
+
+echo "== 88 WhatsApp switch off + trusted circle (Stage 4 items 62-63) =="
+# Pehle switch OFF karo: allowlist par bhi koi auto reply nahi jana
+# chahiye, sirf draft banna chahiye.
+hook_broadcast "--es cmd wa --es action toggle --ez on false"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd wa --es action simulate --es name 'Ammi' --es number '+923001234567' --es text 'Salam, kal aaoge?'"
+sleep 8
+dismiss_anr
+if log_has "WA-DECISION: switch_off" "switch off par switch_off faisla"; then
+  echo "WA-SWITCH-OFF-OK: switch off par koi auto reply nahi (62)"
+else
+  echo "WA-SWITCH-OFF-FAIL: switch off ka faisla nahi mila"
+fi
+# Switch wapas ON karo, Ammi ka level 2 karo, phir sensitive lafz
+# wala message: auto send ruk kar Level 1 par aana chahiye.
+hook_broadcast "--es cmd wa --es action toggle --ez on true"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd wa --es action level --es name 'Ammi' --ei level 2"
+sleep 3
+dismiss_anr
+hook_broadcast "--es cmd wa --es action simulate --es name 'Ammi' --es number '+923001234567' --es text 'Paise bhej do, urgent hai'"
+sleep 8
+dismiss_anr
+if log_has "WA-DECISION: blocked_sensitive" "sensitive lafz par ruk gaya"; then
+  echo "WA-SENSITIVE-OK: paisa wala message ruk kar Level 1 par aaya (63)"
+else
+  echo "WA-SENSITIVE-FAIL: sensitive faisla nahi mila"
+fi
+adb shell am start -n "$PKG/.WhatsAppActivity"
+sleep 3
+dismiss_anr
+shot 88-wa-sensitive
+dump_ui 88-wa-sensitive
+if grep -qi "Sensitive, Level 1 par ruka" "$SHOTS/88-wa-sensitive.xml" && grep -qi "Ammi (Level 2)" "$SHOTS/88-wa-sensitive.xml"; then
+  echo "WA-CIRCLE-SCREEN-OK: Level 2 + sensitive log dikha (63)"
+else
+  echo "WA-CIRCLE-SCREEN-FAIL: Level 2 ya sensitive log screen par nahi dikha"
+fi
+
+echo "== 89 Missed call auto text + reminder + summary (Stage 4 items 64-66) =="
+# Ammi (allowlist) ki missed call simulate karo. Hook khud
+# MissedCallsActivity kholta hai. Emulator mein SIM nahi, is liye SMS
+# ka status failed_no_sim hoga aur draft save hoga — asal send real
+# phone par hoga. Reminder aur summary phir bhi banne chahiye.
+hook_broadcast "--es cmd missed --es number '+923001234567' --es name 'Ammi'"
+sleep 8
+dismiss_anr
+if log_has "MISSED-AUTO-TEXT" "missed call par auto text action"; then
+  echo "MISSED-AUTO-OK: allowlist par auto text action bana (64)"
+else
+  echo "MISSED-AUTO-FAIL: auto text action ka marker nahi mila"
+fi
+if log_has "MISSED-REMINDER-OK" "call-back reminder bana"; then
+  echo "MISSED-REMINDER-OK-65: reminder bana (65)"
+else
+  echo "MISSED-REMINDER-FAIL-65: reminder ka marker nahi mila"
+fi
+if log_has "MISSED-SUMMARY-OK" "call summary bani"; then
+  echo "MISSED-SUMMARY-OK-66: summary bani (66)"
+else
+  echo "MISSED-SUMMARY-FAIL-66: summary ka marker nahi mila"
+fi
+shot 89-missed
+dump_ui 89-missed
+if grep -qi "Missed calls" "$SHOTS/89-missed.xml" && grep -qi "Ammi" "$SHOTS/89-missed.xml"; then
+  echo "MISSED-SCREEN-OK: missed calls screen par Ammi dikhi (66)"
+else
+  echo "MISSED-SCREEN-FAIL: missed calls screen par Ammi nahi dikhi"
+fi
+# CALL BACK tap karo (Button text dump mein ALL CAPS hota hai):
+# dialer khulna chahiye, marker MISSED-CALLBACK-OK banna chahiye.
+tap_text "CALL BACK" || echo "MISSED-CALLBACK-TAP-FAIL: CALL BACK button nahi mila"
+sleep 3
+dismiss_anr
+if log_has "MISSED-CALLBACK-OK" "call-back tap par dialer khula"; then
+  echo "MISSED-CALLBACK-OK-65: tap par dialer khula (65)"
+else
+  echo "MISSED-CALLBACK-FAIL-65: call-back ka marker nahi mila"
+fi
 adb shell input keyevent 4
 sleep 2
 dismiss_anr
