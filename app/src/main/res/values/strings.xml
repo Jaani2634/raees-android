@@ -367,6 +367,23 @@
     <string name="step11_close">Band karo</string>
     <string name="step11_running">Chal raha hai...</string>
     <string name="step11_checkpoint_saved">Checkpoint save ho gaya</string>
+    <string name="step12_title">Workflows aur Research</string>
+    <string name="step12_workflow_title">Workflows</string>
+    <string name="step12_seq_run">Sequential chalao</string>
+    <string name="step12_par_run">Parallel chalao</string>
+    <string name="step12_loop_run">Loop chalao</string>
+    <string name="step12_persona_title">Personas</string>
+    <string name="step12_persona_dostana">Dostana</string>
+    <string name="step12_persona_rasmi">Rasmi</string>
+    <string name="step12_persona_mukhtasar">Mukhtasar</string>
+    <string name="step12_persona_current">Abhi ka persona:</string>
+    <string name="step12_research_title">Research</string>
+    <string name="step12_research_run">Research karo</string>
+    <string name="step12_sync_title">Server sync</string>
+    <string name="step12_sync_toggle">Sync ijazat badlo</string>
+    <string name="step12_sync_run">Sync chalao</string>
+    <string name="step12_close">Band karo</string>
+    <string name="step12_running">Chal raha hai...</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>
