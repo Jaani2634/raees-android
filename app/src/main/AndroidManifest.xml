@@ -170,6 +170,20 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 8 (v0.1.9): WhatsApp auto-reply screen (switch,
+             trusted circle, reply log, pending drafts) aur missed
+             calls screen (summary + call back), sirf test hook ya
+             launcher tile se khulti hain. -->
+        <activity
+            android:name=".WhatsAppActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".MissedCallsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
@@ -290,6 +304,9 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.raees.assistant.TEST" />
+                <!-- Step 8: test RemoteInput target ka broadcast, auto
+                     send ka rasta emulator mein prove karne ke liye. -->
+                <action android:name="com.raees.assistant.WA_TEST_SENT" />
             </intent-filter>
         </receiver>
 
