@@ -332,6 +332,23 @@
     <string name="voicenote_draft_label">Draft jawab</string>
     <string name="voicenote_close">Band karo</string>
     <string name="voicenote_no_audio">Koi voice note nahi mila</string>
+    <string name="step10_title">Routine, Macro, Smart Home</string>
+    <string name="step10_routine_title">Routine Level 3</string>
+    <string name="step10_routine_empty">Koi pending approval nahi hai</string>
+    <string name="step10_routine_run">Aaj ki routines chalao</string>
+    <string name="step10_weekly">Haftay ki summary</string>
+    <string name="step10_macro_title">Macro</string>
+    <string name="step10_macro_record">Record shuru karo</string>
+    <string name="step10_macro_stop">Record band karo</string>
+    <string name="step10_macro_run">Chalao</string>
+    <string name="step10_macro_empty">Koi macro nahi hai</string>
+    <string name="step10_smarthome_title">Smart Home</string>
+    <string name="step10_smarthome_none">Smart home connect nahi hai</string>
+    <string name="step10_smarthome_refresh">Devices dekho</string>
+    <string name="step10_briefing_title">Briefing</string>
+    <string name="step10_briefing_morning">Subah briefing</string>
+    <string name="step10_briefing_evening">Shaam briefing</string>
+    <string name="step10_close">Band karo</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>
