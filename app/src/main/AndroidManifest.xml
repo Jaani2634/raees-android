@@ -212,6 +212,14 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 11 (v0.1.9): parallel agents, specialist handoffs,
+             guardrails aur checkpoint resume ki aik screen, sirf test
+             hook se khulti hai. -->
+        <activity
+            android:name=".Step11Activity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
