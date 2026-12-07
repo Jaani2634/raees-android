@@ -3,7 +3,9 @@ package com.raees.assistant
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
+import java.io.File
 
 /**
  * v0.1.8 Step 7: sandbox test hook — emulator mein mic nahi hota, is
@@ -42,9 +44,22 @@ import android.util.Log
  *   cmd=overlay, name=..., number=...
  *                               -> call overlay test mode mein dikhao
  *                                 (item 52).
- *   cmd=callagent, action=start|stop|takeover|text, name=...,
- *     number=..., text=... -> CallAgent prototype chalao ya caller
+ *   cmd=callagent, action=start|stop|takeover|text|live|incoming,
+ *     name=..., number=..., text=..., on=true|false
+ *                               -> CallAgent prototype chalao ya caller
  *                                 ki line simulate karo (item 52).
+ *                                 Step 9: live on/off karo (live), ya
+ *                                 live incoming call seedha router ko
+ *                                 do (incoming, items 67-68).
+ *   cmd=interview, action=ask|open, text=...
+ *                               -> Step 9: interview second screen
+ *                                 kholo (open) ya sawal ke sath kholo
+ *                                 aur draft banao (ask, item 69).
+ *   cmd=voicenote, action=share, text=...
+ *                               -> Step 9: test voice note share karo
+ *                                 (dummy audio file + test transcript),
+ *                                 draft banao, audio delete karo,
+ *                                 summary screen kholo (item 70).
  *   cmd=floating, action=start|stop
  *                               -> floating overlay button dikhao ya
  *                                 band karo (item 47).
@@ -364,7 +379,68 @@ class TestHookReceiver : BroadcastReceiver() {
                                 CallAgent.simulateCallerText(text)
                             }
                         }
+                        // Step 9 live: switch on/off karo. Default OFF
+                        // hai, test mein pehle on karna lazmi hai.
+                        "live" -> {
+                            val on = intent.getBooleanExtra("on", false)
+                            SettingsStore.setCallAgentLive(context, on)
+                            Log.d(TAG, "callagent live on=$on")
+                        }
+                        // Step 9 live: incoming call seedha live router
+                        // ko do (asal rasta CallDetector listener se
+                        // aata hai; ye hook wahi faisla chalata hai,
+                        // taake test MainActivity ke baghair bhi chale).
+                        "incoming" -> {
+                            CallAgentLive.onIncomingCall(
+                                context,
+                                number,
+                                name.ifBlank { "Test Caller" }
+                            )
+                        }
                         else -> Log.d(TAG, "callagent unknown action=$action")
+                    }
+                }
+                "interview" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "interview hook: action=$action")
+                    val i = Intent(context, InterviewSecondScreenActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (action == "ask" && text.isNotBlank()) {
+                            putExtra("question", text)
+                        }
+                    }
+                    context.startActivity(i)
+                }
+                "voicenote" -> {
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "voicenote hook: share")
+                    if (text.isBlank()) {
+                        Log.d(TAG, "voicenote share needs text")
+                    } else {
+                        // Emulator mein asal audio file nahi hoti, is
+                        // liye chhoti si dummy file banao; handler us
+                        // ko copy karke test transcript se draft
+                        // banata hai aur audio delete karta hai.
+                        val dummy = File(
+                            context.cacheDir,
+                            "voicenote_test_" + System.currentTimeMillis() + ".ogg"
+                        )
+                        try {
+                            dummy.writeBytes(byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7))
+                        } catch (e: Exception) {
+                            Log.d(TAG, "voicenote dummy write failed: ${e.message}")
+                        }
+                        VoiceNoteShareHandler.handleSharedAudio(
+                            context, Uri.fromFile(dummy), text
+                        ) { result ->
+                            if (result.error != null) {
+                                Log.d(TAG, "voicenote hook error: ${result.error}")
+                            } else {
+                                Log.d(TAG, "voicenote hook draft id=${result.draftId}")
+                                VoiceNoteShareHandler.openSummary(context, result.draftId)
+                            }
+                        }
                     }
                 }
                 "floating" -> {

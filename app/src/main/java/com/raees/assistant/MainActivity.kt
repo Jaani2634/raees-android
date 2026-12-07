@@ -283,6 +283,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             val detector = CallDetector.get(this)
             detector.setListener(object : CallDetector.Listener {
                 override fun onIncomingCall(number: String, name: String?) {
+                    // Step 9 (v0.1.9): Call Agent live. Live switch ON
+                    // ho aur caller allowlist mein ho to overlay
+                    // dikhega aur agent khud jawab dega; warna kuch
+                    // nahi hota, call aam tareeqe se bajti rehti hai.
+                    CallAgentLive.onIncomingCall(applicationContext, number, name)
                 }
 
                 override fun onCallEnded(
@@ -2069,6 +2074,15 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(if (SettingsStore.isLiteMode(this)) "Lite mode: On (band karein)" else "Lite mode: Off (on karein)") {
             SettingsStore.setLiteMode(this, !SettingsStore.isLiteMode(this))
             Toast.makeText(this, if (SettingsStore.isLiteMode(this)) "Lite mode on hai, heavy kaam band" else "Lite mode band hai", Toast.LENGTH_SHORT).show()
+            recreate()
+        }
+        // Step 9 (v0.1.9): Call Agent live switch. ON ho to allowlist
+        // wali call par Raees khud jawab deta hai (pehli line mein
+        // batata hai ke AI assistant bol raha hai); OFF ho to kuch
+        // nahi hota. Default OFF hai.
+        actionButton(if (SettingsStore.isCallAgentLive(this)) "Call Agent: On (band karein)" else "Call Agent: Off (on karein)") {
+            SettingsStore.setCallAgentLive(this, !SettingsStore.isCallAgentLive(this))
+            Toast.makeText(this, if (SettingsStore.isCallAgentLive(this)) "Call Agent on hai, allowlist wali call par Raees jawab dega" else "Call Agent band hai", Toast.LENGTH_SHORT).show()
             recreate()
         }
         actionButton(getString(R.string.packs_title)) {

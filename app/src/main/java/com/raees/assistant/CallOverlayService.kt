@@ -57,6 +57,21 @@ class CallOverlayService : Service() {
          * Service foreground mein chalti hai (mic ke liye).
          */
         fun start(context: Context, callerName: String, callerNumber: String): Boolean {
+            return start(context, callerName, callerNumber, false)
+        }
+
+        /**
+         * Step 9 live: liveAuto=true ho to overlay khulne ke 5 second
+         * baad agent khud shuru ho jata hai (Approve dabane ki zaroorat
+         * nahi). User is doran End ya takeover daba sakta hai, to
+         * auto-start cancel ho jata hai.
+         */
+        fun start(
+            context: Context,
+            callerName: String,
+            callerNumber: String,
+            liveAuto: Boolean
+        ): Boolean {
             if (!Settings.canDrawOverlays(context)) {
                 Log.d(TAG, "overlay permission nahi hai, pehle Settings se dein")
                 return false
@@ -64,6 +79,7 @@ class CallOverlayService : Service() {
             val intent = Intent(context, CallOverlayService::class.java).apply {
                 putExtra("name", callerName)
                 putExtra("number", callerNumber)
+                putExtra("live_auto", liveAuto)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -112,6 +128,8 @@ class CallOverlayService : Service() {
     private var takeoverBtn: Button? = null
     private var callerName: String = ""
     private var callerNumber: String = ""
+    private var liveAuto: Boolean = false
+    private var autoStartRunnable: Runnable? = null
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
@@ -129,12 +147,17 @@ class CallOverlayService : Service() {
         if (overlayView == null) {
             showOverlay()
         }
+        liveAuto = intent?.getBooleanExtra("live_auto", false) ?: false
+        if (liveAuto) {
+            scheduleAutoStart()
+        }
         return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        cancelAutoStart()
         try {
             overlayView?.let { windowManager?.removeView(it) }
         } catch (e: Exception) {
@@ -143,6 +166,31 @@ class CallOverlayService : Service() {
         overlayView = null
         instance = null
         super.onDestroy()
+    }
+
+    /**
+     * Step 9 live auto-start: overlay khulne ke 5 second baad agent
+     * khud shuru ho (Approve ka rasta hi chalta hai, taake greeting
+     * aur speakerphone wahi hon). Pehle se active ho ya user ne
+     * Approve daba diya ho to dobara start nahi hota.
+     */
+    private fun scheduleAutoStart() {
+        if (autoStartRunnable != null) return
+        Log.d(TAG, "live auto-start in 5s")
+        val runnable = Runnable {
+            autoStartRunnable = null
+            if (!CallAgent.isActive) {
+                Log.d(TAG, "live auto-start: CallAgent start")
+                approveCall()
+            }
+        }
+        autoStartRunnable = runnable
+        mainHandler.postDelayed(runnable, 5000L)
+    }
+
+    private fun cancelAutoStart() {
+        autoStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        autoStartRunnable = null
     }
 
     private fun createChannel() {
@@ -283,6 +331,7 @@ class CallOverlayService : Service() {
             setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener {
                 HapticHelper.confirm(this)
+                cancelAutoStart()
                 CallAgent.takeover()
                 applyTakeover()
             }
@@ -318,6 +367,7 @@ class CallOverlayService : Service() {
     }
 
     private fun approveCall() {
+        cancelAutoStart()
         Log.d(TAG, "Approve: CallAgent start")
         CallAgent.start(applicationContext, callerName, callerNumber)
         updateStatus(getString(R.string.call_overlay_speaking))
@@ -325,6 +375,7 @@ class CallOverlayService : Service() {
     }
 
     private fun endCall() {
+        cancelAutoStart()
         var ended = false
         if (ContextCompat.checkSelfPermission(
                 this,

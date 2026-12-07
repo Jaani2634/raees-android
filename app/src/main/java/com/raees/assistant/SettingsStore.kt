@@ -23,6 +23,7 @@ object SettingsStore {
     private const val KEY_BRANDING_BYLINE = "branding_byline"
     private const val KEY_CAR_MODE = "car_mode"
     private const val KEY_LITE_MODE = "lite_mode"
+    private const val KEY_CALL_AGENT_LIVE = "call_agent_live"
 
     const val DEFAULT_SPEECH_LANG = "ur"
     const val DEFAULT_VOICE_GENDER = "auto"
@@ -93,6 +94,19 @@ object SettingsStore {
     fun setLiteMode(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_LITE_MODE, on).apply()
+    }
+
+    /** Step 9 (v0.1.9): Call Agent live. Default OFF hai — user khud
+     * on kare (MainActivity settings menu ya test hook). ON ho to
+     * allowlist wali incoming call par CallAgentLive overlay dikhata
+     * hai aur agent khud jawab deta hai; OFF ho to kuch nahi hota. */
+    fun isCallAgentLive(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CALL_AGENT_LIVE, false)
+
+    fun setCallAgentLive(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CALL_AGENT_LIVE, on).apply()
     }
 
     /** Byline config hai. Sirf server sync ya future update se badalta hai, UI se nahi. */
