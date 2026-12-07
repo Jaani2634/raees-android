@@ -134,6 +134,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 4 (v0.1.9): routines aur modes, sirf launcher tile se khulta hai. -->
+        <activity
+            android:name=".RoutinesActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Raees Launcher: poora home screen, Jarvis wala. -->
         <activity
             android:name=".LauncherActivity"
