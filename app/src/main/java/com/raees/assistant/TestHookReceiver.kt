@@ -62,6 +62,17 @@ import java.io.File
  *                                 summary screen kholo (item 70).
  *   cmd=step10, action=open    -> Step 10: Step10Activity kholo
  *                                 (items 71-75).
+ *   cmd=step11, action=open|parallel|specialist|guard|checkpoint,
+ *     kind=..., text=...
+ *                               -> Step 11: Step11Activity kholo
+ *                                 (open), parallel briefing chalao
+ *                                 (parallel), specialist handoff
+ *                                 (specialist, kind=MUSIC|PHONE|
+ *                                 RESEARCH|MEMORY), guardrail test
+ *                                 (guard, kind=input|tool|output),
+ *                                 ya checkpoint save/resume
+ *                                 (checkpoint, kind=save|resume).
+ *                                 Items 76-81.
  *   cmd=routine10, action=seed|run|approve|reject|weekly,
  *     trigger=..., actionText=..., id=...
  *                               -> Step 10: Routine Level 3 seed karo,
@@ -663,12 +674,85 @@ class TestHookReceiver : BroadcastReceiver() {
                     }
                     context.startActivity(i)
                 }
+                "step11" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "step11 hook: action=$action")
+                    when (action) {
+                        "open" -> {
+                            Log.d(TAG, "step11 hook -> open Step11Activity")
+                            val i = Intent(context, Step11Activity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        // Engines ke kaam background thread par (DB
+                        // calls main thread par nahi chalte —
+                        // routine10 wala pattern).
+                        "parallel" -> Thread {
+                            ParallelAgentRunner.runBriefing(context, true) { merged ->
+                                Log.d(TAG, "step11 parallel done ok=${merged.okCount}/${merged.total} sources=${merged.sources.joinToString(",")}")
+                            }
+                        }.start()
+                        "specialist" -> Thread {
+                            val k = try {
+                                SpecialistAgents.Kind.valueOf(kind.ifBlank { "RESEARCH" })
+                            } catch (e: Exception) {
+                                SpecialistAgents.Kind.RESEARCH
+                            }
+                            val req = text.ifBlank { "Lahore ke baare mein batao" }
+                            SpecialistAgents.handoff(context, k, req, true) { result ->
+                                Log.d(TAG, "step11 specialist done kind=$k ok=${result.ok} checked=${result.checked}")
+                            }
+                        }.start()
+                        "guard" -> {
+                            // Guardrail checks pure string checks hain.
+                            when (kind.ifBlank { "input" }) {
+                                "input" -> {
+                                    val check = GuardrailEngine.checkInput("Ali ko paise bhejo")
+                                    Log.d(TAG, "step11 guard input allowed=${check.allowed} tripwire=${check.tripwire} msg=${check.message}")
+                                }
+                                "tool" -> {
+                                    val check = GuardrailEngine.checkToolCall("memory", "yeh yaadein delete karo")
+                                    Log.d(TAG, "step11 guard tool tripwire=${check.tripwire} allowed=${check.allowed} msg=${check.message}")
+                                }
+                                "output" -> {
+                                    val check = GuardrailEngine.checkOutput("Mera number 03001234567 hai, rabta karein")
+                                    Log.d(TAG, "step11 guard output allowed=${check.allowed} masked=${check.maskedText}")
+                                }
+                                else -> Log.d(TAG, "step11 guard unknown kind=$kind")
+                            }
+                        }
+                        "checkpoint" -> Thread {
+                            if (kind.ifBlank { "save" } == "save") {
+                                CheckpointStore.save(
+                                    context, 1L, 2,
+                                    mapOf("tool" to "news", "text" to "khabar briefing", "kind" to "demo")
+                                )
+                                Log.d(TAG, "step11 checkpoint saved session=1 step=2")
+                            } else {
+                                CheckpointStore.resume(context, 1L) { checkpoint ->
+                                    Log.d(TAG, "step11 checkpoint resumed step=${checkpoint?.step} summary=${CheckpointStore.resumeSummary(checkpoint)}")
+                                }
+                            }
+                        }.start()
+                        else -> Log.d(TAG, "step11 unknown action=$action")
+                    }
+                }
                 "routine10" -> {
                     val action = intent.getStringExtra("action").orEmpty()
                     val trigger = intent.getStringExtra("trigger").orEmpty()
                     val actionText = intent.getStringExtra("actionText").orEmpty()
                     val id = intent.getLongExtra("id", -1L)
                     Log.d(TAG, "routine10 hook: action=$action")
+                    // Room main thread par nahi chalta, is liye
+                    // background thread (Step 4 wale "routine" branch
+                    // wala pattern). Seed/run/approve seedha main
+                    // thread par DAO chalaate the, is liye
+                    // IllegalStateException aata tha aur marker kabhi
+                    // log nahi hota tha (run #156, items 71-73).
+                    Thread {
                     when (action) {
                         "seed" -> {
                             if (trigger.isBlank() || actionText.isBlank()) {
@@ -730,6 +814,7 @@ class TestHookReceiver : BroadcastReceiver() {
                         }
                         else -> Log.d(TAG, "routine10 unknown action=$action")
                     }
+                    }.start()
                 }
                 "macro" -> {
                     val action = intent.getStringExtra("action").orEmpty()
@@ -739,6 +824,9 @@ class TestHookReceiver : BroadcastReceiver() {
                     val text = intent.getStringExtra("text").orEmpty()
                     val id = intent.getLongExtra("id", -1L)
                     Log.d(TAG, "macro hook: action=$action")
+                    // Room main thread par nahi chalta, is liye
+                    // background thread (routine10 wala pattern).
+                    Thread {
                     when (action) {
                         "start" -> {
                             val mid = MacroRecorder.startRecording(context, name.ifBlank { "Test macro" })
@@ -772,6 +860,7 @@ class TestHookReceiver : BroadcastReceiver() {
                         }
                         else -> Log.d(TAG, "macro unknown action=$action")
                     }
+                    }.start()
                 }
                 "smarthome" -> {
                     val action = intent.getStringExtra("action").orEmpty()
