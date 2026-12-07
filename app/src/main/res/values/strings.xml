@@ -309,4 +309,18 @@
     <string name="call_overlay_end">End call</string>
     <string name="call_overlay_takeover_button">Main bolta hun</string>
     <string name="call_overlay_no_permission">Overlay permission nahi hai, pehle Settings se dein</string>
+    <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
+    <string name="tile_routines">Routines</string>
+    <string name="routines_title">Routines</string>
+    <string name="routines_suggest_title">Tajweez</string>
+    <string name="routines_no_suggest">Abhi koi tajweez nahi hai</string>
+    <string name="routines_approve">Haan, banao</string>
+    <string name="routines_reject">Nahi</string>
+    <string name="routines_mine_title">Meri routines</string>
+    <string name="routines_no_routines">Abhi koi routine nahi hai</string>
+    <string name="routines_modes_title">Modes</string>
+    <string name="routines_mode_on">On hai</string>
+    <string name="routines_mode_off">Band hai</string>
+    <string name="routines_mode_dnd_hint">Do Not Disturb ke liye Settings se permission dein</string>
+    <string name="routines_confidence">Confidence %1$d%%</string>
 </resources>
