@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.40 (v2.39 content + Step 10: Routine Level 3 + macro recorder + smart-home pattern + briefing polish + per-user memory, steps 94-98; v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.41 (v2.40 content + Step 9 fix round 3: routine10/macro hooks background thread, step 90 live check level-agnostic; Step 11: parallel agents + specialist handoffs + guardrails + checkpoint resume, steps 99-103; v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,29 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.41 changes (Step 9 fix round 3 + Step 11 — parallel agents + specialist handoffs + guardrails + checkpoint resume):
+# - Step 90 (item 67) fix: live check ab level-agnostic hai
+#   ("live: allowlisted level="). Run #156 mein Ammi Level 2 par thi
+#   (step 88 se), is liye level=1 wala grep miss karta tha jabke
+#   overlay, auto-start, transcript aur reply sab theek the.
+#   CallAgentLive sirf allowlist check karta hai, level gate nahi karta.
+# - Steps 94-96 (items 71-73) fix: routine10/macro hook branches ab
+#   background Thread mein chalte hain (Step 4 wale "routine" branch
+#   wala pattern). Pehle seed/run/approve main thread par DAO chalate
+#   the, Room IllegalStateException deta tha aur marker kabhi log nahi
+#   hota tha (run #156 mein HOOK-DELIVERED sirf +3 per hook badhta tha:
+#   cmd log + action log + catch ka "test hook failed").
+# - SpecialistAgents.runPhone fix: dialer/SMS intent par
+#   FLAG_ACTIVITY_NEW_TASK jora (hook/receiver context se startActivity
+#   ke liye lazmi hai, warna safeStart false deta hai).
+# - Steps 99-103 naye: Stage 5 ke items 76-81. Step 99 (item 76):
+#   parallel briefing, kam se kam 2/4 agents OK chahiye (network na ho
+#   to video offline fallback aur shop summary chalte hain). Step 100
+#   (item 77): chaaro specialists (Music, Phone, Research, Memory).
+#   Step 101 (items 78-79): input guardrail aur tool tripwire. Step
+#   102 (item 80): output leak mask, asal number line mein nahi aana
+#   chahiye. Step 103 (item 81): checkpoint save phir resume, step=2.
 #
 # v2.40 changes (Step 10 — Routine Level 3 + macro recorder + smart-home pattern + briefing polish + per-user memory):
 # - Steps 94-98 naye: Stage 4 ke items 71-75. Emulator mein asal call
@@ -4283,8 +4306,11 @@ sleep 1
 dismiss_anr
 
 echo "== 90 Call Agent live (Stage 4 item 67) =="
-# Live switch ON karo (default OFF hai), Ammi pehle se trusted circle
-# Level 1 mein hai (step 87). Pehle ajnabi ki call: allowlist mein
+# Live switch ON karo (default OFF hai). Ammi allowlist mein hai
+# (step 88 se Level 2 par hai — level live gate nahi karta,
+# CallAgentLive sirf allowlist check karta hai, koi bhi level ho
+# overlay dikhta hai, is liye check level-agnostic hai).
+# Pehle ajnabi ki call: allowlist mein
 # nahi, is liye overlay nahi dikhna chahiye. Phir Ammi ki call: live
 # router ko overlay dikhana chahiye aur 5 second baad agent khud
 # shuru hona chahiye. Asal rasta hai: CallDetector listener (MainActivity)
@@ -4316,7 +4342,7 @@ hook_broadcast "--es cmd call --es state ringing --es number '+923001234567' --e
 sleep 2
 dismiss_anr
 shot 90-overlay
-if log_has "live: allowlisted level=1" "Ammi allowlisted"; then
+if log_has "live: allowlisted level=" "Ammi allowlisted"; then
   echo "CALLAGENT-LIVE-OK: Ammi allowlisted, overlay dikhaya (67)"
 else
   echo "CALLAGENT-LIVE-FAIL: allowlist ka marker nahi mila"
@@ -4661,6 +4687,156 @@ if grep -qi "Routine Level 3" "$SHOTS/98-step10.xml" && grep -qi "Macro" "$SHOTS
 else
   echo "STEP10-SCREEN-FAIL: Step 10 screen par hisse nahi dikhe"
 fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 99 Parallel agents (Stage 5 item 76) =="
+# 4 agents aik sath: news, weather, video, shop. Merge sources ke
+# saath aana chahiye. Timeout 20 second hai, is liye 25 second ka
+# intezar. Network na ho to bhi video (offline fallback) aur shop
+# (summary) chalte hain, is liye kam se kam 2/4 OK chahiye.
+hook_broadcast "--es cmd step11 --es action parallel"
+sleep 25
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "step11 parallel done ok=[2-4]/4"; then
+  echo "PARALLEL-OK: 4 agents aik sath chale, merge sources ke saath hua (76)"
+else
+  echo "PARALLEL-FAIL: parallel briefing ka marker nahi mila ya 2 se kam agents chale"
+fi
+hook_broadcast "--es cmd step11 --es action open"
+sleep 4
+dismiss_anr
+shot 99-parallel
+dump_ui 99-parallel
+if grep -qi "Parallel agents" "$SHOTS/99-parallel.xml" && grep -qi "Specialists" "$SHOTS/99-parallel.xml" && grep -qi "Guardrails" "$SHOTS/99-parallel.xml" && grep -qi "Checkpoint" "$SHOTS/99-parallel.xml"; then
+  echo "STEP11-SCREEN-OK: Step 11 screen khuli, chaaro hisse dikhe (76-81)"
+else
+  echo "STEP11-SCREEN-FAIL: Step 11 screen par hisse nahi dikhe"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 100 Specialist handoffs (Stage 5 item 77) =="
+# Music, Phone, Research, Memory — har specialist apna kaam kare,
+# main agent result check kare (checked marker mein). Phone handoff
+# sirf dialer kholta hai, Music YouTube/browser khol sakta hai, is
+# liye aakhir mein wapas Launcher par aate hain.
+hook_broadcast "--es cmd step11 --es action specialist --es kind MUSIC --es text 'khush gaana lagao'"
+sleep 6
+dismiss_anr
+if log_has "step11 specialist done kind=MUSIC" "music handoff hua"; then
+  echo "SPECIALIST-MUSIC-OK: music specialist chala (77)"
+else
+  echo "SPECIALIST-MUSIC-FAIL: music handoff ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step11 --es action specialist --es kind PHONE --es text 'call karo'"
+sleep 6
+dismiss_anr
+if log_has "step11 specialist done kind=PHONE" "phone handoff hua"; then
+  echo "SPECIALIST-PHONE-OK: phone specialist chala, sirf dialer khula (77)"
+else
+  echo "SPECIALIST-PHONE-FAIL: phone handoff ka marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd step11 --es action specialist --es kind RESEARCH --es text 'Lahore ke baare mein batao'"
+sleep 8
+dismiss_anr
+if log_has "step11 specialist done kind=RESEARCH" "research handoff hua"; then
+  echo "SPECIALIST-RESEARCH-OK: research specialist chala (77)"
+else
+  echo "SPECIALIST-RESEARCH-FAIL: research handoff ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step11 --es action specialist --es kind MEMORY --es text 'meri ammi ka naam kya hai'"
+sleep 6
+dismiss_anr
+if log_has "step11 specialist done kind=MEMORY" "memory handoff hua"; then
+  echo "SPECIALIST-MEMORY-OK: memory specialist chala (77)"
+else
+  echo "SPECIALIST-MEMORY-FAIL: memory handoff ka marker nahi mila"
+fi
+shot 100-specialist
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 101 Guardrails input + tool tripwire (Stage 5 items 78-79) =="
+# Scope se bahar input (paisa bhejo) rukna chahiye, aur paisa/delete
+# wala tool call tripwire par rukna chahiye. Dono par user ko batana
+# (marker mein message hai).
+hook_broadcast "--es cmd step11 --es action guard --es kind input"
+sleep 3
+dismiss_anr
+if log_has "step11 guard input allowed=false tripwire=true" "scope se bahar input ruka"; then
+  echo "GUARD-INPUT-OK: input guardrail ne roka aur bataya (78)"
+else
+  echo "GUARD-INPUT-FAIL: input guardrail ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step11 --es action guard --es kind tool"
+sleep 3
+dismiss_anr
+if log_has "step11 guard tool tripwire=true allowed=false" "paisa/delete tool call ruki"; then
+  echo "GUARD-TOOL-OK: tripwire par tool call ruk gayi (79)"
+else
+  echo "GUARD-TOOL-FAIL: tool tripwire ka marker nahi mila"
+fi
+shot 101-guard
+
+echo "== 102 Guardrails output leak (Stage 5 item 80) =="
+# Personal number wala jawab mask hona chahiye: marker line mein
+# asal number nahi aana chahiye, "[phone chhupaya gaya]" aana chahiye.
+hook_broadcast "--es cmd step11 --es action guard --es kind output"
+sleep 3
+dismiss_anr
+if log_has "step11 guard output" "output check hua"; then
+  if adb logcat -d 2>/dev/null | grep "step11 guard output" | grep -q "03001234567"; then
+    echo "GUARD-OUTPUT-FAIL: masked line mein asal number dikh gaya"
+  else
+    echo "GUARD-OUTPUT-OK: personal number leak nahi hua, mask ho gaya (80)"
+  fi
+else
+  echo "GUARD-OUTPUT-FAIL: output check ka marker nahi mila"
+fi
+shot 102-guard-output
+
+echo "== 103 Checkpoint resume (Stage 5 item 81) =="
+# Kaam adhoora chhoro (checkpoint save), phir resume karo: step=2
+# wahin se milna chahiye, dobara shuru nahi hona chahiye.
+hook_broadcast "--es cmd step11 --es action checkpoint --es kind save"
+sleep 3
+dismiss_anr
+if log_has "step11 checkpoint saved session=1 step=2" "checkpoint save hua"; then
+  echo "CHECKPOINT-SAVE-OK: adhoora kaam save hua (81)"
+else
+  echo "CHECKPOINT-SAVE-FAIL: checkpoint save ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step11 --es action checkpoint --es kind resume"
+sleep 4
+dismiss_anr
+if log_has "step11 checkpoint resumed step=2" "wahin se resume hua"; then
+  echo "CHECKPOINT-RESUME-OK: kaam wahin se resume hua, dobara shuru nahi hua (81)"
+else
+  echo "CHECKPOINT-RESUME-FAIL: resume ka marker nahi mila"
+fi
+shot 103-checkpoint
 adb shell input keyevent 4
 sleep 2
 dismiss_anr
