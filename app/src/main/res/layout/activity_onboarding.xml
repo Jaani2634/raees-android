@@ -139,6 +139,68 @@
             android:textColor="#9FB8C8"
             android:textSize="13sp" />
 
+        <!-- Step 6 (v0.1.9): Q3 kaam, Q4 subah ka waqt, Q5 pasandida apps,
+             guest mode. Subah ka waqt sirf waqt hai (subah 7 baje). -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Q3: Aap ka kaam kya hai?"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/workInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Kaam likhein"
+            android:textColor="#E8F1F8"
+            android:textColorHint="#7A93A3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Q4: Subah kitne baje uthte hain?"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/morningInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Jaise subah 7 baje"
+            android:textColor="#E8F1F8"
+            android:textColorHint="#7A93A3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Q5: Pasandida apps kaun se hain?"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/appsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Jaise WhatsApp, YouTube"
+            android:textColor="#E8F1F8"
+            android:textColorHint="#7A93A3" />
+
+        <CheckBox
+            android:id="@+id/guestCheck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Guest mode (bina naam ke)"
+            android:textColor="#E8F1F8"
+            android:textSize="16sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

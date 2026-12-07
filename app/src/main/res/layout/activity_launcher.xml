@@ -76,6 +76,42 @@
             android:textColor="@color/jarvis_cyan_dim"
             android:textSize="12sp" />
 
+        <!-- Step 6 (v0.1.9, Section 11.5): simple home — mic ke neeche
+             sirf 3 bare button: Mic, Chat, Settings. Baqi sab drawer ya
+             settings ke andar aik level neeche hai. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnHomeMic"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:text="@string/home_mic"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnHomeChat"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/home_chat"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnHomeSettings"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/home_settings"
+                android:textSize="16sp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -96,6 +96,16 @@
             android:textColor="@color/jarvis_amber"
             android:textSize="14sp" />
 
+        <!-- Step 6 (v0.1.9): HUD modules — 6 cards (Voice, Memory, Web,
+             Images, Email, Phone). HudModules.kt se bhare jate hain. -->
+        <GridLayout
+            android:id="@+id/hudModules"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:columnCount="3"
+            android:rowCount="2" />
+
         <ScrollView
             android:id="@+id/chatScroll"
             android:layout_width="match_parent"
