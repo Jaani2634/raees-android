@@ -395,4 +395,32 @@
     <string name="onboard_apps">Pasandida apps kaun se hain?</string>
     <string name="onboard_guest">Guest mode (bina naam ke)</string>
     <string name="tile_modellab">Model Lab</string>
+    <!-- Step 8 (v0.1.9): WhatsApp auto-reply + trusted circle + missed call -->
+    <string name="whatsapp_title">WhatsApp reply</string>
+    <string name="whatsapp_auto_reply">Auto reply</string>
+    <string name="whatsapp_auto_reply_hint">Allowlist wale contacts ko khud jawab jayega</string>
+    <string name="whatsapp_trusted_title">Trusted circle</string>
+    <string name="whatsapp_add_contact">Contact jodein</string>
+    <string name="whatsapp_no_contacts">Koi contact nahi, pehle contact jodein</string>
+    <string name="whatsapp_log_title">Reply log</string>
+    <string name="whatsapp_no_logs">Abhi koi reply nahi</string>
+    <string name="whatsapp_drafts_title">Pending drafts</string>
+    <string name="whatsapp_no_drafts">Koi pending draft nahi</string>
+    <string name="whatsapp_approve">Approve</string>
+    <string name="whatsapp_reject">Reject</string>
+    <string name="whatsapp_level1">Level 1</string>
+    <string name="whatsapp_level2">Level 2</string>
+    <string name="whatsapp_name_hint">Naam</string>
+    <string name="whatsapp_number_hint">Number</string>
+    <string name="whatsapp_add">Jodein</string>
+    <string name="whatsapp_cancel">Cancel</string>
+    <string name="whatsapp_sent">Bhej diya</string>
+    <string name="whatsapp_draft_only">Sirf draft</string>
+    <string name="whatsapp_switch_off">Switch band hai</string>
+    <string name="whatsapp_sensitive">Sensitive, Level 1 par ruka</string>
+    <string name="missed_title">Missed calls</string>
+    <string name="missed_callback">Call back</string>
+    <string name="missed_no_calls">Koi missed call nahi</string>
+    <string name="missed_auto_text">Assalam o Alaikum, main abhi call nahi utha saka. Thori der mein call back karunga. Raees</string>
+    <string name="missed_reminder">ko call back karo</string>
 </resources>
