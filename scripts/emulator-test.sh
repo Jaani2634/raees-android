@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.41 (v2.40 content + Step 9 fix round 3: routine10/macro hooks background thread, step 90 live check level-agnostic; Step 11: parallel agents + specialist handoffs + guardrails + checkpoint resume, steps 99-103; v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.42 (v2.41 content + Step 12: ADK workflows + Pals personas + research agent full + server sync, steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,22 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.42 changes (Step 12 — ADK workflows + Pals personas + research agent full + server sync):
+# - Steps 104-108 naye: Stage 5 ke items 82-87. Step 104 (item 82):
+#   sequential briefing (khabar, khulasa, sunao), kam se kam 2/3
+#   steps OK chahiye. Step 105 (item 83): parallel briefing (mosam,
+#   khabar, battery), kam se kam 2/3 OK chahiye. Step 106 (item 84):
+#   loop retry, pehli 2 try jan kar ghalat, teesri sahi — 3 try mein
+#   khatam hona chahiye. Step 107 (items 85, 87): persona switch
+#   (rasmi) aur cited research ("Lahore"), phir Step12Activity ki
+#   screen check (chaaro hisse). Step 108 (item 86): sync pehle band
+#   (ijazat nahi — "sync not allowed"), phir ijazat de kar chalao —
+#   server par /api/sync endpoint nahi hai, is liye 404 par saaf fail
+#   hi PASS hai, fake sync nahi.
+# - Steps 101-103 fix: guard/checkpoint hooks ke baad shot se pehle
+#   Step11Activity dobara kholte hain (run #161 mein shots mein
+#   Launcher dikhta tha, guard/checkpoint result nazar nahi aata tha).
 #
 # v2.41 changes (Step 9 fix round 3 + Step 11 — parallel agents + specialist handoffs + guardrails + checkpoint resume):
 # - Step 90 (item 67) fix: live check ab level-agnostic hai
@@ -4798,6 +4814,11 @@ if log_has "step11 guard tool tripwire=true allowed=false" "paisa/delete tool ca
 else
   echo "GUARD-TOOL-FAIL: tool tripwire ka marker nahi mila"
 fi
+# Shot se pehle Step11Activity dobara kholo (step 100 ke aakhir mein
+# Launcher par wapas aaye the, warna shot mein Launcher dikhta hai).
+hook_broadcast "--es cmd step11 --es action open"
+sleep 4
+dismiss_anr
 shot 101-guard
 
 echo "== 102 Guardrails output leak (Stage 5 item 80) =="
@@ -4815,6 +4836,10 @@ if log_has "step11 guard output" "output check hua"; then
 else
   echo "GUARD-OUTPUT-FAIL: output check ka marker nahi mila"
 fi
+# Shot se pehle Step11Activity dobara kholo (warna Launcher dikhta hai).
+hook_broadcast "--es cmd step11 --es action open"
+sleep 4
+dismiss_anr
 shot 102-guard-output
 
 echo "== 103 Checkpoint resume (Stage 5 item 81) =="
@@ -4836,10 +4861,126 @@ if log_has "step11 checkpoint resumed step=2" "wahin se resume hua"; then
 else
   echo "CHECKPOINT-RESUME-FAIL: resume ka marker nahi mila"
 fi
+# Shot se pehle Step11Activity dobara kholo (warna Launcher dikhta hai).
+hook_broadcast "--es cmd step11 --es action open"
+sleep 4
+dismiss_anr
 shot 103-checkpoint
 adb shell input keyevent 4
 sleep 2
 dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 104 Sequential workflow (Stage 5 item 82) =="
+# Khabar lao, khulasa karo, sunao — teen steps aik ke baad aik. Har
+# step ka timeout 20 second hai, is liye 35 second ka intezar. Kam se
+# kam 2/3 steps OK chahiye (network na ho to khabar wala step nahi
+# milta, baqi do chalte hain).
+hook_broadcast "--es cmd step12 --es action sequential"
+sleep 35
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "step12 sequential done ok=[2-3]/3"; then
+  echo "WORKFLOW-SEQ-OK: sequential briefing chali, steps aik ke baad aik hue (82)"
+else
+  echo "WORKFLOW-SEQ-FAIL: sequential workflow ka marker nahi mila ya 2 se kam steps chale"
+fi
+
+echo "== 105 Parallel workflow (Stage 5 item 83) =="
+# Mosam + khabar + battery aik sath, phir merge. Timeout 20 second
+# hai, is liye 25 second ka intezar. Kam se kam 2/3 OK chahiye.
+hook_broadcast "--es cmd step12 --es action parallel"
+sleep 25
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "step12 parallel done ok=[2-3]/3"; then
+  echo "WORKFLOW-PAR-OK: parallel workflow chala, teen kaam aik sath hue phir merge hua (83)"
+else
+  echo "WORKFLOW-PAR-FAIL: parallel workflow ka marker nahi mila ya 2 se kam steps chale"
+fi
+
+echo "== 106 Loop workflow (Stage 5 item 84) =="
+# Ghalat jawab par max 3 try: pehli 2 try jan kar ghalat, teesri sahi.
+# 3 try mein khatam hona chahiye, user se poochhna nahi chahiye.
+hook_broadcast "--es cmd step12 --es action loop"
+sleep 8
+dismiss_anr
+if log_has "step12 loop done tries=3 needsUser=false" "loop 3 try mein khatam hua"; then
+  echo "WORKFLOW-LOOP-OK: loop retry chala, 3 try ke baad sahi jawab mila (84)"
+else
+  echo "WORKFLOW-LOOP-FAIL: loop ka marker nahi mila (3 try mein khatam nahi hua)"
+fi
+
+echo "== 107 Personas + cited research (Stage 5 items 85, 87) =="
+# Persona badlo (rasmi), lehja badle aur brain/rules wahi rahen.
+hook_broadcast "--es cmd step12 --es action persona --es kind rasmi"
+sleep 2
+dismiss_anr
+if log_has "persona switch id=rasmi" "persona rasmi par badla"; then
+  echo "PERSONA-OK: persona badla, lehja badle ga (85)"
+else
+  echo "PERSONA-FAIL: persona switch ka marker nahi mila"
+fi
+# Research: har jawab mein citations hon, bina source ke baat na ho.
+hook_broadcast "--es cmd step12 --es action research --es text 'Lahore ke baare mein batao'"
+sleep 20
+dismiss_anr
+if log_has "research cited ok" "research mein citations mili"; then
+  echo "RESEARCH-OK: research ka jawab citations ke saath aaya (87)"
+else
+  echo "RESEARCH-FAIL: cited research ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step12 --es action open"
+sleep 4
+dismiss_anr
+shot 107-step12
+dump_ui 107-step12
+if grep -qi "Workflows" "$SHOTS/107-step12.xml" && grep -qi "Personas" "$SHOTS/107-step12.xml" && grep -qi "Research" "$SHOTS/107-step12.xml" && grep -qi "Server sync" "$SHOTS/107-step12.xml"; then
+  echo "STEP12-SCREEN-OK: Step 12 screen khuli, chaaro hisse dikhe (82-87)"
+else
+  echo "STEP12-SCREEN-FAIL: Step 12 screen par hisse nahi dikhe"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 108 Server sync (Stage 5 item 86) =="
+# Sync default off hai: pehle ijazat ke baghair chalao, saaf mana
+# hona chahiye ("sync not allowed"). Phir ijazat de kar chalao —
+# server par /api/sync endpoint nahi hai, is liye 404 par saaf fail
+# hi PASS hai, fake sync nahi.
+hook_broadcast "--es cmd step12 --es action sync --es kind deny"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd step12 --es action sync --es kind run"
+sleep 4
+dismiss_anr
+if log_has "sync not allowed" "ijazat ke baghair sync ruka"; then
+  echo "SYNC-OFF-OK: sync band tha, ijazat ke baghair kuch nahi gaya (86)"
+else
+  echo "SYNC-OFF-FAIL: sync-off ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step12 --es action sync --es kind allow"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd step12 --es action sync --es kind run"
+sleep 8
+dismiss_anr
+if log_has "sync server code=404" "endpoint nahi hai, saaf fail hua"; then
+  echo "SYNC-404-OK: ijazat par sync chala, server ne 404 diya, fake sync nahi dikhaya (86)"
+else
+  echo "SYNC-404-FAIL: sync run ka 404 marker nahi mila"
+fi
+shot 108-sync
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 3
 dismiss_anr
