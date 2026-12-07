@@ -626,6 +626,33 @@ interface ModeDao {
 }
 
 /**
+ * Step 5 (v0.1.9, plan Section 3.4, DB 7): copilot drafts — video
+ * ideas, video scripts, shop summaries, shop customer drafts.
+ * kind: video_idea, video_script, shop_summary, shop_draft.
+ * status: idea, draft.
+ */
+@Entity(tableName = "copilot_drafts")
+data class CopilotDraftEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String,
+    val text: String,
+    val created: Long,
+    val status: String
+)
+
+@Dao
+interface CopilotDraftDao {
+    @Insert
+    fun insert(draft: CopilotDraftEntity): Long
+
+    @Query("SELECT * FROM copilot_drafts WHERE kind = :kind ORDER BY created DESC")
+    fun byKind(kind: String): List<CopilotDraftEntity>
+
+    @Query("SELECT * FROM copilot_drafts ORDER BY created DESC LIMIT :limit")
+    fun recent(limit: Int): List<CopilotDraftEntity>
+}
+
+/**
  * Migration 4 se 5: Step 3 ki nayi tables banati hai, aur
  * memory_facts mein kind column jorti hai. Purana data delete
  * nahi hota: CREATE TABLE aur ALTER TABLE sirf jorte hain.
@@ -669,6 +696,7 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
  * kyunke version 7 ke andar dobara migration nahi banti.
  * Step 4: routine_clusters, routine_suggestions, modes tables, aur
  * routines.source column (ALTER TABLE, default "preset").
+ * Step 5: copilot_drafts table (video ideas/scripts, shop summaries/drafts).
  */
 val MIGRATION_6_7: Migration = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -676,12 +704,13 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `routine_clusters` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `centerJson` TEXT NOT NULL, `membersCount` INTEGER NOT NULL, `confidence` REAL NOT NULL, `created` INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS `routine_suggestions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `clusterId` INTEGER NOT NULL, `text` TEXT NOT NULL, `confidence` REAL NOT NULL, `suggestedOn` INTEGER NOT NULL, `status` TEXT NOT NULL, `decidedOn` INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS `modes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `settingsJson` TEXT NOT NULL, `enabled` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `copilot_drafts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `created` INTEGER NOT NULL, `status` TEXT NOT NULL)")
         db.execSQL("ALTER TABLE routines ADD COLUMN source TEXT NOT NULL DEFAULT 'preset'")
     }
 }
 
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class],
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class],
     version = 7,
     exportSchema = false
 )
@@ -705,6 +734,7 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun routineClusterDao(): RoutineClusterDao
     abstract fun routineSuggestionDao(): RoutineSuggestionDao
     abstract fun modeDao(): ModeDao
+    abstract fun copilotDraftDao(): CopilotDraftDao
 
     companion object {
         @Volatile

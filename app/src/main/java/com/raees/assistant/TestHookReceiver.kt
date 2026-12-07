@@ -26,6 +26,14 @@ import android.util.Log
  *                               -> routine miner chalao, suggestions
  *                                 banao, ya suggestion approve/reject
  *                                 karo (items 53, 54).
+ *   cmd=routine, action=seed, trigger=..., actionText=...
+ *                               -> test routine seed karo (din shuru
+ *                                 test ke liye, item 57).
+ *   cmd=copilot, action=ideas|draft|slot|shop|shopdraft, idx=...,
+ *     text=... -> video copilot ideas/draft/slot, shop summary ya
+ *                                 customer draft (items 55, 56).
+ *   cmd=day, action=start|end  -> din shuru ya din khatam chalao
+ *                                 (item 57).
  *   cmd=mode, name=neend|kaam|gaadi, action=on|off
  *                               -> mode on ya off karo (item 58).
  *   cmd=call, state=ringing|offhook|idle, number=..., name=...
@@ -133,7 +141,93 @@ class TestHookReceiver : BroadcastReceiver() {
                                 val ok = RoutineSuggester.reject(context, id)
                                 Log.d(TAG, "routine reject id=$id ok=$ok")
                             }
+                            "seed" -> {
+                                val trigger = intent.getStringExtra("trigger").orEmpty()
+                                val actionText = intent.getStringExtra("actionText").orEmpty()
+                                if (trigger.isBlank() || actionText.isBlank()) {
+                                    Log.d(TAG, "routine seed needs trigger + actionText")
+                                } else {
+                                    val rowId = RaeesDatabase.get(context).routineDao().insert(
+                                        RoutineEntity(
+                                            trigger = trigger,
+                                            action = actionText,
+                                            confidence = 1.0f,
+                                            timesSeen = 5,
+                                            lastRun = System.currentTimeMillis(),
+                                            enabled = true,
+                                            source = "test"
+                                        )
+                                    )
+                                    Log.d(TAG, "routine seeded id=$rowId trigger=$trigger action=$actionText")
+                                }
+                            }
                             else -> Log.d(TAG, "routine unknown action=$action")
+                        }
+                    }.start()
+                }
+                "copilot" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val idx = intent.getIntExtra("idx", 0).coerceAtLeast(0)
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "copilot hook: action=$action idx=$idx")
+                    // Room/network main thread par nahi chalte, is liye background thread.
+                    Thread {
+                        when (action) {
+                            "ideas" -> {
+                                VideoCopilot.fetchIdeas(context) { ideas ->
+                                    Log.d(TAG, "copilot ideas done count=${ideas.size}")
+                                }
+                            }
+                            "draft" -> {
+                                val ideas = VideoCopilot.latestIdeas(context)
+                                val idea = ideas.getOrNull(idx)
+                                if (idea == null) {
+                                    Log.d(TAG, "copilot draft: no idea at idx=$idx")
+                                } else {
+                                    VideoCopilot.makeDraft(context, idea.text) { draft ->
+                                        Log.d(TAG, "copilot draft done len=${draft.length}")
+                                    }
+                                }
+                            }
+                            "slot" -> {
+                                val slot = VideoCopilot.scheduleSlotReminder(context)
+                                Log.d(TAG, "copilot slot done slot=$slot")
+                            }
+                            "shop" -> {
+                                ShopCopilot.summary(context) { summary ->
+                                    Log.d(TAG, "copilot shop done len=${summary.length}")
+                                }
+                            }
+                            "shopdraft" -> {
+                                if (text.isBlank()) {
+                                    Log.d(TAG, "copilot shopdraft needs text")
+                                } else {
+                                    ShopCopilot.draftCustomerReply(context, text) { draft ->
+                                        Log.d(TAG, "copilot shopdraft done len=${draft.length}")
+                                    }
+                                }
+                            }
+                            else -> Log.d(TAG, "copilot unknown action=$action")
+                        }
+                    }.start()
+                }
+                "day" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    Log.d(TAG, "day hook: action=$action")
+                    // Briefing/DB/file kaam main thread par nahi, is liye background thread.
+                    Thread {
+                        when (action) {
+                            "start" -> {
+                                DayRoutines.startDay(context, true) { text ->
+                                    Log.d(TAG, "day start done len=${text.length}")
+                                }
+                            }
+                            "end" -> {
+                                DayRoutines.endDay(context) { text ->
+                                    Log.d(TAG, "day end done len=${text.length}")
+                                }
+                            }
+                            else -> Log.d(TAG, "day unknown action=$action")
                         }
                     }.start()
                 }

@@ -41,10 +41,19 @@ object IntentRouter {
         object Learning : Route()
         object TodoList : Route()
         object DraftSend : Route()
+        // Step 5 (v0.1.9): din shuru/khatam — "din shuru karo" aur
+        // "din khatam karo" seedha DayRoutines, brain ke paas nahi.
+        object DayStart : Route()
+        object DayEnd : Route()
     }
 
     fun route(context: Context, text: String, narrator: TaskNarrator, isOnline: Boolean): Route {
         val lower = TodoStore.normalizeDigits(text).lowercase().trim()
+        // Step 5 (v0.1.9): din shuru/khatam sab se pehle pakro —
+        // warna TodoStore "din shuru karo" se bogus to-do bana deta
+        // hai (parseTask waqt nahi dhoondta, sirf text saaf karta hai).
+        if (DayRoutines.isStartRequest(lower)) return Route.DayStart
+        if (DayRoutines.isEndRequest(lower)) return Route.DayEnd
         // Step 7: "to-do list dikhao" ko pehle pakro — warna TodoStore
         // is se "List dikhao" naam ka bogus to-do bana deta hai
         // (cleanTaskText "to-do" hata deta hai, baqi text bach jata hai).

@@ -998,6 +998,32 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
             return
         }
+        // v0.1.9 Step 5: din shuru/khatam — briefing + apps kholein,
+        // ya backup check + kal ka schedule batayein, bol kar.
+        if (route is IntentRouter.Route.DayStart) {
+            DayRoutines.startDay(this, isOnline) { dayText ->
+                runOnUiThread {
+                    addChatMessage("RAEES", dayText, EmotionEngine.detect(dayText))
+                    MemoryRepository.saveChat(this, "RAEES", dayText, EmotionEngine.detect(dayText).tag)
+                    SessionManager.recordTurn(this, text, dayText)
+                    speakWithEmotion(dayText, EmotionEngine.detect(dayText))
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
+        if (route is IntentRouter.Route.DayEnd) {
+            DayRoutines.endDay(this) { dayText ->
+                runOnUiThread {
+                    addChatMessage("RAEES", dayText, EmotionEngine.detect(dayText))
+                    MemoryRepository.saveChat(this, "RAEES", dayText, EmotionEngine.detect(dayText).tag)
+                    SessionManager.recordTurn(this, text, dayText)
+                    speakWithEmotion(dayText, EmotionEngine.detect(dayText))
+                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                }
+            }
+            return
+        }
         if (route is IntentRouter.Route.Mood) {
             val emotion = route.emotion
             if (emotion == null) {

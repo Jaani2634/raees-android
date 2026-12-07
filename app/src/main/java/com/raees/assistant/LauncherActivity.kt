@@ -356,6 +356,10 @@ class LauncherActivity : AppCompatActivity() {
             // Step 4 (v0.1.9): routines aur modes ki screen.
             getString(R.string.tile_routines) to {
                 startActivity(Intent(this, RoutinesActivity::class.java))
+            },
+            // Step 5 (v0.1.9): video copilot, shop copilot, din shuru/khatam.
+            getString(R.string.tile_copilot) to {
+                startActivity(Intent(this, CopilotActivity::class.java))
             }
         )
         val inflater = LayoutInflater.from(this)
