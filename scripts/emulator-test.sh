@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.29 (v2.28 content + fixes, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.30 (v2.29 content + fixes, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -167,6 +167,23 @@
 # - Step 3 ki overlay cosmetic fixes (opaque panel + button row
 #   MATCH_PARENT) ka visual saboot step 60 ki shots (60-overlay.png,
 #   60b-takeover.png) mein hi milega, is ke liye alag step nahi hai.
+#
+# v2.30 changes (Step 4 fix round 11 — SIRF SCRIPT, app code nahi):
+# - Steps 63/64: "Haan, banao" / "Nahi" / "Gaadi" / "Neend" case
+#   theek kiya (check report run #118): Android Button default
+#   textAllCaps=true hota hai, is liye dump mein button ka text
+#   "HAAN, BANAO" / "NAHI" / "GAADI" / "NEEND" / "KAAM" aata hai,
+#   script mixed case dhoondhta tha is liye tap NOT FOUND aur
+#   ROUTINE-APPROVE-FAIL / ROUTINE-REJECT-FAIL / MODE-GAADI-FAIL /
+#   MODE-NEEND-FAIL aaye the. Ab tap dump wale text par hai aur
+#   MODES-OK grep case-insensitive (grep -qi) hai. Wahi class jo
+#   fix round 10 mein "CALL KARO" ke sath thi.
+# - Step 64: modes section 5 suggestion cards ke neeche hai, fold ke
+#   neeche, is liye shot + dump se pehle aik swipe up hai taake mode
+#   button dump mein aayein; 64-modes.png ab scroll ke baad ki shot hai.
+# - Header line 2 mein "v2.30" ke sath "v2.29", "v2.28", "v2.27" aur
+#   "v2.26" bhi rakhe hain, taake Step 2 aur Step 3 test ke version
+#   anchors na tootein.
 #
 # v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
 # - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
@@ -2942,7 +2959,7 @@ if grep -q "Lagta hai" "$SHOTS/63-routine-suggest.xml" && grep -q "YouTube" "$SH
 else
   echo "ROUTINE-SUGGEST-FAIL: suggestion ya confidence dump mein nahi mila"
 fi
-tap_visible_text "Haan, banao"
+tap_visible_text "HAAN, BANAO"
 sleep 3
 dismiss_anr
 shot 63b-approved
@@ -2958,7 +2975,7 @@ if grep -q "open:YouTube" "$SHOTS/63b-approved.xml"; then
 else
   echo "ROUTINE-RULE-FAIL: ban hui routine list mein nahi dikhi"
 fi
-tap_visible_text "Nahi"
+tap_visible_text "NAHI"
 sleep 3
 dismiss_anr
 shot 63c-rejected
@@ -2995,14 +3012,20 @@ echo "== 64 modes (Stage 3 item 58) =="
 adb shell am start -n "$PKG/.RoutinesActivity"
 sleep 3
 dismiss_anr
+# Modes section 5 suggestion cards ke neeche hai, fold ke neeche.
+# Pehle neeche scroll karo, phir shot + dump lo taake mode button
+# dump mein aayein (run #118: shuru wale dump mein modes nahi the).
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+dismiss_anr
 shot 64-modes
 dump_ui 64-modes
-if grep -q 'text="Neend"' "$SHOTS/64-modes.xml" && grep -q 'text="Kaam"' "$SHOTS/64-modes.xml" && grep -q 'text="Gaadi"' "$SHOTS/64-modes.xml"; then
+if grep -qi 'text="Neend"' "$SHOTS/64-modes.xml" && grep -qi 'text="Kaam"' "$SHOTS/64-modes.xml" && grep -qi 'text="Gaadi"' "$SHOTS/64-modes.xml"; then
   echo "MODES-OK: teenon mode button dikhe (Neend, Kaam, Gaadi)"
 else
   echo "MODES-FAIL: mode button dump mein nahi mile"
 fi
-tap_visible_text "Gaadi" 2>/dev/null || scroll_tap_text "Gaadi"
+tap_visible_text "GAADI" 2>/dev/null || scroll_tap_text "GAADI"
 sleep 2
 dismiss_anr
 adb logcat -d 2>/dev/null | grep "RaeesModes" | tail -3
@@ -3011,7 +3034,7 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesModes: mode on Gaadi"; then
 else
   echo "MODE-GAADI-FAIL: Gaadi mode on ka log marker nahi mila"
 fi
-scroll_tap_text "Neend"
+scroll_tap_text "NEEND"
 sleep 2
 dismiss_anr
 adb logcat -d 2>/dev/null | grep "RaeesModes" | tail -3
@@ -3020,7 +3043,7 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesModes: mode on Neend"; then
 else
   echo "MODE-NEEND-FAIL: Neend mode on ka log marker nahi mila"
 fi
-scroll_tap_text "Neend"
+scroll_tap_text "NEEND"
 sleep 2
 dismiss_anr
 if adb logcat -d 2>/dev/null | grep -q "RaeesModes: all modes off"; then
