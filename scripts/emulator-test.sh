@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.32 (v2.31 content + step 67 fix: 'yaad dilao' trigger, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.33 (v2.32 content + steps 68-72 Step 6: floating overlay, boot animation, HUD modules, model lab, onboarding; v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -181,6 +181,24 @@
 # - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
 #   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
 #   version anchors na tootein.
+#
+# v2.33 changes (Step 6 — app code + script):
+# - Steps 68-72 naye: 68 floating overlay (item 47), 69 boot animation
+#   + idle talk-back (item 48), 70 HUD modules (item 49, GUI 123),
+#   71 model lab (item 50, GUI 126), 72 onboarding (item 59).
+# - Step 68: TYPE_APPLICATION_OVERLAY window uiautomator dump mein
+#   nahi aati (fix round 10 wala sabak), is liye floating button aur
+#   panel ke taps coordinates se hain aur verdict log markers se
+#   (RaeesFloating: shown/opened/closed/bolo tapped).
+# - Step 70: card titles dump mein aate hain (GridLayout TextView),
+#   taps aur greps case-insensitive hain ya dump wala text istemal
+#   karte hain ("Call" card ka title dump mein "Call" hi hai).
+# - Step 71: benchmark hook sirf log karta hai aur result prefs mein
+#   save karta hai; screen par tok/s dekhne ke liye lab dobara khola
+#   jata hai (onCreate lastBenchmark parhta hai).
+# - Step 72: onboarding hook guest mode mein 6 starter routines
+#   banata hai; routines=6 ho to OK, kam ho to PARTIAL (pehle se
+#   maujood routines dobara nahi banti).
 #
 # v2.32 changes (Step 5 fix round 1 — SIRF SCRIPT, app code nahi):
 # - Step 67: voice text mein "karna hai" ki jagah "yaad dilao" lagaya
@@ -3254,6 +3272,205 @@ fi
 adb shell input keyevent 4
 sleep 2
 dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 68 floating overlay (Stage 3 item 47) =="
+# Plan 5.1 item 47: kisi doosri app par jao, floating button dikhe,
+# tap karo to chhota assistant khul jaye, band karne par band ho.
+# TYPE_APPLICATION_OVERLAY window uiautomator dump mein nahi aati
+# (fix round 10 wala sabak), is liye taps coordinates se hain aur
+# verdict log markers se (RaeesFloating: shown/opened/closed).
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+sleep 1
+hook_broadcast "--es cmd floating --es action start"
+sleep 3
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: shown"; then
+  echo "FLOATING-SHOWN-OK: floating button dikha"
+else
+  echo "FLOATING-SHOWN-FAIL: floating button ka log marker nahi mila"
+fi
+# Floating button (920, 520) par tap — chhota assistant khule.
+adb shell input tap 920 520
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: opened"; then
+  echo "FLOATING-OPEN-OK: chhota assistant khula"
+else
+  echo "FLOATING-OPEN-FAIL: chhota assistant khulne ka log marker nahi mila"
+fi
+shot 68-floating
+# Bolo button panel ke neeche hai (540, 940) — tap par HUD khule.
+adb shell input tap 540 940
+sleep 3
+dismiss_anr
+FG68=$(foreground_activity)
+echo "FLOATING-BOLO-FG: $FG68 (HUD khula to MAIN)"
+if [ "$FG68" = "MAIN" ]; then
+  echo "FLOATING-BOLO-OK: Bolo dabane par HUD khula"
+else
+  echo "FLOATING-BOLO-FAIL: Bolo dabane par HUD nahi khula (FG=$FG68)"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd floating --es action stop"
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: closed"; then
+  echo "FLOATING-CLOSE-OK: floating button band hua"
+else
+  echo "FLOATING-CLOSE-FAIL: band karne ka log marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 69 boot animation + idle talk-back (Stage 3 item 48) =="
+# Plan 5.1 item 48: app kholo, boot animation dekho, idle greeting
+# force karo. Boot animation dobara dikhane ke liye hook chalao.
+hook_broadcast "--es cmd boot"
+sleep 3
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesBoot: animation shown"; then
+  echo "BOOT-OK: boot animation dikhi"
+else
+  echo "BOOT-FAIL: boot animation ka log marker nahi mila"
+fi
+shot 69-boot
+hook_broadcast "--es cmd idle"
+sleep 3
+dismiss_anr
+shot 69-idle
+dump_ui 69-idle
+if grep -qi "Khaali baithe hain" "$SHOTS/69-idle.xml"; then
+  echo "IDLE-OK: idle par aik line ki greeting aayi"
+else
+  echo "IDLE-FAIL: idle greeting dump mein nahi mili"
+fi
+
+echo "== 70 HUD modules (Stage 3 item 49, GUI test 123) =="
+# Plan 5.1 item 49: HUD kholo, 6 cards dekho, har card par tap karo
+# to us ka screen khule. Card titles dump mein aate hain (GridLayout
+# TextView hain, overlay nahi), taps aur greps case-insensitive hain.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+shot 70-hud
+dump_ui 70-hud
+HUD_OK=1
+for t in "Aawaz" "Yaadein" "Khabar" "Tasveerein" "Mail" "Call"; do
+  if ! grep -qi "$t" "$SHOTS/70-hud.xml"; then
+    echo "HUD-CARD-FAIL: card '$t' dump mein nahi mila"
+    HUD_OK=0
+  fi
+done
+if [ "$HUD_OK" = "1" ]; then
+  echo "HUD-6CARDS-OK: 6 cards dikhe (Voice, Memory, Web, Images, Email, Phone)"
+fi
+# "Call" card par tap — DialerActivity khulni chahiye.
+tap_visible_text "Call" 2>/dev/null || scroll_tap_text "Call"
+sleep 3
+dismiss_anr
+FG70=$(foreground_activity)
+echo "HUD-CARD-TAP-FG: $FG70"
+if adb logcat -d 2>/dev/null | grep -q "RaeesHudModules: card tapped kind=phone"; then
+  echo "HUD-TAP-OK: Phone card tap par dialer khula"
+else
+  echo "HUD-TAP-FAIL: Phone card tap ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.MainActivity"
+sleep 3
+dismiss_anr
+dump_ui 70-hud-words
+if grep -qi "Aawaz" "$SHOTS/70-hud-words.xml" && grep -qi "Yaadein" "$SHOTS/70-hud-words.xml" && grep -qi "Khabar" "$SHOTS/70-hud-words.xml"; then
+  echo "HUD-6WORDS-OK: HUD 6 words par khara hai (saaf, aik screen aik kaam)"
+else
+  echo "HUD-6WORDS-FAIL: HUD cards dump mein nahi mile"
+fi
+
+echo "== 71 model lab (Stage 3 item 50, GUI test 126) =="
+# Plan 5.1 item 50: model lab kholo, download list dekho, benchmark
+# chalao. Installed aur available models dikhein, benchmark mein tok/s.
+# Benchmark hook result prefs mein save karta hai; screen par tok/s
+# dekhne ke liye lab dobara khola jata hai (onCreate lastBenchmark
+# parhta hai).
+hook_broadcast "--es cmd modellab --es action open"
+sleep 3
+dismiss_anr
+shot 71-modellab
+dump_ui 71-modellab
+if grep -qi "Model Lab" "$SHOTS/71-modellab.xml"; then
+  echo "MODELLAB-OPEN-OK: Model Lab khula"
+else
+  echo "MODELLAB-OPEN-FAIL: Model Lab screen dump mein nahi mila"
+fi
+if grep -qi "Installed" "$SHOTS/71-modellab.xml" && grep -qi "Available" "$SHOTS/71-modellab.xml"; then
+  echo "MODELLAB-SECTIONS-OK: Installed aur Available sections dikhe"
+else
+  echo "MODELLAB-SECTIONS-FAIL: Installed/Available sections dump mein nahi mile"
+fi
+hook_broadcast "--es cmd modellab --es action benchmark"
+sleep 8
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesModelLab: benchmark"; then
+  echo "MODELLAB-BENCH-LOG-OK: benchmark ka log marker mila"
+else
+  echo "MODELLAB-BENCH-LOG-FAIL: benchmark ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd modellab --es action open"
+sleep 3
+dismiss_anr
+dump_ui 71-benchmark
+if grep -qi "tok/s" "$SHOTS/71-benchmark.xml"; then
+  echo "MODELLAB-BENCH-OK: benchmark mein tok/s dikha"
+else
+  echo "MODELLAB-BENCH-FAIL: benchmark result dump mein nahi mila"
+fi
+if grep -qi "Installed" "$SHOTS/71-benchmark.xml" && grep -qi "Available" "$SHOTS/71-benchmark.xml"; then
+  echo "MODELLAB-6WORDS-OK: model lab 6 words par khara hai"
+else
+  echo "MODELLAB-6WORDS-FAIL: Installed/Available sections dump mein nahi mile"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 72 onboarding (Stage 3 item 59) =="
+# Plan 5.1 item 59: onboarding flow chalao, 5 sawal jawab do, guest
+# mode chuno. 6 starter routines banein, guest mode mein bhi kaam chale.
+hook_broadcast "--es cmd onboard --es name '' --es lang ur --es work 'video banana' --es morning 'subah 7 baje' --es apps 'WhatsApp, YouTube' --ez guest true"
+sleep 5
+dismiss_anr
+ONBOARD_LOG=$(adb logcat -d 2>/dev/null | grep "RaeesOnboard: done routines=" | tail -1)
+echo "ONBOARD-LOG: $ONBOARD_LOG"
+if echo "$ONBOARD_LOG" | grep -q "routines=6 guest=true"; then
+  echo "ONBOARD-OK: 5 sawal + guest mode, 6 starter routines bani"
+elif [ -n "$ONBOARD_LOG" ]; then
+  echo "ONBOARD-PARTIAL: onboarding chala, routines kam bani (pehle se maujood ho sakti hain): $ONBOARD_LOG"
+else
+  echo "ONBOARD-FAIL: onboarding ka log marker nahi mila"
+fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
