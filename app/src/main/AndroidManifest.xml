@@ -184,6 +184,26 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 9 (v0.1.9): interview second screen (sawal suno, draft
+             dikhao, khud na bolo) aur voice note share screen (share se
+             audio lo, transcribe karo, draft banao, audio delete karo),
+             sirf test hook ya share intent se khulti hain. -->
+        <activity
+            android:name=".InterviewSecondScreenActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".VoiceNoteShareActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
