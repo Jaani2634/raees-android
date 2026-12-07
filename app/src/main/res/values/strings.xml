@@ -323,4 +323,21 @@
     <string name="routines_mode_off">Band hai</string>
     <string name="routines_mode_dnd_hint">Do Not Disturb ke liye Settings se permission dein</string>
     <string name="routines_confidence">Confidence %1$d%%</string>
+    <!-- Step 5 (v0.1.9): video copilot + shop copilot + din shuru/khatam. -->
+    <string name="tile_copilot">Copilot</string>
+    <string name="copilot_title">Copilot</string>
+    <string name="copilot_video_title">Video copilot</string>
+    <string name="copilot_no_ideas">Abhi koi video idea nahi hai</string>
+    <string name="copilot_new_ideas">Naye ideas</string>
+    <string name="copilot_make_draft">Draft banao</string>
+    <string name="copilot_slot">Agle upload slot: %1$s</string>
+    <string name="copilot_slot_remind">Slot yaad dilao</string>
+    <string name="copilot_shop_title">Shop copilot</string>
+    <string name="copilot_shop_not_connected">Shop ka data connect nahi hai</string>
+    <string name="copilot_shop_refresh">Summary taza karo</string>
+    <string name="copilot_no_drafts">Abhi koi draft nahi hai</string>
+    <string name="copilot_day_title">Din shuru/khatam</string>
+    <string name="copilot_day_start">Din shuru karo</string>
+    <string name="copilot_day_end">Din khatam karo</string>
+    <string name="copilot_day_result_hint">Yahan din ka plan dikhega</string>
 </resources>
