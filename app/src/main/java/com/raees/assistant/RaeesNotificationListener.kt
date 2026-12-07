@@ -46,8 +46,15 @@ class RaeesNotificationListener : NotificationListenerService() {
         // (RemoteInput) bhi saath rakho, taake approve par bheja
         // ja sake. Voice note aur OTP wale message DraftStore khud
         // chhanta hai.
+        // Step 8 (v0.1.9): WhatsApp ka message ho to WhatsAppReplyService
+        // faisla kare (allowlist par auto send, warna sirf draft).
+        // Baqi messaging apps pehle jese DraftStore se draft banayein.
         val target = findReplyTarget(notification)
-        DraftStore.captureIncoming(this, item, target)
+        if (sbn.packageName in WhatsAppReplyService.WHATSAPP_PACKAGES) {
+            WhatsAppReplyService.onWhatsAppMessage(this, item, target)
+        } else {
+            DraftStore.captureIncoming(this, item, target)
+        }
     }
 
     /**

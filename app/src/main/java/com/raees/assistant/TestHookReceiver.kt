@@ -77,6 +77,29 @@ import android.util.Log
  *                                 live server), ya aik key ka delete
  *                                 confirm kholo (auto_delete_kind).
  *                                 Items 114, 115, 118, 120, 121.
+ *   cmd=wa, action=toggle|add|level|simulate|open,
+ *     on=true|false, name=..., number=..., level=1|2, text=...,
+ *     target=true|false
+ *                               -> Step 8: WhatsApp auto-reply test
+ *                                 (items 60-63). toggle: bara switch
+ *                                 on/off karo. add: trusted circle
+ *                                 mein contact jodo. level: contact
+ *                                 ka level badlo. simulate: WhatsApp
+ *                                 message simulate karo (target=true
+ *                                 par test RemoteInput target banta
+ *                                 hai, auto send ka rasta end-to-end
+ *                                 chalta hai). open: WhatsApp screen
+ *                                 kholo.
+ *   cmd=missed, number=..., name=...
+ *                               -> Step 8: missed call simulate karo
+ *                                 (items 64-66). CallDetector se
+ *                                 ringing + idle chalao (missed
+ *                                 record banta hai) aur
+ *                                 MissedCallHandler chalao (auto
+ *                                 text ya draft, reminder, summary).
+ *   Action com.raees.assistant.WA_TEST_SENT (test RemoteInput
+ *   target se broadcast): "WA-SENT-OK" log karo, taake auto send
+ *   ka rasta emulator mein prove ho.
  *
  * Safe kyun hai:
  * - Sirf debug builds mein kaam karta hai (BuildConfig.DEBUG check).
@@ -99,6 +122,18 @@ class TestHookReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!BuildConfig.DEBUG) {
             Log.d(TAG, "release build, ignoring test hook")
+            return
+        }
+        // Step 8 test RemoteInput target: auto send ka broadcast
+        // wapas aaya, matlab RemoteInput send ka rasta chala.
+        if (intent.action == "com.raees.assistant.WA_TEST_SENT") {
+            val reply = try {
+                android.app.RemoteInput.getResultsFromIntent(intent)
+                    ?.getCharSequence("wa_reply")?.toString().orEmpty()
+            } catch (e: Exception) {
+                ""
+            }
+            Log.d(TAG, "WA-SENT-OK: test target ko reply mila text=$reply")
             return
         }
         val cmd = intent.getStringExtra("cmd").orEmpty()
@@ -458,6 +493,95 @@ class TestHookReceiver : BroadcastReceiver() {
                         }
                     }
                     context.startActivity(i)
+                }
+                "wa" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val name = intent.getStringExtra("name").orEmpty()
+                    val number = intent.getStringExtra("number").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    val level = intent.getIntExtra("level", 1).coerceIn(1, 2)
+                    val withTarget = intent.getBooleanExtra("target", false)
+                    Log.d(TAG, "wa hook: action=$action name=$name")
+                    when (action) {
+                        "toggle" -> {
+                            val on = intent.getBooleanExtra("on", false)
+                            WhatsAppReplyService.setEnabled(context, on)
+                            Log.d(TAG, "wa toggle on=$on")
+                        }
+                        "add" -> {
+                            if (name.isBlank() || number.isBlank()) {
+                                Log.d(TAG, "wa add needs name + number")
+                            } else {
+                                TrustedCircle.addContact(context, name, number, level) { id ->
+                                    Log.d(TAG, "wa add done id=$id name=$name level=$level")
+                                }
+                            }
+                        }
+                        "level" -> {
+                            if (name.isBlank()) {
+                                Log.d(TAG, "wa level needs name")
+                            } else {
+                                Thread {
+                                    try {
+                                        val contact = RaeesDatabase.get(context)
+                                            .trustedContactDao().all()
+                                            .firstOrNull {
+                                                it.name.trim().equals(name.trim(), ignoreCase = true)
+                                            }
+                                        if (contact == null) {
+                                            Log.d(TAG, "wa level: contact nahi mila name=$name")
+                                        } else {
+                                            TrustedCircle.setLevel(context, contact.id, level) { ok ->
+                                                Log.d(TAG, "wa level done id=${contact.id} level=$level ok=$ok")
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        Log.d(TAG, "wa level failed: ${e.message}")
+                                    }
+                                }.start()
+                            }
+                        }
+                        "simulate" -> {
+                            if (name.isBlank() || text.isBlank()) {
+                                Log.d(TAG, "wa simulate needs name + text")
+                            } else {
+                                WhatsAppReplyService.simulateMessage(
+                                    context, name, number, text, withTarget
+                                )
+                                Log.d(TAG, "wa simulate name=$name target=$withTarget")
+                            }
+                        }
+                        "open" -> {
+                            val i = Intent(context, WhatsAppActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                            Log.d(TAG, "wa open WhatsAppActivity")
+                        }
+                        else -> Log.d(TAG, "wa unknown action=$action")
+                    }
+                }
+                "missed" -> {
+                    val number = intent.getStringExtra("number").orEmpty()
+                    val name = intent.getStringExtra("name").orEmpty()
+                    Log.d(TAG, "missed hook: number=$number name=$name")
+                    if (number.isBlank()) {
+                        Log.d(TAG, "missed needs number")
+                    } else {
+                        // Pehle CallDetector se ringing + idle chalao
+                        // (missed call record banta hai, listener bhi
+                        // chalta hai agar MainActivity ne lagaya ho),
+                        // phir handler seedha bhi chalao (dedupe hai,
+                        // do dafa action nahi hoga).
+                        CallDetector.get(context).simulate("ringing", number, name)
+                        CallDetector.get(context).simulate("idle", number, name)
+                        MissedCallHandler.onMissedCall(context, number, name)
+                        val i = Intent(context, MissedCallsActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(i)
+                        Log.d(TAG, "missed done, MissedCallsActivity kholi")
+                    }
                 }
                 else -> Log.d(TAG, "unknown cmd=$cmd, ignoring")
             }

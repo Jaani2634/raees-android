@@ -529,6 +529,99 @@ interface CallRecordDao {
 
     @Query("SELECT COUNT(*) FROM call_records WHERE direction = 'missed' AND time >= :since")
     fun missedCountSince(since: Long): Int
+
+    @Query("UPDATE call_records SET summary = :summary WHERE id = :id")
+    fun updateSummary(id: Long, summary: String)
+}
+
+/**
+ * Step 8 (v0.1.9, plan Section 2 G.31, DB 8): trusted circle.
+ * level: 1 family (poora bharosa), 2 trusted (aam message par auto
+ * reply, sensitive par ruk). Number jesa user ne likha wesa hi save
+ * hota hai, match aakhri 10 digits se hota hai.
+ */
+@Entity(tableName = "trusted_contacts")
+data class TrustedContactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val number: String,
+    val level: Int,
+    val addedAt: Long
+)
+
+@Dao
+interface TrustedContactDao {
+    @Insert
+    fun insert(contact: TrustedContactEntity): Long
+
+    @Query("SELECT * FROM trusted_contacts ORDER BY level ASC, name ASC")
+    fun all(): List<TrustedContactEntity>
+
+    @Query("SELECT * FROM trusted_contacts WHERE number = :number LIMIT 1")
+    fun byNumber(number: String): TrustedContactEntity?
+
+    @Query("UPDATE trusted_contacts SET level = :level WHERE id = :id")
+    fun setLevel(id: Long, level: Int)
+
+    @Query("DELETE FROM trusted_contacts WHERE id = :id")
+    fun deleteById(id: Long)
+
+    @Query("DELETE FROM trusted_contacts WHERE number = :number")
+    fun deleteByNumber(number: String)
+}
+
+/**
+ * Step 8 (v0.1.9, DB 8): WhatsApp auto-reply ka har faisla.
+ * decision: auto_send, draft_only, switch_off, blocked_sensitive.
+ * auto_failed bhi ho sakta hai (target na mile ya send fail ho).
+ */
+@Entity(tableName = "wa_reply_logs")
+data class WhatsAppReplyLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val senderName: String,
+    val senderNumber: String,
+    val incomingText: String,
+    val replyText: String,
+    val decision: String,
+    val time: Long
+)
+
+@Dao
+interface WhatsAppReplyLogDao {
+    @Insert
+    fun insert(log: WhatsAppReplyLogEntity): Long
+
+    @Query("SELECT * FROM wa_reply_logs ORDER BY time DESC LIMIT :limit")
+    fun recent(limit: Int): List<WhatsAppReplyLogEntity>
+}
+
+/**
+ * Step 8 (v0.1.9, DB 8): missed call par kya hua.
+ * action: auto_text (allowlist), draft (ajnabi).
+ * status: sent, failed_no_sim, failed_no_permission,
+ * failed_no_number, draft.
+ */
+@Entity(tableName = "missed_call_actions")
+data class MissedCallActionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val number: String,
+    val name: String,
+    val time: Long,
+    val action: String,
+    val status: String,
+    val text: String
+)
+
+@Dao
+interface MissedCallActionDao {
+    @Insert
+    fun insert(action: MissedCallActionEntity): Long
+
+    @Query("SELECT * FROM missed_call_actions ORDER BY time DESC LIMIT :limit")
+    fun recent(limit: Int): List<MissedCallActionEntity>
+
+    @Query("SELECT * FROM missed_call_actions WHERE number = :number AND time > :since LIMIT 1")
+    fun recentFor(number: String, since: Long): MissedCallActionEntity?
 }
 
 /**
@@ -762,9 +855,22 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
     }
 }
 
+/**
+ * Step 8 (v0.1.9, Stage 4, DB 7 se 8): trusted_contacts,
+ * wa_reply_logs aur missed_call_actions nayi tables. Purana data
+ * chheda nahi jata, sirf nayi tables banti hain.
+ */
+val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `trusted_contacts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `number` TEXT NOT NULL, `level` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `wa_reply_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `senderName` TEXT NOT NULL, `senderNumber` TEXT NOT NULL, `incomingText` TEXT NOT NULL, `replyText` TEXT NOT NULL, `decision` TEXT NOT NULL, `time` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `missed_call_actions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `number` TEXT NOT NULL, `name` TEXT NOT NULL, `time` INTEGER NOT NULL, `action` TEXT NOT NULL, `status` TEXT NOT NULL, `text` TEXT NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class],
-    version = 7,
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class, TrustedContactEntity::class, WhatsAppReplyLogEntity::class, MissedCallActionEntity::class],
+    version = 8,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -789,6 +895,9 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun modeDao(): ModeDao
     abstract fun copilotDraftDao(): CopilotDraftDao
     abstract fun modelDownloadDao(): ModelDownloadDao
+    abstract fun trustedContactDao(): TrustedContactDao
+    abstract fun waReplyLogDao(): WhatsAppReplyLogDao
+    abstract fun missedCallActionDao(): MissedCallActionDao
 
     companion object {
         @Volatile
@@ -800,7 +909,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }

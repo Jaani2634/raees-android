@@ -274,6 +274,30 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 }
             }
         }
+        // Step 8 (v0.1.9): missed-call detection shuru karo. Missed
+        // call par MissedCallHandler chalta hai (allowlist par auto
+        // text, ajnabi par sirf draft, reminder aur summary).
+        // Permission na ho to start() false dega, crash nahi; test
+        // hook (CallDetector.simulate) phir bhi chalta hai.
+        safeRun("calldetector") {
+            val detector = CallDetector.get(this)
+            detector.setListener(object : CallDetector.Listener {
+                override fun onIncomingCall(number: String, name: String?) {
+                }
+
+                override fun onCallEnded(
+                    number: String,
+                    name: String?,
+                    durationSec: Long,
+                    missed: Boolean
+                ) {
+                    if (missed) {
+                        MissedCallHandler.onMissedCall(applicationContext, number, name)
+                    }
+                }
+            })
+            detector.start()
+        }
         // v0.1.8 Step 6: SMS OTP sunna shuru karo (User Consent API).
         // OTP aane par system dialog aayega, user Allow kare to hi OTP
         // parha jayega. Consent 5 minute ka hota hai, is liye onResume

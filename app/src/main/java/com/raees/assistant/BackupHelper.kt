@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit
  * v0.1.9 Step 7 se Stage 3 ki tables bhi save hoti hain: call_records,
  * routine_clusters, routine_suggestions, modes, copilot_drafts,
  * model_downloads (sirf status, model files nahi).
+ * v0.1.9 Step 8 se Stage 4 ki tables bhi save hoti hain:
+ * trusted_contacts, wa_reply_logs, missed_call_actions.
  * User khud file banata hai (Downloads) aur khud restore karta hai.
  */
 object BackupHelper {
@@ -188,6 +190,43 @@ object BackupHelper {
             downloadsArr.put(o)
         }
         json.put("model_downloads", downloadsArr)
+        // Step 8 (v0.1.9): Stage 4 ki nayi tables — trusted circle,
+        // WhatsApp reply log, missed-call actions. Khaali hon to bhi
+        // keys likhi jati hain, taake backup check keys dekh sake.
+        val circleArr = JSONArray()
+        for (contact in runDb({ RaeesDatabase.get(context).trustedContactDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("name", contact.name)
+            o.put("number", contact.number)
+            o.put("level", contact.level)
+            o.put("addedAt", contact.addedAt)
+            circleArr.put(o)
+        }
+        json.put("trusted_contacts", circleArr)
+        val waLogsArr = JSONArray()
+        for (log in runDb({ RaeesDatabase.get(context).waReplyLogDao().recent(200) }, emptyList())) {
+            val o = JSONObject()
+            o.put("senderName", log.senderName)
+            o.put("senderNumber", log.senderNumber)
+            o.put("incomingText", log.incomingText)
+            o.put("replyText", log.replyText)
+            o.put("decision", log.decision)
+            o.put("time", log.time)
+            waLogsArr.put(o)
+        }
+        json.put("wa_reply_logs", waLogsArr)
+        val missedArr = JSONArray()
+        for (action in runDb({ RaeesDatabase.get(context).missedCallActionDao().recent(200) }, emptyList())) {
+            val o = JSONObject()
+            o.put("number", action.number)
+            o.put("name", action.name)
+            o.put("time", action.time)
+            o.put("action", action.action)
+            o.put("status", action.status)
+            o.put("text", action.text)
+            missedArr.put(o)
+        }
+        json.put("missed_call_actions", missedArr)
         return json
     }
 
@@ -400,6 +439,80 @@ object BackupHelper {
                                         downloadedBytes = o.optLong("downloadedBytes", 0L),
                                         status = o.optString("status", "available"),
                                         sha256 = o.optString("sha256", "")
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    // Step 8 (v0.1.9): Stage 4 ki tables wapas lao.
+                    // Dedupe hai, dobara restore se dobara rows nahi
+                    // banti (trusted contacts number se, logs/actions
+                    // time se).
+                    if (json.has("trusted_contacts")) {
+                        val arr = json.optJSONArray("trusted_contacts") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val number = o.optString("number", "")
+                            if (number.isBlank()) continue
+                            val existing = db.trustedContactDao().byNumber(number)
+                            if (existing != null) {
+                                db.trustedContactDao().setLevel(
+                                    existing.id,
+                                    o.optInt("level", existing.level)
+                                )
+                            } else {
+                                db.trustedContactDao().insert(
+                                    TrustedContactEntity(
+                                        name = o.optString("name", ""),
+                                        number = number,
+                                        level = o.optInt("level", 2),
+                                        addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("wa_reply_logs")) {
+                        val arr = json.optJSONArray("wa_reply_logs") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val time = o.optLong("time", 0L)
+                            if (time == 0L) continue
+                            val existing = db.waReplyLogDao().recent(500).firstOrNull {
+                                it.time == time && it.senderName == o.optString("senderName", "")
+                            }
+                            if (existing == null) {
+                                db.waReplyLogDao().insert(
+                                    WhatsAppReplyLogEntity(
+                                        senderName = o.optString("senderName", ""),
+                                        senderNumber = o.optString("senderNumber", ""),
+                                        incomingText = o.optString("incomingText", ""),
+                                        replyText = o.optString("replyText", ""),
+                                        decision = o.optString("decision", "draft_only"),
+                                        time = time
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("missed_call_actions")) {
+                        val arr = json.optJSONArray("missed_call_actions") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val time = o.optLong("time", 0L)
+                            if (time == 0L) continue
+                            val existing = db.missedCallActionDao().recent(500).firstOrNull {
+                                it.time == time && it.number == o.optString("number", "")
+                            }
+                            if (existing == null) {
+                                db.missedCallActionDao().insert(
+                                    MissedCallActionEntity(
+                                        number = o.optString("number", ""),
+                                        name = o.optString("name", ""),
+                                        time = time,
+                                        action = o.optString("action", "draft"),
+                                        status = o.optString("status", "draft"),
+                                        text = o.optString("text", "")
                                     )
                                 )
                             }

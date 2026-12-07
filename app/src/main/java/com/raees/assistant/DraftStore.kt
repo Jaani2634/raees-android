@@ -71,11 +71,32 @@ object DraftStore {
      * notification ho, voice note label ho ya secret (OTP/password)
      * ho to kuch nahi hota. Reply draft OfflineBrain se banta hai;
      * brain fail ho to chhota sa fallback jawab likha jata hai.
+     * Sirf draft banta hai, send nahi hota (confirm-first).
      */
     fun captureIncoming(
         context: Context,
         item: NotificationStore.Item,
         replyTarget: ReplyTarget?
+    ) {
+        captureIncomingWithDecision(context, item, replyTarget, false) { _, _, _ -> }
+    }
+
+    /**
+     * Step 8 (v0.1.9): captureIncoming jesa hi, lekin autoSend=true
+     * ho to reply banne ke baad fori bhej bhi deta hai (WhatsApp
+     * allowlist ka rasta). onDecision mein (kind, draftId, replyText)
+     * milta hai: kind "auto_send" (bhej diya), "auto_failed" (target
+     * na mila ya send fail hua, draft pending rehta hai) ya
+     * "draft_only" (sirf draft bana). Ajnabi ya sensitive message
+     * par caller ko autoSend=false dena chahiye, ye function khud
+     * faisla nahi karta.
+     */
+    fun captureIncomingWithDecision(
+        context: Context,
+        item: NotificationStore.Item,
+        replyTarget: ReplyTarget?,
+        autoSend: Boolean,
+        onDecision: (String, Long, String) -> Unit
     ) {
         if (item.packageName !in MESSAGING_PACKAGES) return
         if (item.packageName == context.packageName) return
@@ -110,6 +131,13 @@ object DraftStore {
                             }
                             RaeesDatabase.get(context).draftDao()
                                 .update(draft.copy(text = text))
+                            if (autoSend) {
+                                approveAndSend(context, id) { ok, _ ->
+                                    onDecision(if (ok) "auto_send" else "auto_failed", id, text)
+                                }
+                            } else {
+                                onDecision("draft_only", id, text)
+                            }
                         } catch (e: Exception) {
                         }
                     }.start()
