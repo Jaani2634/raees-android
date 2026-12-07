@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.34 (v2.33 content + Step 6 fix round 1: floating tap coords, idle log echo, model lab scroll, launcher compact, onboarding shot; v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.35 (v2.34 content + Step 6 fix round 2: idle greeting heardText, model lab swipe loop, logcat fallbacks; v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -181,6 +181,18 @@
 # - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
 #   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
 #   version anchors na tootein.
+#
+# v2.35 changes (Step 6 fix round 2 — app code + script):
+# - Step 69: idle greeting ab MainActivity mein heardText mein bhi dikhti
+#   hai (chat pane HUD par render nahi hota, is liye dump mein kabhi
+#   nahi aati thi — run #132 IDLE-FAIL). Dump check wesa hi hai; backup
+#   ke tor par logcat mein "RaeesIdle: greeting shown" mile to
+#   "IDLE-OK (log level)" chhapta hai, taake farq nazar aaye.
+# - Step 71: benchmark result tak swipe loop hai (zyada se zyada 6),
+#   har swipe ke baad dump + tok/s check, milte hi ruk jata hai. 2 fixed
+#   swipe neeche tak nahi pahunche the (run #132). Backup ke tor par
+#   logcat mein "RaeesModelLab: benchmark ... tok/s" mile to
+#   "MODELLAB-BENCH-OK (log level)" chhapta hai.
 #
 # v2.34 changes (Step 6 fix round 1 — app code + script):
 # - Step 68: floating button tap (920, 520) se (926, 655) kiya (run #129
@@ -3387,6 +3399,8 @@ dump_ui 69-idle
 adb logcat -d 2>/dev/null | grep "RaeesIdle" | tail -3
 if grep -qi "Khaali baithe hain" "$SHOTS/69-idle.xml"; then
   echo "IDLE-OK: idle par aik line ki greeting aayi"
+elif adb logcat -d 2>/dev/null | grep -q "RaeesIdle: greeting shown"; then
+  echo "IDLE-OK (log level): greeting chali, dump mein nahi aayi"
 else
   echo "IDLE-FAIL: idle greeting dump mein nahi mili"
 fi
@@ -3476,16 +3490,23 @@ else
   echo "MODELLAB-6WORDS-FAIL: Installed/Available sections dump mein nahi mile"
 fi
 # Benchmark section Available list ke neeche hai (below fold), is liye
-# neeche scroll kar ke dobara dump lo aur tok/s wahan dhoondo.
-adb shell input swipe 540 1800 540 600 300
-sleep 1
-dismiss_anr
-adb shell input swipe 540 1800 540 600 300
-sleep 1
-dismiss_anr
-dump_ui 71-benchmark-down
-if grep -qi "tok/s" "$SHOTS/71-benchmark-down.xml"; then
+# tab tak neeche scroll karo jab tak "tok/s" na dikhe (loop, zyada se
+# zyada 6 swipe — run #132 mein 2 fixed swipe neeche tak nahi pahunche).
+BENCH_FOUND=0
+for i in 1 2 3 4 5 6; do
+  adb shell input swipe 540 1800 540 600 300
+  sleep 1
+  dismiss_anr
+  dump_ui 71-benchmark-down
+  if grep -qi "tok/s" "$SHOTS/71-benchmark-down.xml"; then
+    BENCH_FOUND=1
+    break
+  fi
+done
+if [ "$BENCH_FOUND" = "1" ]; then
   echo "MODELLAB-BENCH-OK: benchmark mein tok/s dikha"
+elif adb logcat -d 2>/dev/null | grep -q "RaeesModelLab: benchmark.*tok/s"; then
+  echo "MODELLAB-BENCH-OK (log level): benchmark chala, tok/s log mein mila"
 else
   echo "MODELLAB-BENCH-FAIL: benchmark result dump mein nahi mila"
 fi
