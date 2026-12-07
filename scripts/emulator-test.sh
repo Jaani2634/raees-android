@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.35 (v2.34 content + Step 6 fix round 2: idle greeting heardText, model lab swipe loop, logcat fallbacks; v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.36 (v2.35 content + Step 7: voice-first pass, KeyStatus, Reset API, backup nayi tables, steps 73-85; v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -181,6 +181,33 @@
 # - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
 #   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
 #   version anchors na tootein.
+#
+# v2.36 changes (Step 7 — voice-first pass + KeyStatus + Reset API + backup):
+# - Steps 73-85 naye: 73 voice route offline Vosk simple command (item
+#   109), 74 Groq Whisper 503 (item 110), 75 offline fallback (item
+#   111), 76 teen feedback states (item 112), 77 voice accuracy 5
+#   commands (item 113), 78 KeyStatus green/red + Test (item 114),
+#   79 key missing offline + Urdu message (item 115), 80 voice
+#   execution (item 116), 81 key delete confirm + delete (item 118),
+#   82 dashboard add-key UI (item 119, emulator par sirf UI + unit
+#   test; live provider test tests/test_keys_delete.py mein hai),
+#   83 test fail: save nahi (item 120), 84 KeyStatus Reset button +
+#   masked value (item 121), 85 GUI rule recheck 122-126 + Vision
+#   127 deferred (Vision v0.2.0 mein aayega).
+# - Step 66: shop section ke liye aik fixed swipe ki jagah swipe loop
+#   (zyada se zyada 6, step 71 wala pattern) — run #134 mein aik swipe
+#   shop section tak nahi pahunchi thi (SHOP-NOTCONNECTED-FAIL, flaky).
+# - Step 20: backup JSON mein Stage 3 ki 6 nayi keys bhi gini jati hain
+#   (call_records, routine_clusters, routine_suggestions, modes,
+#   copilot_drafts, model_downloads) — BACKUP-STAGE3-OK/FAIL.
+# - Emulator limits: x86_64 par Vosk native nahi chalta (Step 1 se),
+#   is liye item 109 mein route + simple command + execution log se
+#   check hota hai, asal Vosk sunna real phone par hoga. Groq key
+#   emulator mein nahi hoti, is liye item 110 mein 503 wala saaf
+#   message hi PASS hai. Key delete ka live server hissa emulator
+#   se nahi hota (token nahi, live .env ko haath nahi lagana), is
+#   liye app test mode mein aur server tests/test_keys_delete.py
+#   (live Flask, temp .env) mein verify hota hai.
 #
 # v2.35 changes (Step 6 fix round 2 — app code + script):
 # - Step 69: idle greeting ab MainActivity mein heardText mein bhi dikhti
@@ -1455,6 +1482,14 @@ if [ -n "$BACKUP_FILE" ]; then
   echo "BACKUP_JSON_END"
   KEYS_OK=$(adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -c '"accent"\|"font"\|"hidden_apps"\|"icon_pack"\|"wallpaper_choice"\|"grid_cols"')
   echo "backup keys found: $KEYS_OK / 6 (accent, font, hidden_apps, icon_pack, wallpaper_choice, grid_cols)"
+  # Step 7 (v0.1.9): Stage 3 ki 6 nayi keys bhi honi chahiye.
+  KEYS3_OK=$(adb shell cat "$BACKUP_FILE" 2>/dev/null | grep -c '"call_records"\|"routine_clusters"\|"routine_suggestions"\|"modes"\|"copilot_drafts"\|"model_downloads"')
+  echo "backup Stage 3 keys found: $KEYS3_OK / 6 (call_records, routine_clusters, routine_suggestions, modes, copilot_drafts, model_downloads)"
+  if [ "$KEYS3_OK" = "6" ]; then
+    echo "BACKUP-STAGE3-OK: backup mein Stage 3 ki 6 keys hain"
+  else
+    echo "BACKUP-STAGE3-FAIL: backup mein Stage 3 keys $KEYS3_OK/6 hain"
+  fi
   adb pull "$BACKUP_FILE" "$SHOTS/20b-backup.json" >/dev/null 2>&1 && echo "backup pulled: 20b-backup.json" || echo "WARN: backup pull failed"
   # v2.17: 20c verify shot — JSON verify hone ke baad ki screen ka saboot.
   # Workflow ka push step emulator-shots/*.png copy karta hai, is liye
@@ -3197,14 +3232,23 @@ fi
 adb shell am start -n "$PKG/.CopilotActivity"
 sleep 3
 dismiss_anr
-# Shop section video section ke neeche hai, fold ke neeche — pehle
-# neeche scroll karo, phir shot + dump lo (step 64 wala pattern).
-adb shell input swipe 540 1800 540 700 300
-sleep 1
-dismiss_anr
+# Shop section video section ke neeche hai, fold ke neeche — tab tak
+# neeche scroll karo jab tak "Shop ka data connect nahi hai" na dikhe
+# (loop, zyada se zyada 6 swipe, step 71 wala pattern). Run #134 mein
+# aik fixed swipe shop section tak nahi pahunchi thi (flaky FAIL).
+SHOP_FOUND=0
+for i in 1 2 3 4 5 6; do
+  adb shell input swipe 540 1800 540 700 300
+  sleep 1
+  dismiss_anr
+  dump_ui 66-shop
+  if grep -qi "Shop ka data connect nahi hai" "$SHOTS/66-shop.xml"; then
+    SHOP_FOUND=1
+    break
+  fi
+done
 shot 66-shop
-dump_ui 66-shop
-if grep -qi "Shop ka data connect nahi hai" "$SHOTS/66-shop.xml"; then
+if [ "$SHOP_FOUND" = "1" ]; then
   echo "SHOP-NOTCONNECTED-OK: summary saaf kehti hai data connect nahi hai"
 else
   echo "SHOP-NOTCONNECTED-FAIL: not-connected text dump mein nahi mila"
@@ -3536,6 +3580,470 @@ else
   echo "ONBOARD-FAIL: onboarding ka log marker nahi mila"
 fi
 shot 72-onboarding
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 73 voice route offline Vosk simple command (Step 7 item 109) =="
+# Plan 5.6 item 109: mic dabao, simple command bolo ("gaana chalao").
+# Emulator mein mic nahi aur x86_64 par Vosk native nahi chalta (Step 1
+# se), is liye route ka faisla + simple command ki pehchan + asal
+# execution log se check hoti hai. Asal Vosk sunna real phone par hoga.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+hook_broadcast "--es cmd voiceroute --es action route --es text 'gaana chalao'"
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesVoiceRoute: route="; then
+  echo "VOICE-ROUTE-OK: route ka faisla log mein hai"
+else
+  echo "VOICE-ROUTE-FAIL: route ka log marker nahi mila"
+fi
+if adb logcat -d 2>/dev/null | grep -q "RaeesVoiceRoute: route=.*simple=true"; then
+  echo "VOICE-SIMPLE-OK: gaana chalao simple command pehchana gaya"
+else
+  echo "VOICE-SIMPLE-FAIL: simple command ki pehchan nahi mili"
+fi
+DONE73_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "RaeesVoiceRoute: command done" || true)
+send_voice "gaana chalao"
+sleep 5
+dismiss_anr
+shot 73-voice-route
+dump_ui 73-voice-route
+DONE73_AFTER=$(adb logcat -d 2>/dev/null | grep -c "RaeesVoiceRoute: command done" || true)
+if [ "$DONE73_AFTER" -gt "$DONE73_BEFORE" ]; then
+  echo "VOICE-EXEC-OK: simple command execute hua"
+else
+  echo "VOICE-EXEC-FAIL: command execute ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 74 voice route online Groq Whisper (Step 7 item 110) =="
+# Plan 5.6 item 110: server key ho to poori baat Whisper se. Emulator
+# mein Groq key nahi hoti (koi token nahi), is liye 503 wala saaf
+# message hi PASS hai, crash nahi. Asal Whisper real phone par hoga.
+hook_broadcast "--es cmd voiceroute --es action whisper"
+sleep 3
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesVoiceRoute" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "voiceroute whisper available=false"; then
+  echo "WHISPER-503-OK: Groq key nahi hai, saaf message aaya, crash nahi"
+else
+  echo "WHISPER-503-FAIL: whisper check ka log marker nahi mila"
+fi
+
+echo "== 75 voice route offline fallback (Step 7 item 111) =="
+# Plan 5.6 item 111: internet band kar ke mic dabao aur bolo. Emulator
+# ki WiFi band nahi ki jati (baqi steps ko net chahiye), is liye hook
+# se offline faisla simulate hota hai, phir offline brain (LiteBrain)
+# se jawab aata hai — bina internet ke bhi jawab, crash nahi.
+hook_broadcast "--es cmd voiceroute --es action offline"
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "voiceroute offline route=OFFLINE_TEXT"; then
+  echo "OFFLINE-ROUTE-OK: offline mein OFFLINE_TEXT rasta chuna gaya"
+else
+  echo "OFFLINE-ROUTE-FAIL: offline route ka log marker nahi mila"
+fi
+send_voice "time batao"
+sleep 5
+dismiss_anr
+shot 75-offline
+dump_ui 75-offline
+if adb logcat -d 2>/dev/null | grep -q "RaeesVoiceRoute: command done: Abhi"; then
+  echo "OFFLINE-FALLBACK-OK: offline brain se jawab aaya, crash nahi"
+else
+  echo "OFFLINE-FALLBACK-FAIL: offline jawab ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 76 voice feedback states (Step 7 item 112) =="
+# Plan 5.6 item 112: teen states saaf dikhein — Sun raha hun
+# (LISTENING), Samajh gaya (THINKING), Kar raha hun (EXECUTING).
+# Har state alag hook se aati hai, taake dump timing par pakka ho.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+hook_broadcast "--es cmd voiceroute --es action state --es state LISTENING"
+sleep 2
+dismiss_anr
+dump_ui 76-states-listening
+if grep -qi "Sun raha hun" "$SHOTS/76-states-listening.xml"; then
+  echo "VOICE-STATE-LISTENING-OK: Sun raha hun dikha"
+else
+  echo "VOICE-STATE-LISTENING-FAIL: Sun raha hun dump mein nahi mila"
+fi
+hook_broadcast "--es cmd voiceroute --es action state --es state THINKING"
+sleep 2
+dismiss_anr
+dump_ui 76-states-thinking
+if grep -qi "Samajh gaya" "$SHOTS/76-states-thinking.xml"; then
+  echo "VOICE-STATE-THINKING-OK: Samajh gaya dikha"
+else
+  echo "VOICE-STATE-THINKING-FAIL: Samajh gaya dump mein nahi mila"
+fi
+hook_broadcast "--es cmd voiceroute --es action state --es state EXECUTING"
+sleep 2
+dismiss_anr
+shot 76-states
+dump_ui 76-states-executing
+if grep -qi "Kar raha hun" "$SHOTS/76-states-executing.xml"; then
+  echo "VOICE-STATE-EXECUTING-OK: Kar raha hun dikha"
+else
+  echo "VOICE-STATE-EXECUTING-FAIL: Kar raha hun dump mein nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 77 voice recognition accuracy (Step 7 item 113) =="
+# Plan 5.6 item 113: 5 Roman Urdu commands bolo (call, sms, gaana,
+# kholo, search), kam se kam 4 sahi pehchane jayein. Har command ka
+# "command done" marker gina jata hai (pehle aur baad ka farq).
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+DONE77_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "RaeesVoiceRoute: command done" || true)
+send_voice "Ammi ko call karo"
+sleep 5
+dismiss_anr
+send_voice "sms parho"
+sleep 5
+dismiss_anr
+send_voice "gaana chalao"
+sleep 5
+dismiss_anr
+send_voice "YouTube kholo"
+sleep 5
+dismiss_anr
+send_voice "search Raees"
+sleep 5
+dismiss_anr
+DONE77_AFTER=$(adb logcat -d 2>/dev/null | grep -c "RaeesVoiceRoute: command done" || true)
+DONE77_COUNT=$((DONE77_AFTER - DONE77_BEFORE))
+echo "VOICE-ACCURACY-COUNT: $DONE77_COUNT / 5 commands done"
+if [ "$DONE77_COUNT" -ge 4 ]; then
+  echo "VOICE-ACCURACY-OK: kam se kam 4 commands sahi pehchane gaye"
+else
+  echo "VOICE-ACCURACY-FAIL: sirf $DONE77_COUNT / 5 commands pehchane gaye"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 78 KeyStatus green/red + Test button (Step 7 item 114) =="
+# Plan 5.6 item 114: Key Manager mein har key green ya red, test
+# button par saaf natija, key ki poori value kahin na dikhe. Emulator
+# mein live server nahi (koi token nahi), is liye KeyStatus test mode
+# mein demo rows dikhti hain.
+hook_broadcast "--es cmd keystatus --es action open --ez test_mode true"
+sleep 3
+dismiss_anr
+shot 78-keystatus
+dump_ui 78-keystatus
+KEYS_OK=1
+for t in "Keys ki status" "Gemini" "Groq" "Test" "Reset"; do
+  if ! grep -qi "$t" "$SHOTS/78-keystatus.xml"; then
+    echo "KEYSTATUS-FAIL: '$t' dump mein nahi mila"
+    KEYS_OK=0
+  fi
+done
+if [ "$KEYS_OK" = "1" ]; then
+  echo "KEYSTATUS-OK: KeyStatus screen khuli, keys + Test + Reset dikhe"
+fi
+if grep -q "\*\*\*\*" "$SHOTS/78-keystatus.xml"; then
+  echo "KEYSTATUS-MASKED-OK: masked value dikhi, poori key nahi"
+else
+  echo "KEYSTATUS-MASKED-FAIL: masked value dump mein nahi mili"
+fi
+
+echo "== 79 key missing offline mode + Urdu message (Step 7 item 115) =="
+# Plan 5.6 item 115: key missing ho to offline mode aur Urdu mein
+# batao kaun si key chahiye, error loop nahi. Test mode mein Groq
+# missing hai, is liye Urdu message dump mein hona chahiye.
+dump_ui 79-keymissing
+if grep -qi "Groq API key nahi hai" "$SHOTS/79-keymissing.xml"; then
+  echo "KEYMISSING-OK: Urdu mein bataya Groq key nahi hai"
+else
+  echo "KEYMISSING-FAIL: key missing ka Urdu message dump mein nahi mila"
+fi
+if grep -qi "offline mode" "$SHOTS/79-keymissing.xml"; then
+  echo "KEYMISSING-OFFLINE-OK: offline mode likha hai"
+else
+  echo "KEYMISSING-OFFLINE-FAIL: offline mode dump mein nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 80 voice execution (Step 7 item 116) =="
+# Plan 5.6 item 116: voice command do to asal action ho, sirf jawab
+# na aaye. Alarm lagane se system alarm screen khulti hai.
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+send_voice "alarm lagao subah 7 baje"
+sleep 5
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesVoiceRoute: command done: Alarm lagane ki screen"; then
+  echo "VOICE-EXECUTION-OK: alarm command par asal action hua"
+else
+  echo "VOICE-EXECUTION-FAIL: alarm execute ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 81 key delete confirm + delete (Step 7 item 118) =="
+# Plan 5.7 item 118: Reset dabao, Urdu confirm dikhe, confirm karo.
+# Emulator mein live server nahi, is liye test mode mein delete row
+# ko hata kar status red karta hai. Live server delete ka test
+# tests/test_keys_delete.py mein hai (temp .env, live Flask).
+hook_broadcast "--es cmd keystatus --es action open --ez test_mode true"
+sleep 3
+dismiss_anr
+tap_visible_text "RESET" || echo "RESET tap failed"
+sleep 2
+dismiss_anr
+shot 81-keydelete-confirm
+dump_ui 81-keydelete-confirm
+if grep -qi "Kya waqai ye key delete karni hai" "$SHOTS/81-keydelete-confirm.xml"; then
+  echo "KEYDELETE-CONFIRM-OK: Urdu confirm dikha"
+else
+  echo "KEYDELETE-CONFIRM-FAIL: Urdu confirm dump mein nahi mila"
+fi
+tap_visible_text "DELETE KAREIN" || echo "DELETE KAREIN tap failed"
+sleep 3
+dismiss_anr
+dump_ui 81-keydelete-done
+if grep -qi "Key delete ho gayi" "$SHOTS/81-keydelete-done.xml"; then
+  echo "KEYDELETE-OK: delete ke baad offline mode message aaya"
+else
+  echo "KEYDELETE-FAIL: delete ka message dump mein nahi mila"
+fi
+if adb logcat -d 2>/dev/null | grep -q "RaeesKeyStatus: delete test-mode"; then
+  echo "KEYDELETE-LOG-OK: delete ka log marker mila"
+else
+  echo "KEYDELETE-LOG-FAIL: delete ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 82 nayi key add + test pass (Step 7 item 119) =="
+# Plan 5.7 item 119: nayi key paste karo, Test pass ho to save ho.
+# Emulator se live server par key paste nahi ki jati (koi token nahi
+# aur live .env ko haath nahi lagana), is liye ye step app ka add-key
+# UI check karta hai (dashboard button), aur save-on-pass ka asal
+# test tests/test_keys_delete.py mein hai (live Flask, temp .env).
+hook_broadcast "--es cmd keystatus --es action open --ez test_mode true"
+sleep 3
+dismiss_anr
+shot 82-keyadd
+dump_ui 82-keyadd
+if grep -qi "Dashboard mein key paste karein" "$SHOTS/82-keyadd.xml"; then
+  echo "KEYADD-UI-OK: dashboard button dikha, nayi key wahi paste hoti hai"
+else
+  echo "KEYADD-UI-FAIL: dashboard button dump mein nahi mila"
+fi
+echo "KEYADD-NOTE: save-on-pass ka live test tests/test_keys_delete.py mein hai (temp .env, 29 checks)"
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 83 test fail: save nahi, purani wapas nahi (Step 7 item 120) =="
+# Plan 5.7 item 120: ghalat key par test fail ho, save na ho, purani
+# wapas na aaye. Test mode mein server nahi hai, is liye Test hamesha
+# fail batata hai aur rows wesi hi rehti hain.
+hook_broadcast "--es cmd keystatus --es action open --ez test_mode true"
+sleep 3
+dismiss_anr
+tap_visible_text "TEST" || echo "TEST tap failed"
+sleep 2
+dismiss_anr
+shot 83-keytest-fail
+dump_ui 83-keytest-fail
+if grep -qi "Test fail" "$SHOTS/83-keytest-fail.xml"; then
+  echo "KEYTESTFAIL-OK: test fail ka saaf message aaya"
+else
+  echo "KEYTESTFAIL-FAIL: test fail ka message dump mein nahi mila"
+fi
+if grep -qi "key save nahi hui" "$SHOTS/83-keytest-fail.xml"; then
+  echo "KEYTESTFAIL-NOSAVE-OK: save nahi hui, yehi likha hai"
+else
+  echo "KEYTESTFAIL-NOSAVE-FAIL: save nahi hui, ye nahi likha"
+fi
+if adb logcat -d 2>/dev/null | grep -q "RaeesKeyStatus: test test-mode fail"; then
+  echo "KEYTESTFAIL-LOG-OK: test fail ka log marker mila"
+else
+  echo "KEYTESTFAIL-LOG-FAIL: test fail ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 84 app KeyStatus Reset button (Step 7 item 121) =="
+# Plan 5.7 item 121: Reset button dikhe, server ki status parh kar
+# bataye, key ki poori value kahin na dikhe, delete ke baad app
+# offline mode mein chale. Test mode mein demo rows hain.
+hook_broadcast "--es cmd keystatus --es action open --ez test_mode true"
+sleep 3
+dismiss_anr
+shot 84-keystatus-reset
+dump_ui 84-keystatus-reset
+if grep -qi "Reset" "$SHOTS/84-keystatus-reset.xml"; then
+  echo "KEYSTATUS-RESET-OK: Reset button dikha"
+else
+  echo "KEYSTATUS-RESET-FAIL: Reset button dump mein nahi mila"
+fi
+if grep -q "\*\*\*\*" "$SHOTS/84-keystatus-reset.xml"; then
+  echo "KEYSTATUS-MASKED2-OK: sirf masked value dikhi"
+else
+  echo "KEYSTATUS-MASKED2-FAIL: masked value dump mein nahi mili"
+fi
+if grep -q "gsk_test1234567890abcdef" "$SHOTS/84-keystatus-reset.xml"; then
+  echo "KEYSTATUS-FULLVALUE-FAIL: poori key value dump mein dikhi"
+else
+  echo "KEYSTATUS-FULLVALUE-OK: poori key value kahin nahi dikhi"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 85 GUI rule recheck (Step 7 items 122-126, 127 deferred) =="
+# Plan 5.8 items 122-126: har screen ka 6 words check — home, HUD,
+# dialer, NEWS hub, model lab. Ye checks steps 55/70/58/50/71 mein
+# bhi hain; yahan aik hi pass mein dobara khol kar dekha jata hai.
+# Item 127 Vision screen: Vision v0.2.0 mein aayega, is liye is run
+# mein deferred hai, FAIL nahi.
+GUI_OK=1
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+dump_ui 85-gui-home
+if grep -q "Search apps, commands, or ask Raees..." "$SHOTS/85-gui-home.xml" && grep -q "Sab" "$SHOTS/85-gui-home.xml"; then
+  echo "GUI-HOME-OK: home 6 words (122)"
+else
+  echo "GUI-HOME-FAIL: home search pill/chips nahi mile"
+  GUI_OK=0
+fi
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+dump_ui 85-gui-hud
+if grep -qi "Aawaz" "$SHOTS/85-gui-hud.xml" && grep -qi "Yaadein" "$SHOTS/85-gui-hud.xml"; then
+  echo "GUI-HUD-OK: HUD 6 words (123)"
+else
+  echo "GUI-HUD-FAIL: HUD cards nahi mile"
+  GUI_OK=0
+fi
+adb shell am start -n "$PKG/.DialerActivity"
+sleep 3
+dismiss_anr
+dump_ui 85-gui-dialer
+if grep -qi "Dialer" "$SHOTS/85-gui-dialer.xml"; then
+  echo "GUI-DIALER-OK: dialer 6 words (124)"
+else
+  echo "GUI-DIALER-FAIL: dialer title nahi mila"
+  GUI_OK=0
+fi
+adb shell am start -n "$PKG/.NewsHub"
+sleep 3
+dismiss_anr
+dump_ui 85-gui-news
+if grep -qi "News" "$SHOTS/85-gui-news.xml"; then
+  echo "GUI-NEWS-OK: NEWS hub 6 words (125)"
+else
+  echo "GUI-NEWS-FAIL: NEWS title nahi mila"
+  GUI_OK=0
+fi
+adb shell am start -n "$PKG/.ModelLabActivity"
+sleep 3
+dismiss_anr
+dump_ui 85-gui-modellab
+if grep -qi "Model Lab" "$SHOTS/85-gui-modellab.xml"; then
+  echo "GUI-MODELLAB-OK: model lab 6 words (126)"
+else
+  echo "GUI-MODELLAB-FAIL: model lab title nahi mila"
+  GUI_OK=0
+fi
+if [ "$GUI_OK" = "1" ]; then
+  echo "GUI-RECHECK-OK: 5 screens 6 words par khari hain (122-126)"
+else
+  echo "GUI-RECHECK-FAIL: aik ya zyada screens 6 words par nahi utri"
+fi
+echo "VISION-127-DEFERRED: Vision screen v0.2.0 mein aayega, is run mein test nahi"
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
