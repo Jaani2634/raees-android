@@ -157,7 +157,9 @@ data class RuleEntity(
     val version: Int
 )
 
-/** Rule-based routine: trigger (waqt, din, event) aur action. */
+/** Rule-based routine: trigger (waqt, din, event) aur action. source
+ * batata hai routine kahan se aayi: preset (pehle se), user said
+ * (user ne khud kaha), miner suggest (Step 4 miner ne seekhi). */
 @Entity(tableName = "routines")
 data class RoutineEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -166,7 +168,8 @@ data class RoutineEntity(
     val confidence: Float,
     val timesSeen: Int,
     val lastRun: Long,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val source: String = "preset"
 )
 
 /** To-do: text, waqt, done, source (user ya routine). */
@@ -526,6 +529,103 @@ interface CallRecordDao {
 }
 
 /**
+ * Step 4 (v0.1.9, plan Section 3.4, DB 7): DBSCAN clusters aur
+ * sequence miner ke results. kind: time (roz aik hi waqt), sequence
+ * (ye kaam is ke baad hota hai), location (baad mein, jab location
+ * events hon). centerJson mein cluster ka markaz hai.
+ */
+@Entity(tableName = "routine_clusters")
+data class RoutineClusterEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String,
+    val centerJson: String,
+    val membersCount: Int,
+    val confidence: Float,
+    val created: Long
+)
+
+@Dao
+interface RoutineClusterDao {
+    @Insert
+    fun insert(cluster: RoutineClusterEntity): Long
+
+    @Update
+    fun update(cluster: RoutineClusterEntity)
+
+    @Query("SELECT * FROM routine_clusters ORDER BY confidence DESC")
+    fun all(): List<RoutineClusterEntity>
+
+    @Query("SELECT * FROM routine_clusters WHERE id = :id LIMIT 1")
+    fun byId(id: Long): RoutineClusterEntity?
+
+    @Query("SELECT * FROM routine_clusters WHERE kind = :kind AND centerJson = :centerJson LIMIT 1")
+    fun byKindCenter(kind: String, centerJson: String): RoutineClusterEntity?
+}
+
+/**
+ * Step 4 (v0.1.9, plan Section 3.4, DB 7): 7 din suggest-first.
+ * status: pending (user ke faisle ka wait), approved (routine ban
+ * gayi), rejected (dobara suggest nahi hogi), expired (7 din guzar
+ * gaye). decidedOn 0 hai jab tak user faisla na kare.
+ */
+@Entity(tableName = "routine_suggestions")
+data class RoutineSuggestionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val clusterId: Long,
+    val text: String,
+    val confidence: Float,
+    val suggestedOn: Long,
+    val status: String,
+    val decidedOn: Long
+)
+
+@Dao
+interface RoutineSuggestionDao {
+    @Insert
+    fun insert(suggestion: RoutineSuggestionEntity): Long
+
+    @Update
+    fun update(suggestion: RoutineSuggestionEntity)
+
+    @Query("SELECT * FROM routine_suggestions WHERE status = 'pending' ORDER BY confidence DESC")
+    fun pending(): List<RoutineSuggestionEntity>
+
+    @Query("SELECT * FROM routine_suggestions WHERE clusterId = :clusterId ORDER BY suggestedOn DESC")
+    fun byCluster(clusterId: Long): List<RoutineSuggestionEntity>
+
+    @Query("SELECT * FROM routine_suggestions WHERE id = :id LIMIT 1")
+    fun byId(id: Long): RoutineSuggestionEntity?
+}
+
+/**
+ * Step 4 (v0.1.9, plan Section 3.4, DB 7): modes (Neend, Kaam,
+ * Gaadi). settingsJson mein mode ki settings hain, enabled batata
+ * hai kaun sa mode on hai (aik waqt par aik hi).
+ */
+@Entity(tableName = "modes")
+data class ModeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val settingsJson: String,
+    val enabled: Boolean
+)
+
+@Dao
+interface ModeDao {
+    @Insert
+    fun insert(mode: ModeEntity): Long
+
+    @Update
+    fun update(mode: ModeEntity)
+
+    @Query("SELECT * FROM modes")
+    fun all(): List<ModeEntity>
+
+    @Query("SELECT * FROM modes WHERE name = :name LIMIT 1")
+    fun byName(name: String): ModeEntity?
+}
+
+/**
  * Migration 4 se 5: Step 3 ki nayi tables banati hai, aur
  * memory_facts mein kind column jorti hai. Purana data delete
  * nahi hota: CREATE TABLE aur ALTER TABLE sirf jorte hain.
@@ -567,15 +667,21 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
  * NOTE: Stage 3 ke baqi steps (4, 5, 6, 7) apni tables isi migration
  * mein jorenge (DB version 7 Stage 3 baqi ka hai, plan section 3.4),
  * kyunke version 7 ke andar dobara migration nahi banti.
+ * Step 4: routine_clusters, routine_suggestions, modes tables, aur
+ * routines.source column (ALTER TABLE, default "preset").
  */
 val MIGRATION_6_7: Migration = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `call_records` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `number` TEXT NOT NULL, `name` TEXT NOT NULL, `direction` TEXT NOT NULL, `time` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, `summary` TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `routine_clusters` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `centerJson` TEXT NOT NULL, `membersCount` INTEGER NOT NULL, `confidence` REAL NOT NULL, `created` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `routine_suggestions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `clusterId` INTEGER NOT NULL, `text` TEXT NOT NULL, `confidence` REAL NOT NULL, `suggestedOn` INTEGER NOT NULL, `status` TEXT NOT NULL, `decidedOn` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `modes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `settingsJson` TEXT NOT NULL, `enabled` INTEGER NOT NULL)")
+        db.execSQL("ALTER TABLE routines ADD COLUMN source TEXT NOT NULL DEFAULT 'preset'")
     }
 }
 
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class],
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class],
     version = 7,
     exportSchema = false
 )
@@ -596,6 +702,9 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun checkpointDao(): CheckpointDao
     abstract fun draftDao(): DraftDao
     abstract fun callRecordDao(): CallRecordDao
+    abstract fun routineClusterDao(): RoutineClusterDao
+    abstract fun routineSuggestionDao(): RoutineSuggestionDao
+    abstract fun modeDao(): ModeDao
 
     companion object {
         @Volatile

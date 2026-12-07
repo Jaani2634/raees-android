@@ -17,8 +17,17 @@ import android.util.Log
  *   cmd=hud, state=LISTENING    -> HUD state force karo (STANDBY,
  *                                 LISTENING, THINKING, SPEAKING).
  *   cmd=briefing                -> "briefing sunao" voice command.
- *   cmd=habit, type=..., key=..., count=N -> habit event N dafa
- *                                 record karo (routine test ke liye).
+ *   cmd=habit, type=..., key=..., count=N, daysago=D -> habit event
+ *                                 N dafa record karo (routine test ke
+ *                                 liye); daysago pichle din ka event
+ *                                 banata hai (0 = aaj, 4 = 4 din pehle),
+ *                                 har event 1 minute ke farq se.
+ *   cmd=routine, action=mine|suggest|approve|reject, id=...
+ *                               -> routine miner chalao, suggestions
+ *                                 banao, ya suggestion approve/reject
+ *                                 karo (items 53, 54).
+ *   cmd=mode, name=neend|kaam|gaadi, action=on|off
+ *                               -> mode on ya off karo (item 58).
  *   cmd=call, state=ringing|offhook|idle, number=..., name=...
  *                               -> test incoming call simulate karo
  *                                 (CallDetector state machine, item 51).
@@ -90,12 +99,71 @@ class TestHookReceiver : BroadcastReceiver() {
                     val type = intent.getStringExtra("type").orEmpty()
                     val key = intent.getStringExtra("key").orEmpty()
                     val count = intent.getIntExtra("count", 1).coerceIn(1, 10)
+                    val daysAgo = intent.getIntExtra("daysago", 0).coerceIn(0, 6)
                     if (type.isBlank() || key.isBlank()) {
                         Log.d(TAG, "habit cmd with empty type/key, ignoring")
                         return
                     }
-                    repeat(count) { HabitEngine.recordEvent(context, type, key) }
-                    Log.d(TAG, "habit recorded: type=$type key=$key count=$count")
+                    val base = System.currentTimeMillis() - daysAgo * 24L * 60 * 60 * 1000
+                    repeat(count) { i ->
+                        HabitEngine.recordEventAt(context, type, key, base + i * 60000L)
+                    }
+                    Log.d(TAG, "habit recorded: type=$type key=$key count=$count daysago=$daysAgo")
+                }
+                "routine" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val id = intent.getLongExtra("id", -1L)
+                    Log.d(TAG, "routine hook: action=$action id=$id")
+                    // Room main thread par nahi chalta, is liye background thread.
+                    Thread {
+                        when (action) {
+                            "mine" -> {
+                                val (clusters, links) = RoutineMiner.mineAll(context)
+                                Log.d(TAG, "routine mine done clusters=${clusters.size} links=${links.size}")
+                            }
+                            "suggest" -> {
+                                val made = RoutineSuggester.suggestFromClusters(context)
+                                Log.d(TAG, "routine suggest done new=${made.size}")
+                            }
+                            "approve" -> {
+                                val ok = RoutineSuggester.approve(context, id)
+                                Log.d(TAG, "routine approve id=$id ok=$ok")
+                            }
+                            "reject" -> {
+                                val ok = RoutineSuggester.reject(context, id)
+                                Log.d(TAG, "routine reject id=$id ok=$ok")
+                            }
+                            else -> Log.d(TAG, "routine unknown action=$action")
+                        }
+                    }.start()
+                }
+                "mode" -> {
+                    val name = intent.getStringExtra("name").orEmpty()
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val modeName = when (name.lowercase()) {
+                        "neend" -> ModesManager.MODE_NEEND
+                        "kaam" -> ModesManager.MODE_KAAM
+                        "gaadi" -> ModesManager.MODE_GAADI
+                        else -> ""
+                    }
+                    if (modeName.isBlank()) {
+                        Log.d(TAG, "mode hook: unknown name=$name")
+                        return
+                    }
+                    // Room main thread par nahi chalta, is liye background thread.
+                    Thread {
+                        when (action) {
+                            "on" -> {
+                                val ok = ModesManager.applyMode(context, modeName)
+                                Log.d(TAG, "mode on $modeName ok=$ok")
+                            }
+                            "off" -> {
+                                ModesManager.turnOff(context)
+                                Log.d(TAG, "mode off $modeName")
+                            }
+                            else -> Log.d(TAG, "mode unknown action=$action")
+                        }
+                    }.start()
                 }
                 "call" -> {
                     val state = intent.getStringExtra("state").orEmpty()

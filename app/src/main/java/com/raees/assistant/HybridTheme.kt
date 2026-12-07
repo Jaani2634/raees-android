@@ -51,6 +51,21 @@ object HybridTheme {
         }
     }
 
+    /**
+     * Opaque panel: glassPanel jesa, lekin poora solid fill. Overlay
+     * jesi floating windows ke liye hai, jahan peeche wali screen ka
+     * text jhalakna nahi chahiye (Step 3 check run #113: call overlay
+     * ke peeche home strip ka TIME/DATE/WEATHER dikh raha tha).
+     */
+    fun solidPanel(context: Context, borderColor: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 16f).toFloat()
+            setColor(Color.parseColor("#FF0A1A26"))
+            setStroke(dp(context, 2f), borderColor)
+        }
+    }
+
     /** User ka bubble: cyan border (chat mockup, daayein taraf). */
     fun userBubble(context: Context): GradientDrawable = glassPanel(context, CYAN)
 

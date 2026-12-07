@@ -25,11 +25,21 @@ import java.util.Calendar
 object HabitEngine {
 
     fun recordEvent(context: Context, type: String, key: String) {
+        recordEventAt(context, type, key, System.currentTimeMillis())
+    }
+
+    /**
+     * Test hook ke liye: event kisi bhi waqt par record karo (pichle
+     * dinon ka pattern simulate karne ke liye). Aik call ke andar
+     * events 1 minute ke farq se aate hain, taake sequence miner ko
+     * order mile. Sirf TestHookReceiver istemal karta hai.
+     */
+    fun recordEventAt(context: Context, type: String, key: String, timestampMs: Long) {
         Thread {
             try {
-                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
                 RaeesDatabase.get(context).habitDao().insert(
-                    HabitEventEntity(type = type, key = key, hour = hour, timestamp = System.currentTimeMillis())
+                    HabitEventEntity(type = type, key = key, hour = cal.get(Calendar.HOUR_OF_DAY), timestamp = timestampMs)
                 )
             } catch (e: Exception) {
             }

@@ -352,6 +352,10 @@ class LauncherActivity : AppCompatActivity() {
             // Step 2 (v0.1.9): NEWS hub tile.
             getString(R.string.tile_news) to {
                 startActivity(Intent(this, NewsHub::class.java))
+            },
+            // Step 4 (v0.1.9): routines aur modes ki screen.
+            getString(R.string.tile_routines) to {
+                startActivity(Intent(this, RoutinesActivity::class.java))
             }
         )
         val inflater = LayoutInflater.from(this)

@@ -280,6 +280,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             ReminderEngine.scheduleCalendarReminders(this)
             scheduleDailySummary()
             scheduleAutoBackup()
+            // Step 4 (v0.1.9): routine mining raat ko charging par.
+            RoutineMinerWorker.schedule(this)
         }
         safeRun("organize") { maybeNotifyOrganizeSuggestion() }
 

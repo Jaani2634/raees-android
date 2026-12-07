@@ -170,7 +170,7 @@ class CallOverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = HybridTheme.glassPanel(this@CallOverlayService, HybridTheme.GOLD)
+            background = HybridTheme.solidPanel(this@CallOverlayService, HybridTheme.GOLD)
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
 
@@ -227,6 +227,11 @@ class CallOverlayService : Service() {
         }
         column.addView(transcriptScroll)
 
+        // Row ki width MATCH_PARENT lazmi hai: WRAP_CONTENT par
+        // weight wale button apni asal text width lete hain aur row
+        // screen se chaudi ho jati hai (run #113: "Main bolta hun"
+        // right edge par kata hua tha). MATCH_PARENT par teeno button
+        // barabar width lete hain.
         val buttonsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, 0)
@@ -236,8 +241,10 @@ class CallOverlayService : Service() {
             text = getString(R.string.call_overlay_approve)
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            background = HybridTheme.glassPanel(this@CallOverlayService, HybridTheme.CYAN)
+            background = HybridTheme.solidPanel(this@CallOverlayService, HybridTheme.CYAN)
             setTextColor(HybridTheme.CYAN)
+            minWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener {
                 HapticHelper.confirm(this)
                 approveCall()
@@ -252,8 +259,10 @@ class CallOverlayService : Service() {
             text = getString(R.string.call_overlay_end)
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            background = HybridTheme.glassPanel(this@CallOverlayService, HybridTheme.RED)
+            background = HybridTheme.solidPanel(this@CallOverlayService, HybridTheme.RED)
             setTextColor(HybridTheme.RED)
+            minWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener {
                 HapticHelper.confirm(this)
                 endCall()
@@ -268,8 +277,10 @@ class CallOverlayService : Service() {
             text = getString(R.string.call_overlay_takeover_button)
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            background = HybridTheme.glassPanel(this@CallOverlayService, HybridTheme.GOLD)
+            background = HybridTheme.solidPanel(this@CallOverlayService, HybridTheme.GOLD)
             setTextColor(HybridTheme.GOLD)
+            minWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener {
                 HapticHelper.confirm(this)
                 CallAgent.takeover()
@@ -279,7 +290,13 @@ class CallOverlayService : Service() {
         takeoverBtn?.let { FontHelper.applyTo(it) }
         val takeoverParams = LinearLayout.LayoutParams(0, dp(52), 1f)
         buttonsRow.addView(takeoverBtn, takeoverParams)
-        column.addView(buttonsRow)
+        column.addView(
+            buttonsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
