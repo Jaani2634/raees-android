@@ -73,6 +73,16 @@ import java.io.File
  *                                 ya checkpoint save/resume
  *                                 (checkpoint, kind=save|resume).
  *                                 Items 76-81.
+ *   cmd=step12, action=open|sequential|parallel|loop|persona|
+ *     research|sync, kind=..., text=...
+ *                               -> Step 12: Step12Activity kholo
+ *                                 (open), sequential/parallel workflow
+ *                                 chalao, loop retry chalao (loop),
+ *                                 persona badlo (persona, kind=
+ *                                 dostana|rasmi|mukhtasar), research
+ *                                 karo (research), ya server sync
+ *                                 chalao (sync, kind=allow|deny|run).
+ *                                 Items 82-87.
  *   cmd=routine10, action=seed|run|approve|reject|weekly,
  *     trigger=..., actionText=..., id=...
  *                               -> Step 10: Routine Level 3 seed karo,
@@ -738,6 +748,91 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                         }.start()
                         else -> Log.d(TAG, "step11 unknown action=$action")
+                    }
+                }
+                "step12" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "step12 hook: action=$action")
+                    when (action) {
+                        "open" -> {
+                            Log.d(TAG, "step12 hook -> open Step12Activity")
+                            val i = Intent(context, Step12Activity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        // Engines ke kaam background thread par (DB
+                        // calls main thread par nahi chalte —
+                        // routine10 wala pattern).
+                        "sequential" -> Thread {
+                            WorkflowEngine.runSequential(
+                                WorkflowEngine.builtinSequentialBriefing(context, true)
+                            ) { result ->
+                                Log.d(TAG, "step12 sequential done ok=${result.okCount}/${result.total}")
+                            }
+                        }.start()
+                        "parallel" -> Thread {
+                            WorkflowEngine.runParallel(
+                                WorkflowEngine.builtinParallelBriefing(context, true)
+                            ) { result ->
+                                Log.d(TAG, "step12 parallel done ok=${result.okCount}/${result.total}")
+                            }
+                        }.start()
+                        "loop" -> Thread {
+                            WorkflowEngine.runLoop(
+                                task = { attempt, done ->
+                                    if (attempt < 3) {
+                                        done(true, "pata nahi")
+                                    } else {
+                                        done(true, "Lahore Pakistan ka aik shehar hai.")
+                                    }
+                                },
+                                validate = { reply -> reply.contains("Lahore") }
+                            ) { result ->
+                                Log.d(TAG, "step12 loop done tries=${result.tries} needsUser=${result.needsUser}")
+                            }
+                        }.start()
+                        "persona" -> {
+                            // SharedPreferences apply() main thread par
+                            // theek hai, is liye Thread nahi chahiye.
+                            val persona = when (kind.ifBlank { "rasmi" }) {
+                                "dostana" -> PersonaManager.Persona.DOSTANA
+                                "mukhtasar" -> PersonaManager.Persona.MUKHTASAR
+                                else -> PersonaManager.Persona.RASMI
+                            }
+                            PersonaManager.setPersona(context, persona)
+                            Log.d(TAG, "step12 persona current id=${PersonaManager.current(context).id}")
+                        }
+                        "research" -> Thread {
+                            val query = text.ifBlank { "Lahore ke baare mein batao" }
+                            ResearchAgentFull.research(context, query, true) { answer ->
+                                Log.d(TAG, "step12 research done sources=${answer.citations.size} ok=${answer.ok}")
+                            }
+                        }.start()
+                        "sync" -> Thread {
+                            when (kind.ifBlank { "run" }) {
+                                "allow" -> {
+                                    ServerSync.setAllowed(context, true)
+                                    Log.d(TAG, "step12 sync allowed on")
+                                }
+                                "deny" -> {
+                                    ServerSync.setAllowed(context, false)
+                                    Log.d(TAG, "step12 sync allowed off")
+                                }
+                                else -> {
+                                    val demoRow = ServerSync.SyncRow(
+                                        ServerSync.currentUserId(context),
+                                        "setting", "demo", "test"
+                                    )
+                                    ServerSync.sync(context, listOf(demoRow), true) { result ->
+                                        Log.d(TAG, "step12 sync run ok=${result.ok} msg=${result.message}")
+                                    }
+                                }
+                            }
+                        }.start()
+                        else -> Log.d(TAG, "step12 unknown action=$action")
                     }
                 }
                 "routine10" -> {
