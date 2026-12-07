@@ -104,6 +104,15 @@ object WhatsAppReplyService {
                     replyTarget,
                     decision.kind == "auto_send"
                 ) { kind, draftId, replyText ->
+                    // Step 8 fix round 1: log mein faisla save karo,
+                    // send ka natija nahi. Callback kind sirf
+                    // auto_send / auto_failed / draft_only deta hai,
+                    // is liye sensitive par draft_only save hota tha
+                    // aur screen par "Sirf draft" dikhta tha.
+                    // auto_failed alag rakho, taake fail hua send
+                    // "Bhej diya" na ban jaye.
+                    val savedDecision =
+                        if (kind == "auto_failed") "auto_failed" else decision.kind
                     Thread {
                         try {
                             RaeesDatabase.get(context).waReplyLogDao().insert(
@@ -112,7 +121,7 @@ object WhatsAppReplyService {
                                     senderNumber = "",
                                     incomingText = item.text,
                                     replyText = replyText,
-                                    decision = kind,
+                                    decision = savedDecision,
                                     time = System.currentTimeMillis()
                                 )
                             )
@@ -120,11 +129,11 @@ object WhatsAppReplyService {
                             Log.d(TAG, "WA-LOG failed: ${e.message}")
                         }
                     }.start()
-                    Log.d(TAG, "WA-LOG: $kind draft=$draftId sender=${item.title}")
+                    Log.d(TAG, "WA-LOG: $savedDecision draft=$draftId sender=${item.title}")
                     if (kind == "auto_send") {
                         Log.d(TAG, "WA-AUTO-OK draft=$draftId sender=${item.title}")
                     } else {
-                        Log.d(TAG, "WA-DRAFT-OK draft=$draftId decision=$kind")
+                        Log.d(TAG, "WA-DRAFT-OK draft=$draftId decision=$savedDecision")
                     }
                 }
             } catch (e: Exception) {
@@ -165,6 +174,10 @@ object WhatsAppReplyService {
                     target,
                     decision.kind == "auto_send"
                 ) { kind, draftId, replyText ->
+                    // Step 8 fix round 1: log mein faisla save karo,
+                    // send ka natija nahi (onWhatsAppMessage jesa hi).
+                    val savedDecision =
+                        if (kind == "auto_failed") "auto_failed" else decision.kind
                     Thread {
                         try {
                             RaeesDatabase.get(context).waReplyLogDao().insert(
@@ -173,7 +186,7 @@ object WhatsAppReplyService {
                                     senderNumber = senderNumber,
                                     incomingText = text,
                                     replyText = replyText,
-                                    decision = kind,
+                                    decision = savedDecision,
                                     time = System.currentTimeMillis()
                                 )
                             )
@@ -181,11 +194,11 @@ object WhatsAppReplyService {
                             Log.d(TAG, "WA-LOG failed: ${e.message}")
                         }
                     }.start()
-                    Log.d(TAG, "WA-LOG: $kind draft=$draftId sender=$senderName")
+                    Log.d(TAG, "WA-LOG: $savedDecision draft=$draftId sender=$senderName")
                     if (kind == "auto_send") {
                         Log.d(TAG, "WA-AUTO-OK draft=$draftId sender=$senderName")
                     } else {
-                        Log.d(TAG, "WA-DRAFT-OK draft=$draftId decision=$kind")
+                        Log.d(TAG, "WA-DRAFT-OK draft=$draftId decision=$savedDecision")
                     }
                 }
             } catch (e: Exception) {
