@@ -73,14 +73,14 @@ class InterviewSecondScreenActivity : AppCompatActivity() {
         FontHelper.applyTo(title)
         column.addView(title)
 
-        val hint = TextView(this).apply {
+        val hintText = TextView(this).apply {
             text = getString(R.string.interview_hint)
             setTextColor(HybridTheme.TEXT_DIM)
             textSize = 16f
             setPadding(0, dp(8), 0, dp(8))
         }
-        FontHelper.applyTo(hint)
-        column.addView(hint)
+        FontHelper.applyTo(hintText)
+        column.addView(hintText)
 
         val questionLabel = TextView(this).apply {
             text = getString(R.string.interview_question_label)

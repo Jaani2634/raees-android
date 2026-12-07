@@ -60,6 +60,25 @@ import java.io.File
  *                                 (dummy audio file + test transcript),
  *                                 draft banao, audio delete karo,
  *                                 summary screen kholo (item 70).
+ *   cmd=step10, action=open    -> Step 10: Step10Activity kholo
+ *                                 (items 71-75).
+ *   cmd=routine10, action=seed|run|approve|reject|weekly,
+ *     trigger=..., actionText=..., id=...
+ *                               -> Step 10: Routine Level 3 seed karo,
+ *                                 chalao, approve/reject karo, ya
+ *                                 haftay ki summary log karo
+ *                                 (items 71, 72).
+ *   cmd=macro, action=start|step|stop|run|list, name=...,
+ *     kind=..., target=..., text=..., id=...
+ *                               -> Step 10: macro record karo, step
+ *                                 joro, band karo, chalao (item 73).
+ *   cmd=smarthome, action=status|testmode|list|on|off,
+ *     entity=...               -> Step 10: smart home status, test
+ *                                 mode devices, on/off (item 74).
+ *   cmd=briefing10, action=morning|evening|cache|peruser
+ *                               -> Step 10: briefing polish (sources
+ *                                 aur kal ka cache), ya per-user
+ *                                 memory files ka test (item 75).
  *   cmd=floating, action=start|stop
  *                               -> floating overlay button dikhao ya
  *                                 band karo (item 47).
@@ -635,6 +654,199 @@ class TestHookReceiver : BroadcastReceiver() {
                             Log.d(TAG, "wa open WhatsAppActivity")
                         }
                         else -> Log.d(TAG, "wa unknown action=$action")
+                    }
+                }
+                "step10" -> {
+                    Log.d(TAG, "step10 hook -> open Step10Activity")
+                    val i = Intent(context, Step10Activity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(i)
+                }
+                "routine10" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val trigger = intent.getStringExtra("trigger").orEmpty()
+                    val actionText = intent.getStringExtra("actionText").orEmpty()
+                    val id = intent.getLongExtra("id", -1L)
+                    Log.d(TAG, "routine10 hook: action=$action")
+                    when (action) {
+                        "seed" -> {
+                            if (trigger.isBlank() || actionText.isBlank()) {
+                                Log.d(TAG, "routine10 seed needs trigger + actionText")
+                            } else {
+                                val rid = RaeesDatabase.get(context).routineDao().insert(
+                                    RoutineEntity(
+                                        trigger = trigger,
+                                        action = actionText,
+                                        confidence = 0.9f,
+                                        timesSeen = 3,
+                                        lastRun = 0L,
+                                        enabled = true,
+                                        source = "test"
+                                    )
+                                )
+                                Log.d(TAG, "routine10 seed id=$rid trigger=$trigger action=$actionText")
+                            }
+                        }
+                        "run" -> {
+                            val routine = if (id > 0) {
+                                RaeesDatabase.get(context).routineDao().enabled()
+                                    .firstOrNull { it.id == id }
+                            } else {
+                                RaeesDatabase.get(context).routineDao().enabled()
+                                    .filter { it.source == "test" }
+                                    .maxByOrNull { it.id }
+                            }
+                            if (routine == null) {
+                                Log.d(TAG, "routine10 run: koi test routine nahi mili")
+                            } else {
+                                val result = RoutineLevel3.runRoutine(context, routine)
+                                Log.d(TAG, "routine10 run result=$result")
+                            }
+                        }
+                        "approve" -> {
+                            val targetId = if (id > 0) id else
+                                RoutineLevel3.pending(context).firstOrNull()?.id ?: -1L
+                            if (targetId <= 0) {
+                                Log.d(TAG, "routine10 approve: koi pending nahi hai")
+                            } else {
+                                val ok = RoutineLevel3.approve(context, targetId)
+                                Log.d(TAG, "routine10 approve id=$targetId ok=$ok")
+                            }
+                        }
+                        "reject" -> {
+                            val targetId = if (id > 0) id else
+                                RoutineLevel3.pending(context).firstOrNull()?.id ?: -1L
+                            if (targetId <= 0) {
+                                Log.d(TAG, "routine10 reject: koi pending nahi hai")
+                            } else {
+                                val ok = RoutineLevel3.reject(context, targetId)
+                                Log.d(TAG, "routine10 reject id=$targetId ok=$ok")
+                            }
+                        }
+                        "weekly" -> {
+                            val text = RoutineLevel3.weeklySummary(context)
+                            Log.d(TAG, "routine10 weekly summary: $text")
+                        }
+                        else -> Log.d(TAG, "routine10 unknown action=$action")
+                    }
+                }
+                "macro" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val name = intent.getStringExtra("name").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val target = intent.getStringExtra("target").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    val id = intent.getLongExtra("id", -1L)
+                    Log.d(TAG, "macro hook: action=$action")
+                    when (action) {
+                        "start" -> {
+                            val mid = MacroRecorder.startRecording(context, name.ifBlank { "Test macro" })
+                            Log.d(TAG, "macro hook start id=$mid")
+                        }
+                        "step" -> {
+                            if (kind.isBlank() || target.isBlank()) {
+                                Log.d(TAG, "macro step needs kind + target")
+                            } else {
+                                val ok = MacroRecorder.addStep(context, kind, target, text)
+                                Log.d(TAG, "macro hook step ok=$ok kind=$kind target=$target")
+                            }
+                        }
+                        "stop" -> {
+                            val mid = MacroRecorder.stopRecording(context)
+                            Log.d(TAG, "macro hook stop id=$mid")
+                        }
+                        "run" -> {
+                            val targetId = if (id > 0) id else
+                                MacroRecorder.list(context).firstOrNull()?.id ?: -1L
+                            if (targetId <= 0) {
+                                Log.d(TAG, "macro run: koi macro nahi hai")
+                            } else {
+                                val result = MacroRecorder.run(context, targetId)
+                                Log.d(TAG, "macro hook run result=$result")
+                            }
+                        }
+                        "list" -> {
+                            val list = MacroRecorder.list(context)
+                            Log.d(TAG, "macro hook list size=${list.size}")
+                        }
+                        else -> Log.d(TAG, "macro unknown action=$action")
+                    }
+                }
+                "smarthome" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val entity = intent.getStringExtra("entity").orEmpty()
+                    Log.d(TAG, "smarthome hook: action=$action")
+                    when (action) {
+                        "status" -> {
+                            val text = SmartHomeClient.statusText(context)
+                            Log.d(TAG, "smarthome hook status: $text")
+                        }
+                        "testmode" -> {
+                            SmartHomeClient.setTestMode(
+                                true,
+                                listOf(
+                                    SmartHomeClient.Device("light.test_bulb", "Test Bulb", "off"),
+                                    SmartHomeClient.Device("switch.test_plug", "Test Plug", "off")
+                                )
+                            )
+                            Log.d(TAG, "smarthome hook testmode on")
+                        }
+                        "list" -> {
+                            SmartHomeClient.listDevices(context) { result ->
+                                val list = result.getOrNull().orEmpty()
+                                Log.d(TAG, "smarthome hook list size=${list.size}")
+                            }
+                        }
+                        "on" -> {
+                            if (entity.isBlank()) {
+                                Log.d(TAG, "smarthome on needs entity")
+                            } else {
+                                SmartHomeClient.turnOn(context, entity) { result ->
+                                    Log.d(TAG, "smarthome hook on $entity ok=${result.getOrNull()}")
+                                }
+                            }
+                        }
+                        "off" -> {
+                            if (entity.isBlank()) {
+                                Log.d(TAG, "smarthome off needs entity")
+                            } else {
+                                SmartHomeClient.turnOff(context, entity) { result ->
+                                    Log.d(TAG, "smarthome hook off $entity ok=${result.getOrNull()}")
+                                }
+                            }
+                        }
+                        else -> Log.d(TAG, "smarthome unknown action=$action")
+                    }
+                }
+                "briefing10" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    Log.d(TAG, "briefing10 hook: action=$action")
+                    when (action) {
+                        "morning" -> {
+                            BriefingPolish.build(context, true, false) { text ->
+                                Log.d(TAG, "briefing10 morning done len=${text.length}")
+                            }
+                        }
+                        "evening" -> {
+                            BriefingPolish.build(context, true, true) { text ->
+                                Log.d(TAG, "briefing10 evening done len=${text.length}")
+                            }
+                        }
+                        "cache" -> {
+                            BriefingPolish.seedCacheForTest(
+                                context,
+                                "Kal ki test briefing",
+                                System.currentTimeMillis() - 24L * 60 * 60 * 1000
+                            )
+                            val label = BriefingPolish.cacheLabel(context)
+                            Log.d(TAG, "briefing10 cache label: $label")
+                        }
+                        "peruser" -> {
+                            val ok = PerUserMemory.testTwoUsers(context)
+                            Log.d(TAG, "briefing10 peruser ok=$ok")
+                        }
+                        else -> Log.d(TAG, "briefing10 unknown action=$action")
                     }
                 }
                 "missed" -> {

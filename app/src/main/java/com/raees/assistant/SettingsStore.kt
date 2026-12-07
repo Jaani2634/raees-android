@@ -24,6 +24,10 @@ object SettingsStore {
     private const val KEY_CAR_MODE = "car_mode"
     private const val KEY_LITE_MODE = "lite_mode"
     private const val KEY_CALL_AGENT_LIVE = "call_agent_live"
+    private const val KEY_HA_URL = "ha_url"
+    private const val KEY_HA_TOKEN = "ha_token"
+    private const val KEY_ROUTINE10_PENDING = "routine10_pending"
+    private const val KEY_MACRO_RECORDING_ID = "macro_recording_id"
 
     const val DEFAULT_SPEECH_LANG = "ur"
     const val DEFAULT_VOICE_GENDER = "auto"
@@ -107,6 +111,48 @@ object SettingsStore {
     fun setCallAgentLive(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_CALL_AGENT_LIVE, on).apply()
+    }
+
+    /** Step 10 (v0.1.9): Home Assistant server ka URL (khaali ho to
+     * smart home connect nahi hai). Token alag rakha jata hai. */
+    fun getHaUrl(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_HA_URL, "") ?: ""
+
+    fun setHaUrl(context: Context, url: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_HA_URL, url.trim()).apply()
+    }
+
+    /** Step 10 (v0.1.9): Home Assistant long-lived access token. */
+    fun getHaToken(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_HA_TOKEN, "") ?: ""
+
+    fun setHaToken(context: Context, token: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_HA_TOKEN, token.trim()).apply()
+    }
+
+    /** Step 10 (v0.1.9): Routine Level 3 ki pending approvals, JSON
+     * list (RoutineLevel3.PendingAction). */
+    fun getRoutine10Pending(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ROUTINE10_PENDING, "") ?: ""
+
+    fun setRoutine10Pending(context: Context, json: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ROUTINE10_PENDING, json).apply()
+    }
+
+    /** Step 10 (v0.1.9): abhi record hoti macro ki id, na ho to -1. */
+    fun getMacroRecordingId(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_MACRO_RECORDING_ID, -1L)
+
+    fun setMacroRecordingId(context: Context, id: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_MACRO_RECORDING_ID, id).apply()
     }
 
     /** Byline config hai. Sirf server sync ya future update se badalta hai, UI se nahi. */

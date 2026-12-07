@@ -625,6 +625,75 @@ interface MissedCallActionDao {
 }
 
 /**
+ * Step 10 (v0.1.9, plan Section 3.4, DB 8 baqi tables, migration
+ * 8 se 9): macro recorder ke macros. stepsJson mein steps ki JSON
+ * list hai (kind, target, text). lastUsed 0 ho to macro abhi kabhi
+ * nahi chali.
+ */
+@Entity(tableName = "macros")
+data class MacroEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val stepsJson: String,
+    val created: Long,
+    val lastUsed: Long
+)
+
+@Dao
+interface MacroDao {
+    @Insert
+    fun insert(macro: MacroEntity): Long
+
+    @Update
+    fun update(macro: MacroEntity)
+
+    @Query("SELECT * FROM macros ORDER BY created DESC")
+    fun all(): List<MacroEntity>
+
+    @Query("SELECT * FROM macros WHERE id = :id LIMIT 1")
+    fun byId(id: Long): MacroEntity?
+
+    @Query("DELETE FROM macros WHERE id = :id")
+    fun deleteById(id: Long)
+}
+
+/**
+ * Step 10 (v0.1.9, plan Section 3.4, DB 8 baqi tables, migration
+ * 8 se 9): smart home pattern ke devices. server wohi Home
+ * Assistant server hai jis se device jura hai. enabled 0 ho to
+ * device band hai, list mein nahi aata.
+ */
+@Entity(tableName = "smart_home_devices")
+data class SmartHomeDeviceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val kind: String,
+    val server: String,
+    val enabled: Boolean
+)
+
+@Dao
+interface SmartHomeDeviceDao {
+    @Insert
+    fun insert(device: SmartHomeDeviceEntity): Long
+
+    @Update
+    fun update(device: SmartHomeDeviceEntity)
+
+    @Query("SELECT * FROM smart_home_devices ORDER BY name ASC")
+    fun all(): List<SmartHomeDeviceEntity>
+
+    @Query("SELECT * FROM smart_home_devices WHERE id = :id LIMIT 1")
+    fun byId(id: Long): SmartHomeDeviceEntity?
+
+    @Query("SELECT * FROM smart_home_devices WHERE server = :server ORDER BY name ASC")
+    fun byServer(server: String): List<SmartHomeDeviceEntity>
+
+    @Query("DELETE FROM smart_home_devices WHERE id = :id")
+    fun deleteById(id: Long)
+}
+
+/**
  * Step 4 (v0.1.9, plan Section 3.4, DB 7): DBSCAN clusters aur
  * sequence miner ke results. kind: time (roz aik hi waqt), sequence
  * (ye kaam is ke baad hota hai), location (baad mein, jab location
@@ -868,9 +937,27 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
     }
 }
 
+/**
+ * Step 10 (v0.1.9, Stage 4 baqi DB 8 tables, DB 8 se 9): macros aur
+ * smart_home_devices nayi tables. Purana data chheda nahi jata,
+ * sirf nayi tables banti hain.
+ * NOTE: plan mein DB 9 Stage 5 final likha hai, lekin Step 8 ki
+ * 7 se 8 migration mein Stage 4 ki 5 tables mein se sirf 3 aayi
+ * theen (trusted_contacts, wa_reply_logs, missed_call_actions);
+ * baqi 2 (macros, smart_home_devices) Step 10 ki hain, is liye
+ * un ke liye aik bump aur chahiye tha. Stage 5 ke steps is ke
+ * baad 9 se 10, 10 se 11 bump karenge.
+ */
+val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `macros` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `stepsJson` TEXT NOT NULL, `created` INTEGER NOT NULL, `lastUsed` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `smart_home_devices` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `server` TEXT NOT NULL, `enabled` INTEGER NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class, TrustedContactEntity::class, WhatsAppReplyLogEntity::class, MissedCallActionEntity::class],
-    version = 8,
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class, TrustedContactEntity::class, WhatsAppReplyLogEntity::class, MissedCallActionEntity::class, MacroEntity::class, SmartHomeDeviceEntity::class],
+    version = 9,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -898,6 +985,8 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun trustedContactDao(): TrustedContactDao
     abstract fun waReplyLogDao(): WhatsAppReplyLogDao
     abstract fun missedCallActionDao(): MissedCallActionDao
+    abstract fun macroDao(): MacroDao
+    abstract fun smartHomeDeviceDao(): SmartHomeDeviceDao
 
     companion object {
         @Volatile
@@ -909,7 +998,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }
