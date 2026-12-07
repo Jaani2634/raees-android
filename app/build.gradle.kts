@@ -122,6 +122,12 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
+    // Step 10 (v0.1.9): SQLCipher (Apache 2.0, Maven Central) — har
+    // user ki alag encrypted memory file (PerUserMemory). Key
+    // Keystore mein hai, code mein hardcode nahi. abiFilters
+    // (arm64-v8a + armeabi-v7a) x86_64 .so ko pehle se filter karte
+    // hain, is liye APK check mein zero x86_64 .so rahega.
+    implementation("net.zetetic:android-database-sqlcipher:4.5.4")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     // Fingerprint confirmation (BiometricPrompt) sensitive kaam se pehle.
     implementation("androidx.biometric:biometric:1.1.0")
