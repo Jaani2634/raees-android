@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.38 (v2.37 content + Step 8: WhatsApp auto-reply + trusted circle + missed call, steps 86-89; v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.39 (v2.38 content + Step 9: Call Agent live + interview second screen + voice note share, steps 90-93; v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,26 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.39 changes (Step 9 — Call Agent live + interview second screen + voice note share):
+# - Steps 90-93 naye: Stage 4 ke items 67-70. Emulator mein asal call
+#   nahi aati, is liye TestHookReceiver cmd=call se incoming call
+#   simulate hoti hai (asal rasta: CallDetector listener ->
+#   CallAgentLive, wahi faisla chalta hai jo asal call par chalega).
+#   Asal call + speakerphone loop real phone par hoga.
+# - Step 90 (item 67): live ON, ajnabi ki call par gate (overlay
+#   nahi), Ammi (allowlist Level 1) ki call par overlay + 5 second
+#   baad auto-start, caller line simulate kar ke live transcript.
+#   Overlay dump mein nahi aati, is liye verdicts log markers +
+#   screenshots par hain (step 60 wala pattern).
+# - Step 91 (item 68): takeover tap (880,1230) par Raees khamosh,
+#   phir End call tap (540,1230) par overlay band.
+# - Step 92 (item 69): interview hook se sawal, draft screen par
+#   dikhe, "TTS nahi, sirf draft" marker se prove ho ke Raees khud
+#   nahi bola.
+# - Step 93 (item 70): voice note share hook (dummy audio + test
+#   transcript), draft bane, audio delete ho, summary screen par sirf
+#   text dikhe.
 #
 # v2.38 changes (Step 8 — WhatsApp auto-reply + trusted circle + missed call):
 # - Steps 86-89 naye: Stage 4 ke items 60-66. Emulator mein asal
@@ -4236,6 +4256,180 @@ sleep 2
 dismiss_anr
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 90 Call Agent live (Stage 4 item 67) =="
+# Live switch ON karo (default OFF hai), Ammi pehle se trusted circle
+# Level 1 mein hai (step 87). Pehle ajnabi ki call: allowlist mein
+# nahi, is liye overlay nahi dikhna chahiye. Phir Ammi ki call: live
+# router ko overlay dikhana chahiye aur 5 second baad agent khud
+# shuru hona chahiye. Asal rasta hai: CallDetector listener (MainActivity)
+# -> CallAgentLive, is liye pehle MainActivity kholo taake listener
+# laga ho. Overlay dump mein nahi aati, verdicts log markers +
+# screenshots par hain (step 60 wala pattern).
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+sleep 1
+adb shell am start -n "$PKG/.MainActivity"
+sleep 3
+dismiss_anr
+hook_broadcast "--es cmd callagent --es action live --ez on true"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd call --es state ringing --es number '+923009999999' --es name 'Ajnabi'"
+sleep 4
+dismiss_anr
+if log_has "live: allowlist mein nahi" "ajnabi par live gate ne roka"; then
+  echo "CALLAGENT-GATE-OK: ajnabi ki call par overlay nahi dikha (67)"
+else
+  echo "CALLAGENT-GATE-FAIL: ajnabi par gate ka marker nahi mila"
+fi
+if adb logcat -d 2>/dev/null | grep -q "overlay shown for Ajnabi"; then
+  echo "CALLAGENT-GATE-FAIL: ajnabi par overlay dikh gaya (gate toota)"
+else
+  echo "CALLAGENT-GATE-OK2: ajnabi par overlay ka marker nahi mila (67)"
+fi
+hook_broadcast "--es cmd call --es state ringing --es number '+923001234567' --es name 'Ammi'"
+sleep 2
+dismiss_anr
+shot 90-overlay
+if log_has "live: allowlisted level=1" "Ammi allowlisted"; then
+  echo "CALLAGENT-LIVE-OK: Ammi allowlisted, overlay dikhaya (67)"
+else
+  echo "CALLAGENT-LIVE-FAIL: allowlist ka marker nahi mila"
+fi
+if log_has "overlay shown for Ammi" "overlay dikha"; then
+  echo "CALLAGENT-OVERLAY-OK: overlay dikha (67)"
+else
+  echo "CALLAGENT-OVERLAY-FAIL: overlay ka marker nahi mila"
+fi
+# Auto-start ka intezar (overlay khulne ke 5 second baad agent khud
+# shuru hota hai), phir caller ki line simulate karo.
+sleep 5
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesCallOverlay" | tail -3
+if log_has "live auto-start: CallAgent start" "agent khud shuru hua"; then
+  echo "CALLAGENT-AUTOSTART-OK: live auto-start chala (67)"
+else
+  echo "CALLAGENT-AUTOSTART-FAIL: auto-start ka marker nahi mila"
+fi
+hook_broadcast "--es cmd callagent --es action text --es text 'Assalam o alaikum, Junaid se baat karni hai'"
+sleep 6
+dismiss_anr
+if log_has "caller line mili" "caller ki line aayi"; then
+  echo "CALLAGENT-TRANSCRIPT-OK: live transcript update hua (67)"
+else
+  echo "CALLAGENT-TRANSCRIPT-FAIL: caller line ka marker nahi mila"
+fi
+shot 90-transcript
+if log_has "RaeesCallAgent: reply:" "brain ne jawab banaya"; then
+  echo "CALLAGENT-REPLY-OK: brain ka jawab transcript mein gaya (67)"
+else
+  echo "CALLAGENT-REPLY-FAIL: reply ka marker nahi mila"
+fi
+
+echo "== 91 Call Agent takeover (Stage 4 item 68) =="
+# Overlay abhi khula hai (step 90), agent active hai. Takeover dabao
+# (880,1230 — step 60 wali coordinates, auto-start ke baad Approve
+# GONE hai, End + takeover aadhi-aadhi width lete hain).
+adb shell input tap 880 1230
+sleep 3
+dismiss_anr
+shot 91-takeover
+if log_has "takeover, Raees khamosh" "takeover par Raees khamosh"; then
+  echo "TAKEOVER-LIVE-OK: takeover par Raees khamosh, mic aur TTS band (68)"
+else
+  echo "TAKEOVER-LIVE-FAIL: takeover ka marker nahi mila"
+fi
+# End call dabao (takeover ke baad End akela full width, center 540,1230).
+adb shell input tap 540 1230
+sleep 3
+dismiss_anr
+if log_has "RaeesCallOverlay: endCall result=" "End call daba"; then
+  if adb shell dumpsys activity services "$PKG" 2>/dev/null | grep -q "CallOverlayService"; then
+    echo "CALLAGENT-END-FAIL: End call ke baad bhi overlay service chal rahi hai"
+  else
+    echo "CALLAGENT-END-OK: End call par overlay band ho gaya (68)"
+  fi
+else
+  echo "CALLAGENT-END-FAIL: End call ka marker nahi mila"
+fi
+# CallDetector ki state saaf karo (offhook -> idle, warna missed
+# call record banega) aur live switch wapas OFF karo.
+hook_broadcast "--es cmd call --es state offhook --es number '+923001234567' --es name 'Ammi'"
+sleep 1
+hook_broadcast "--es cmd call --es state idle"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd callagent --es action stop"
+sleep 1
+hook_broadcast "--es cmd callagent --es action live --ez on false"
+sleep 1
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 92 Interview second screen (Stage 4 item 69) =="
+# Test sawal sunao: draft screen par dikhna chahiye, Raees khud nahi
+# bolna chahiye (TTS nahi chalta, sirf draft dikhta hai).
+hook_broadcast "--es cmd interview --es action ask --es text 'Apne bare mein batayein, aap ka tajurba kya hai?'"
+sleep 6
+dismiss_anr
+shot 92-interview
+dump_ui 92-interview
+if grep -qi "Interview" "$SHOTS/92-interview.xml" && grep -qi "Draft jawab" "$SHOTS/92-interview.xml" && grep -qi "tajurba" "$SHOTS/92-interview.xml"; then
+  echo "INTERVIEW-SCREEN-OK: interview screen khuli, sawal aur draft dikhe (69)"
+else
+  echo "INTERVIEW-SCREEN-FAIL: interview screen par sawal ya draft nahi dikha"
+fi
+if log_has "interview draft shown" "draft bana"; then
+  echo "INTERVIEW-DRAFT-OK: draft screen par bana (69)"
+else
+  echo "INTERVIEW-DRAFT-FAIL: draft ka marker nahi mila"
+fi
+if log_has "interview: TTS nahi, sirf draft" "Raees khud nahi bola"; then
+  echo "INTERVIEW-NOTTS-OK: Raees khud nahi bola, sirf draft dikha (69)"
+else
+  echo "INTERVIEW-NOTTS-FAIL: no-TTS ka marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+
+echo "== 93 Voice note share flow (Stage 4 item 70) =="
+# Test voice note share karo: dummy audio + test transcript se draft
+# banna chahiye, audio delete honi chahiye, sirf text summary rehni
+# chahiye.
+hook_broadcast "--es cmd voicenote --es action share --es text 'Kal subah 9 baje meeting hai, presentation tayyar rakhna'"
+sleep 8
+dismiss_anr
+if log_has "voicenote draft" "draft bana"; then
+  echo "VOICENOTE-DRAFT-OK: voice note ka draft bana (70)"
+else
+  echo "VOICENOTE-DRAFT-FAIL: draft ka marker nahi mila"
+fi
+if log_has "voicenote audio deleted" "audio delete hui"; then
+  echo "VOICENOTE-DELETE-OK: audio delete ho gayi, sirf text summary rahi (70)"
+else
+  echo "VOICENOTE-DELETE-FAIL: audio delete ka marker nahi mila"
+fi
+shot 93-voicenote
+dump_ui 93-voicenote
+if grep -qi "Voice note" "$SHOTS/93-voicenote.xml" && grep -qi "meeting" "$SHOTS/93-voicenote.xml"; then
+  echo "VOICENOTE-SCREEN-OK: summary screen par transcript aur draft dikhe (70)"
+else
+  echo "VOICENOTE-SCREEN-FAIL: summary screen par transcript nahi dikha"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
 dismiss_anr
 scroll_to_top
 sleep 1
