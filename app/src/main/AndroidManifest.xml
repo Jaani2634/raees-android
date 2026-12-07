@@ -152,6 +152,13 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 7 (v0.1.9): KeyStatus screen, server Key Manager ki
+             status dikhati hai, test hook ya settings se khulti hai. -->
+        <activity
+            android:name=".KeyStatusActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
