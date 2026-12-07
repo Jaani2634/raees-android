@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.39 (v2.38 content + Step 9: Call Agent live + interview second screen + voice note share, steps 90-93; v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.40 (v2.39 content + Step 10: Routine Level 3 + macro recorder + smart-home pattern + briefing polish + per-user memory, steps 94-98; v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,27 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.40 changes (Step 10 — Routine Level 3 + macro recorder + smart-home pattern + briefing polish + per-user memory):
+# - Steps 94-98 naye: Stage 4 ke items 71-75. Emulator mein asal call
+#   aur SIM nahi, is liye risky call sirf dialer kholti hai (approve
+#   ke baad bhi), SMS sirf composer kholta hai, khud kuch nahi jata.
+# - Step 94 (item 71): safe routine (Settings app kholo) khud chale,
+#   log marker "routine10 safe done" se prove ho.
+# - Step 95 (item 72): risky routine (call) pehle ruke ("routine10
+#   risky ruka"), approve ke baad dialer khule ("routine10 approved
+#   chala"). Bina approve ke call ka marker nahi aana chahiye.
+# - Step 96 (item 73): macro record karo (open + alarm steps), phir
+#   aik command par chalao ("macro run done"); risky step wali macro
+#   bina approve ke ruke ("macro ruka risky step").
+# - Step 97 (item 74): server na ho to screen par "Smart home connect
+#   nahi hai" dikhe; test mode mein 2 fake devices on/off hon.
+# - Step 98 (item 75): kal ki cache briefing par "kal ka cache hai"
+#   label aaye, subah briefing mein "Sources:" footer ho, aur do
+#   users ki alag per-user files banein ("peruser files alag").
+#   Emulator x86_64 hai, is liye per-user file SQLCipher ke baghair
+#   (fallback) banti hai, lekin har user ki alag hoti hai; asal ARM
+#   phone par SQLCipher chalta hai.
 #
 # v2.39 changes (Step 9 — Call Agent live + interview second screen + voice note share):
 # - Steps 90-93 naye: Stage 4 ke items 67-70. Emulator mein asal call
@@ -4424,6 +4445,221 @@ if grep -qi "Voice note" "$SHOTS/93-voicenote.xml" && grep -qi "meeting" "$SHOTS
   echo "VOICENOTE-SCREEN-OK: summary screen par transcript aur draft dikhe (70)"
 else
   echo "VOICENOTE-SCREEN-FAIL: summary screen par transcript nahi dikha"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 94 Routine Level 3 safe action (Stage 4 item 71) =="
+# Safe routine khud chale: Settings app kholo. Routine seed karo
+# (trigger hour:10, action open:com.android.settings), phir run karo.
+hook_broadcast "--es cmd routine10 --es action seed --es trigger hour:10 --es actionText open:com.android.settings"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd routine10 --es action run"
+sleep 5
+dismiss_anr
+if log_has "routine10 safe done: open:com.android.settings" "safe routine khud chali"; then
+  echo "ROUTINE10-SAFE-OK: safe kaam khud ho gaya, log bana (71)"
+else
+  echo "ROUTINE10-SAFE-FAIL: safe routine ka marker nahi mila"
+fi
+shot 94-routine-safe
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 95 Routine Level 3 risky action (Stage 4 item 72) =="
+# Risky routine pehle ruke, bina approve ke call na ho. Phir approve
+# karo to dialer khule (asal call emulator mein nahi lagti).
+hook_broadcast "--es cmd routine10 --es action seed --es trigger hour:11 --es actionText call:+923001234567"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd routine10 --es action run"
+sleep 3
+dismiss_anr
+if log_has "routine10 risky ruka: call:+923001234567" "risky routine ruki"; then
+  echo "ROUTINE10-RISKY-OK: risky kaam confirm-first ruka (72)"
+else
+  echo "ROUTINE10-RISKY-FAIL: risky rukne ka marker nahi mila"
+fi
+if adb logcat -d 2>/dev/null | grep -q "routine10 approved chala: call:+923001234567"; then
+  echo "ROUTINE10-RISKY-FAIL: bina approve ke call chal gayi"
+else
+  echo "ROUTINE10-RISKY-OK2: bina approve ke call nahi chali (72)"
+fi
+hook_broadcast "--es cmd routine10 --es action approve"
+sleep 4
+dismiss_anr
+if log_has "routine10 approved chala: call:+923001234567" "approve ke baad call chali"; then
+  echo "ROUTINE10-APPROVE-OK: approve ke baad dialer khula (72)"
+else
+  echo "ROUTINE10-APPROVE-FAIL: approve ka marker nahi mila"
+fi
+shot 95-risky-approve
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 96 Macro recorder (Stage 4 item 73) =="
+# Macro record karo: open Settings + alarm 07:30, band karo, phir aik
+# command par chalao. Phir risky step wali macro: bina approve ke rukni
+# chahiye.
+hook_broadcast "--es cmd macro --es action start --es name Subah-macro"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd macro --es action step --es kind open --es target com.android.settings"
+sleep 1
+hook_broadcast "--es cmd macro --es action step --es kind alarm --es target 07:30"
+sleep 1
+hook_broadcast "--es cmd macro --es action stop"
+sleep 2
+dismiss_anr
+if log_has "macro saved id=" "macro save hui"; then
+  echo "MACRO-SAVE-OK: macro record hui, 2 steps (73)"
+else
+  echo "MACRO-SAVE-FAIL: macro save ka marker nahi mila"
+fi
+hook_broadcast "--es cmd macro --es action run"
+sleep 6
+dismiss_anr
+if log_has "macro run done id=" "macro chali"; then
+  echo "MACRO-RUN-OK: macro aik command par chal gayi (73)"
+else
+  echo "MACRO-RUN-FAIL: macro run ka marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd macro --es action start --es name Risky-macro"
+sleep 2
+hook_broadcast "--es cmd macro --es action step --es kind call --es target +923001234567"
+sleep 1
+hook_broadcast "--es cmd macro --es action stop"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd macro --es action run"
+sleep 3
+dismiss_anr
+if log_has "macro ruka risky step" "risky macro ruki"; then
+  echo "MACRO-RISKY-OK: risky step wali macro bina approve ke ruki (73)"
+else
+  echo "MACRO-RISKY-FAIL: risky macro rukne ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 97 Smart-home pattern (Stage 4 item 74) =="
+# Server na ho to screen par saaf likha ho. Phir test mode mein 2
+# fake devices on/off hon.
+hook_broadcast "--es cmd smarthome --es action status"
+sleep 2
+dismiss_anr
+if log_has "smarthome no server" "server nahi hai"; then
+  echo "SMARTHOME-NOSERVER-OK: server na ho to saaf kaha (74)"
+else
+  echo "SMARTHOME-NOSERVER-FAIL: no-server ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step10 --es action open"
+sleep 4
+dismiss_anr
+shot 97-smarthome
+dump_ui 97-smarthome
+if grep -qi "Smart home connect nahi hai" "$SHOTS/97-smarthome.xml"; then
+  echo "SMARTHOME-SCREEN-OK: screen par saaf likha hai (74)"
+else
+  echo "SMARTHOME-SCREEN-FAIL: screen par no-server text nahi dikha"
+fi
+hook_broadcast "--es cmd smarthome --es action testmode"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd smarthome --es action list"
+sleep 2
+dismiss_anr
+if log_has "smarthome hook list size=2" "2 test devices mile"; then
+  echo "SMARTHOME-MOCKLIST-OK: test mode mein 2 devices (74)"
+else
+  echo "SMARTHOME-MOCKLIST-FAIL: test devices ka marker nahi mila"
+fi
+hook_broadcast "--es cmd smarthome --es action on --es entity light.test_bulb"
+sleep 3
+dismiss_anr
+if log_has "smarthome mock turn_on light.test_bulb" "test bulb on hua"; then
+  echo "SMARTHOME-MOCKON-OK: mock server par device on hua (74)"
+else
+  echo "SMARTHOME-MOCKON-FAIL: mock on ka marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 98 Briefing polish + per-user memory (Stage 4 item 75) =="
+# Pehle kal ki cache seed karo (morning build se pehle, warna fresh
+# cache us ko overwrite kar dega), phir per-user test, phir subah
+# briefing (sources footer aana chahiye).
+hook_broadcast "--es cmd briefing10 --es action cache"
+sleep 2
+dismiss_anr
+if log_has "briefing10 kal ka cache" "kal ka cache label aaya"; then
+  echo "BRIEFING-CACHE-OK: cache par kal ka cache likha hai (75)"
+else
+  echo "BRIEFING-CACHE-FAIL: kal ka cache ka marker nahi mila"
+fi
+hook_broadcast "--es cmd briefing10 --es action peruser"
+sleep 5
+dismiss_anr
+if log_has "peruser files alag" "do users ki alag files bani"; then
+  echo "PERUSER-FILES-OK: har user ki file alag hai (75)"
+else
+  echo "PERUSER-FILES-FAIL: per-user files ka marker nahi mila"
+fi
+hook_broadcast "--es cmd briefing10 --es action morning"
+sleep 30
+dismiss_anr
+if log_has "briefing10 sources" "sources footer aaya"; then
+  echo "BRIEFING-SOURCES-OK: briefing mein sources dikhe (75)"
+else
+  echo "BRIEFING-SOURCES-FAIL: sources ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step10 --es action open"
+sleep 4
+dismiss_anr
+shot 98-step10
+dump_ui 98-step10
+if grep -qi "Routine Level 3" "$SHOTS/98-step10.xml" && grep -qi "Macro" "$SHOTS/98-step10.xml" && grep -qi "Smart Home" "$SHOTS/98-step10.xml"; then
+  echo "STEP10-SCREEN-OK: Step 10 screen khuli, chaaro hisse dikhe (71-75)"
+else
+  echo "STEP10-SCREEN-FAIL: Step 10 screen par hisse nahi dikhe"
 fi
 adb shell input keyevent 4
 sleep 2
