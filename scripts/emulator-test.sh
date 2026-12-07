@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.31 (v2.30 content + fixes, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.32 (v2.31 content + step 67 fix: 'yaad dilao' trigger, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -181,6 +181,12 @@
 # - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
 #   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
 #   version anchors na tootein.
+#
+# v2.32 changes (Step 5 fix round 1 — SIRF SCRIPT, app code nahi):
+# - Step 67: voice text mein "karna hai" ki jagah "yaad dilao" lagaya
+#   (check report run #123): TodoStore.looksLikeTask ko REMINDER_WORD
+#   chahiye ("yaad dilao"), warna to-do banta hi nahi aur kal ka
+#   schedule khali rehta hai. Step 37 wali phrasing hai jo PASS hoti hai.
 #
 # v2.30 changes (Step 4 fix round 11 — SIRF SCRIPT, app code nahi):
 # - Steps 63/64: "Haan, banao" / "Nahi" / "Gaadi" / "Neend" case
@@ -3188,7 +3194,7 @@ echo "== 67 din shuru/khatam (Stage 3 item 57) =="
 hook_broadcast "--es cmd routine --es action seed --es trigger hour:7 --es actionText open:YouTube"
 sleep 2
 dismiss_anr
-hook_broadcast "--es cmd text --es text 'kal subah 9 baje Ammi ko call karna hai'"
+hook_broadcast "--es cmd text --es text 'kal subah 9 baje Ammi ko call yaad dilao'"
 sleep 5
 dismiss_anr
 hook_broadcast "--es cmd text --es text 'din shuru karo'"
