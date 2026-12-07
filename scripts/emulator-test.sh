@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.28 (v2.27 content + fixes, v2.26 header kept)
+# Raees v0.1.6 emulator sandbox test — v2.29 (v2.28 content + fixes, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -152,6 +152,21 @@
 #   verdict APPROVE-OK.
 # - Header line 2 mein "v2.28" ke sath "v2.27" aur "v2.26" bhi rakhe
 #   hain, taake Step 2 aur Step 3 test ke version anchors na tootein.
+#
+# v2.29 changes (Step 4 — routine miner + suggest + modes):
+# - Steps 62-64 naye: Stage 3 ke items 53 (routine miner, test hook
+#   se 5 din ke events), 54 (routine suggest 7 din: approve/reject,
+#   reject par dobara suggest nahi), 58 (modes Neend/Kaam/Gaadi).
+#   Steps 01-61 bilkul wese hi hain.
+# - Habit hook mein daysago extra hai (TestHookReceiver): pichle
+#   dinon ke events simulate karne ke liye, warna miner ko 4 alag
+#   din ka pattern kabhi nahi milta (sab events aaj ke hote).
+# - Header line 2 mein "v2.29" ke sath "v2.28", "v2.27" aur "v2.26"
+#   bhi rakhe hain, taake Step 2 aur Step 3 test ke version anchors
+#   na tootein.
+# - Step 3 ki overlay cosmetic fixes (opaque panel + button row
+#   MATCH_PARENT) ka visual saboot step 60 ki shots (60-overlay.png,
+#   60b-takeover.png) mein hi milega, is ke liye alag step nahi hai.
 #
 # v2.25 changes (Step 1 fix round 6 — x86_64 par Vosk SIGILL):
 # - Asal wajah SABIT hai (run #98): Vosk startListening ke 0.3s baad
@@ -2864,6 +2879,154 @@ if grep -q 'text="Dialer"' "$SHOTS/61-dialer-words.xml" && grep -qi 'text="Call 
   echo "DIALER-6WORDS-OK: aik screen, sirf dialer + recent + contacts, koi deep menu nahi"
 else
   echo "DIALER-6WORDS-FAIL: dialer UI nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 62 routine miner (Stage 3 item 53) =="
+# Plan 5.1 item 53: haftay bhar ke events simulate karo (test hook
+# cmd=habit, daysago se pichle din), miner chalao (cmd=routine
+# action=mine) — DBSCAN clusters banein, sequence miner "ye kaam is
+# ke baad hota hai" dikhaye. YouTube: 5 din, aik hi waqt (cluster,
+# confidence 1.0). Alarm -> Briefing: 4 din, aik ke peeche doosra
+# (sequence, confidence 1.0). Note: YouTube ke peeche Alarm bhi aik
+# sequence link banata hai (seed data mein waqai wesa hai) — is se
+# verdicts par koi farq nahi, sirf suggestions zyada bante hain.
+for d in 0 1 2 3 4; do
+  hook_broadcast "--es cmd habit --es type app --es key YouTube --ei count 1 --ei daysago $d"
+  sleep 1
+done
+for d in 0 1 2 3; do
+  hook_broadcast "--es cmd habit --es type app --es key Alarm --ei count 1 --ei daysago $d"
+  sleep 1
+  hook_broadcast "--es cmd habit --es type app --es key Briefing --ei count 1 --ei daysago $d"
+  sleep 1
+done
+dismiss_anr
+hook_broadcast "--es cmd routine --es action mine"
+sleep 3
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesRoutineMiner" | tail -8
+if adb logcat -d 2>/dev/null | grep -q "RaeesRoutineMiner: cluster app YouTube"; then
+  echo "ROUTINE-MINER-OK: YouTube time cluster bana (5 din, aik hi waqt)"
+else
+  echo "ROUTINE-MINER-FAIL: YouTube cluster ka log marker nahi mila"
+fi
+if adb logcat -d 2>/dev/null | grep -q "RaeesRoutineMiner: sequence Alarm -> Briefing"; then
+  echo "ROUTINE-SEQUENCE-OK: Alarm ke baad Briefing wali sequence mili"
+else
+  echo "ROUTINE-SEQUENCE-FAIL: Alarm -> Briefing sequence ka log marker nahi mila"
+fi
+
+echo "== 63 routine suggest 7 din (Stage 3 item 54) =="
+# Plan 5.1 item 54: miner ki routine par suggestion dikhao, approve
+# karo, reject karo. Suggestion par confidence score dikhe, approve
+# par rule + routine bane, reject par dobara suggest na ho.
+hook_broadcast "--es cmd routine --es action suggest"
+sleep 3
+dismiss_anr
+adb shell am start -n "$PKG/.RoutinesActivity"
+sleep 3
+dismiss_anr
+shot 63-routine-suggest
+dump_ui 63-routine-suggest
+if grep -q "Lagta hai" "$SHOTS/63-routine-suggest.xml" && grep -q "YouTube" "$SHOTS/63-routine-suggest.xml" && grep -q "Confidence" "$SHOTS/63-routine-suggest.xml"; then
+  echo "ROUTINE-SUGGEST-OK: suggestion dikhi (YouTube + confidence score)"
+else
+  echo "ROUTINE-SUGGEST-FAIL: suggestion ya confidence dump mein nahi mila"
+fi
+tap_visible_text "Haan, banao"
+sleep 3
+dismiss_anr
+shot 63b-approved
+dump_ui 63b-approved
+adb logcat -d 2>/dev/null | grep "RaeesRoutineSuggester" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesRoutineSuggester: approved suggestion id="; then
+  echo "ROUTINE-APPROVE-OK: approve par rule + routine bane"
+else
+  echo "ROUTINE-APPROVE-FAIL: approve ka log marker nahi mila"
+fi
+if grep -q "open:YouTube" "$SHOTS/63b-approved.xml"; then
+  echo "ROUTINE-RULE-OK: ban hui routine list mein dikhi (open:YouTube)"
+else
+  echo "ROUTINE-RULE-FAIL: ban hui routine list mein nahi dikhi"
+fi
+tap_visible_text "Nahi"
+sleep 3
+dismiss_anr
+shot 63c-rejected
+dump_ui 63c-rejected
+adb logcat -d 2>/dev/null | grep "RaeesRoutineSuggester" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesRoutineSuggester: rejected suggestion id="; then
+  echo "ROUTINE-REJECT-OK: reject par suggestion hata di"
+else
+  echo "ROUTINE-REJECT-FAIL: reject ka log marker nahi mila"
+fi
+hook_broadcast "--es cmd routine --es action suggest"
+sleep 3
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesRoutineSuggester: skipped rejected cluster"; then
+  echo "ROUTINE-NO-RESUGGEST-OK: reject wali routine dobara suggest nahi hui"
+else
+  echo "ROUTINE-NO-RESUGGEST-FAIL: reject wale cluster ka skip marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 64 modes (Stage 3 item 58) =="
+# Plan 5.1 item 58: Neend, Kaam aur Gaadi mode on karo. Har mode mein
+# settings aik sath badlein, Gaadi mode mein bara text aur sirf voice
+# ho. RoutinesActivity aam activity hai, is liye dump mein mode
+# button milte hain (overlay jesa masla nahi hai).
+adb shell am start -n "$PKG/.RoutinesActivity"
+sleep 3
+dismiss_anr
+shot 64-modes
+dump_ui 64-modes
+if grep -q 'text="Neend"' "$SHOTS/64-modes.xml" && grep -q 'text="Kaam"' "$SHOTS/64-modes.xml" && grep -q 'text="Gaadi"' "$SHOTS/64-modes.xml"; then
+  echo "MODES-OK: teenon mode button dikhe (Neend, Kaam, Gaadi)"
+else
+  echo "MODES-FAIL: mode button dump mein nahi mile"
+fi
+tap_visible_text "Gaadi" 2>/dev/null || scroll_tap_text "Gaadi"
+sleep 2
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesModes" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesModes: mode on Gaadi"; then
+  echo "MODE-GAADI-OK: Gaadi mode on hua (bara text + sirf voice)"
+else
+  echo "MODE-GAADI-FAIL: Gaadi mode on ka log marker nahi mila"
+fi
+scroll_tap_text "Neend"
+sleep 2
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesModes" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesModes: mode on Neend"; then
+  echo "MODE-NEEND-OK: Neend mode on hua (brightness kam + briefing band)"
+else
+  echo "MODE-NEEND-FAIL: Neend mode on ka log marker nahi mila"
+fi
+scroll_tap_text "Neend"
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesModes: all modes off"; then
+  echo "MODE-OFF-OK: dobara dabane par mode band hua"
+else
+  echo "MODE-OFF-FAIL: mode band hone ka log marker nahi mila"
 fi
 adb shell input keyevent 4
 sleep 2
