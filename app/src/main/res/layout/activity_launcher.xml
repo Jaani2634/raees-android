@@ -35,10 +35,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp" />
 
-        <!-- Step 2 (v0.1.9): 3D reactor core peeche, orbital ring upar. -->
+        <!-- Step 2 (v0.1.9): 3D reactor core peeche, orbital ring upar.
+             Step 6 fix round 1: 340dp se 260dp kiya, taake search pill +
+             category chips pehli screen mein aa jayein (run #129 mein
+             3 buttons ki wajah se pill kinare par aur chips screen se
+             bahar chale gaye the, item 107 FAIL hua tha). -->
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="340dp"
+            android:layout_height="260dp"
             android:layout_marginTop="8dp">
 
             <com.raees.assistant.ReactorCoreView
@@ -60,7 +64,7 @@
             android:layout_width="72dp"
             android:layout_height="72dp"
             android:layout_gravity="center"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:background="@drawable/mic_bg"
             android:contentDescription="@string/launcher_mic"
             android:scaleType="centerInside"
@@ -88,7 +92,7 @@
             <Button
                 android:id="@+id/btnHomeMic"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:text="@string/home_mic"
                 android:textSize="16sp" />
@@ -96,7 +100,7 @@
             <Button
                 android:id="@+id/btnHomeChat"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:text="@string/home_chat"
@@ -105,7 +109,7 @@
             <Button
                 android:id="@+id/btnHomeSettings"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:text="@string/home_settings"
@@ -115,7 +119,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:text="@string/audio_signal"
             android:textColor="@color/jarvis_cyan_dim"
             android:textSize="11sp" />
@@ -123,7 +127,7 @@
         <com.raees.assistant.WaveformView
             android:id="@+id/launcherWaveform"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="40dp"
             android:layout_marginTop="2dp"
             android:background="@drawable/frame_scifi" />
 
@@ -136,7 +140,7 @@
             android:id="@+id/searchPill"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/frame_scifi"
             android:padding="12dp"
             android:text="@string/search_pill_hint"
