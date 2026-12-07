@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.33 (v2.32 content + steps 68-72 Step 6: floating overlay, boot animation, HUD modules, model lab, onboarding; v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.34 (v2.33 content + Step 6 fix round 1: floating tap coords, idle log echo, model lab scroll, launcher compact, onboarding shot; v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -181,6 +181,23 @@
 # - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
 #   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
 #   version anchors na tootein.
+#
+# v2.34 changes (Step 6 fix round 1 — app code + script):
+# - Step 68: floating button tap (920, 520) se (926, 655) kiya (run #129
+#   visual grounding: button ka asal markaz; 96dp button x=800 par hai,
+#   status bar offset ki wajah se ~129px neeche). Bolo tap ab app ke log
+#   se sahi coordinates parhta hai ("RaeesFloating: bolo center"), na
+#   mile to (540, 1082) fallback. Tap aur stop ke aas paas logcat echo.
+# - Step 69: idle greeting ab MainActivity mein race fix se fori aati hai
+#   (resetIdleTimer forced greeting ko cancel nahi karta); dump check
+#   wesa hi hai, log echo add hai.
+# - Step 71: benchmark result neeche (below fold) hota hai, is liye dobara
+#   khulne par 2 swipe ke baad dump 71-benchmark-down mein tok/s check
+#   hota hai; 6WORDS check pehli dump par wesa hi hai.
+# - Step 72: onboarding ki screenshot 72-onboarding.png bhi li jati hai.
+# - Launcher compact (app code): reactor 340dp se 260dp, 3 buttons 56dp
+#   se 48dp, margins kam — search pill + category chips pehli screen
+#   mein aa jayein (run #129 item 107 regression).
 #
 # v2.33 changes (Step 6 — app code + script):
 # - Steps 68-72 naye: 68 floating overlay (item 47), 69 boot animation
@@ -3295,18 +3312,33 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: shown"; then
 else
   echo "FLOATING-SHOWN-FAIL: floating button ka log marker nahi mila"
 fi
-# Floating button (920, 520) par tap — chhota assistant khule.
-adb shell input tap 920 520
+# Floating button ka asal markaz (926, 655) par tap — chhota assistant
+# khule. Markaz run #129 mein visual grounding se napa gaya: button
+# 96dp hai, x=800 par hai, status bar offset ki wajah se ~129px neeche
+# hai (layout hisaab 926, 526 banta tha, asal 926, 655 hai). (920, 520)
+# button ke top kinare se ~10px oopar girta tha, is liye miss hota tha.
+adb shell input tap 926 655
 sleep 2
 dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesFloating" | tail -5
 if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: opened"; then
   echo "FLOATING-OPEN-OK: chhota assistant khula"
 else
   echo "FLOATING-OPEN-FAIL: chhota assistant khulne ka log marker nahi mila"
 fi
 shot 68-floating
-# Bolo button panel ke neeche hai (540, 940) — tap par HUD khule.
-adb shell input tap 540 940
+# Bolo button panel mein hai — us ka asal markaz app log karta hai
+# ("RaeesFloating: bolo center x=.. y=.."), wahi parho aur tap karo.
+# Log na mile to fallback (540, 1082): panel y=700 par hai, wahi ~129px
+# offset, Bolo button panel ke andar neeche hai.
+BOLO_XY=$(adb logcat -d 2>/dev/null | grep "RaeesFloating: bolo center" | tail -1 | sed 's/.*bolo center x=\([0-9]*\) y=\([0-9]*\).*/\1 \2/')
+if [ -n "$BOLO_XY" ]; then
+  echo "FLOATING-BOLO-AT: $BOLO_XY (log se)"
+  adb shell input tap $BOLO_XY
+else
+  echo "FLOATING-BOLO-AT: 540 1082 (fallback)"
+  adb shell input tap 540 1082
+fi
 sleep 3
 dismiss_anr
 FG68=$(foreground_activity)
@@ -3322,6 +3354,7 @@ dismiss_anr
 hook_broadcast "--es cmd floating --es action stop"
 sleep 2
 dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesFloating" | tail -5
 if adb logcat -d 2>/dev/null | grep -q "RaeesFloating: closed"; then
   echo "FLOATING-CLOSE-OK: floating button band hua"
 else
@@ -3351,6 +3384,7 @@ sleep 3
 dismiss_anr
 shot 69-idle
 dump_ui 69-idle
+adb logcat -d 2>/dev/null | grep "RaeesIdle" | tail -3
 if grep -qi "Khaali baithe hain" "$SHOTS/69-idle.xml"; then
   echo "IDLE-OK: idle par aik line ki greeting aayi"
 else
@@ -3436,15 +3470,24 @@ hook_broadcast "--es cmd modellab --es action open"
 sleep 3
 dismiss_anr
 dump_ui 71-benchmark
-if grep -qi "tok/s" "$SHOTS/71-benchmark.xml"; then
-  echo "MODELLAB-BENCH-OK: benchmark mein tok/s dikha"
-else
-  echo "MODELLAB-BENCH-FAIL: benchmark result dump mein nahi mila"
-fi
 if grep -qi "Installed" "$SHOTS/71-benchmark.xml" && grep -qi "Available" "$SHOTS/71-benchmark.xml"; then
   echo "MODELLAB-6WORDS-OK: model lab 6 words par khara hai"
 else
   echo "MODELLAB-6WORDS-FAIL: Installed/Available sections dump mein nahi mile"
+fi
+# Benchmark section Available list ke neeche hai (below fold), is liye
+# neeche scroll kar ke dobara dump lo aur tok/s wahan dhoondo.
+adb shell input swipe 540 1800 540 600 300
+sleep 1
+dismiss_anr
+adb shell input swipe 540 1800 540 600 300
+sleep 1
+dismiss_anr
+dump_ui 71-benchmark-down
+if grep -qi "tok/s" "$SHOTS/71-benchmark-down.xml"; then
+  echo "MODELLAB-BENCH-OK: benchmark mein tok/s dikha"
+else
+  echo "MODELLAB-BENCH-FAIL: benchmark result dump mein nahi mila"
 fi
 adb shell input keyevent 4
 sleep 2
@@ -3471,6 +3514,7 @@ elif [ -n "$ONBOARD_LOG" ]; then
 else
   echo "ONBOARD-FAIL: onboarding ka log marker nahi mila"
 fi
+shot 72-onboarding
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 4
 dismiss_anr
