@@ -95,6 +95,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             idleGreetingShown = true
             val greeting = idleGreetingText()
             Log.d("RaeesIdle", "greeting shown")
+            // Step 6 fix round 2: greeting heardText mein bhi dikhao,
+            // taake HUD ki dump mein aaye. Chat pane HUD par render
+            // nahi hota, is liye sirf addChatMessage se greeting kabhi
+            // dump mein nahi aati thi (run #132: IDLE-FAIL, heardText
+            // tab bhi "Tap the orb to speak" hi tha).
+            binding.heardText.text = greeting
             addChatMessage("RAEES", greeting)
             speak(greeting)
         }
