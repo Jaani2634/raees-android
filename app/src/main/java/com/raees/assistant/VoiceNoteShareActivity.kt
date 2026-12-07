@@ -17,7 +17,7 @@ import androidx.appcompat.app.AppCompatActivity
  * share screen.
  *
  * Do raste se khulti hai:
- * - Share: kisi app se voice note share karo (ACTION_SEND, audio/*)
+ * - Share: kisi app se voice note share karo (ACTION_SEND, audio)
  *   to ye activity khulti hai, audio transcribe hoti hai, draft
  *   banta hai, audio delete ho jati hai, aur screen par sirf text
  *   summary + draft dikhta hai.
