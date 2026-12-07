@@ -349,6 +349,24 @@
     <string name="step10_briefing_morning">Subah briefing</string>
     <string name="step10_briefing_evening">Shaam briefing</string>
     <string name="step10_close">Band karo</string>
+    <string name="step11_title">Parallel Agents aur Guardrails</string>
+    <string name="step11_parallel_title">Parallel agents</string>
+    <string name="step11_parallel_run">Briefing chalao</string>
+    <string name="step11_specialist_title">Specialists</string>
+    <string name="step11_music">Music</string>
+    <string name="step11_phone">Phone</string>
+    <string name="step11_research">Research</string>
+    <string name="step11_memory">Yaadein</string>
+    <string name="step11_guard_title">Guardrails</string>
+    <string name="step11_guard_input">Input check karo</string>
+    <string name="step11_guard_tool">Tool tripwire check karo</string>
+    <string name="step11_guard_output">Output leak check karo</string>
+    <string name="step11_checkpoint_title">Checkpoint</string>
+    <string name="step11_checkpoint_save">Checkpoint save karo</string>
+    <string name="step11_checkpoint_resume">Resume karo</string>
+    <string name="step11_close">Band karo</string>
+    <string name="step11_running">Chal raha hai...</string>
+    <string name="step11_checkpoint_saved">Checkpoint save ho gaya</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>
