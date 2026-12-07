@@ -220,6 +220,14 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 12 (v0.1.9): ADK workflows, Pals personas, research
+             agent full aur server sync ki aik screen, sirf test hook
+             se khulti hai. -->
+        <activity
+            android:name=".Step12Activity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
