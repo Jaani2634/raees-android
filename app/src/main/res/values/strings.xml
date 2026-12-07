@@ -340,4 +340,51 @@
     <string name="copilot_day_start">Din shuru karo</string>
     <string name="copilot_day_end">Din khatam karo</string>
     <string name="copilot_day_result_hint">Yahan din ka plan dikhega</string>
+
+    <!-- Step 6 (v0.1.9): simple home, floating overlay, HUD modules,
+         model lab, onboarding. Sab Roman Urdu, koi em dash nahi. -->
+    <string name="home_mic">Mic</string>
+    <string name="home_chat">Chat</string>
+    <string name="home_settings">Settings</string>
+    <string name="floating_title">Raees</string>
+    <string name="floating_status">Main yahan hun</string>
+    <string name="floating_speak">Bolo</string>
+    <string name="floating_close">Band karo</string>
+    <string name="floating_no_permission">Floating button ke liye overlay permission chahiye</string>
+    <string name="hud_voice">Aawaz</string>
+    <string name="hud_memory">Yaadein</string>
+    <string name="hud_web">Khabar</string>
+    <string name="hud_images">Tasveerein</string>
+    <string name="hud_email">Mail</string>
+    <string name="hud_phone">Call</string>
+    <string name="hud_no_command">Koi command nahi</string>
+    <string name="hud_no_memory">Aaj kuch yaad nahi</string>
+    <string name="hud_no_call">Koi call nahi</string>
+    <string name="hud_no_image">Koi image nahi</string>
+    <string name="hud_images_count">%1$d tasveerein</string>
+    <string name="hud_mail_connect">Mail connect karo</string>
+    <string name="hud_web_loading">Khabar la raha hun</string>
+    <string name="modellab_title">Model Lab</string>
+    <string name="modellab_installed">Installed</string>
+    <string name="modellab_available">Available</string>
+    <string name="modellab_download">Download</string>
+    <string name="modellab_pause">Ruko</string>
+    <string name="modellab_resume">Dobara chalao</string>
+    <string name="modellab_benchmark">Benchmark</string>
+    <string name="modellab_benchmark_running">Benchmark chal raha hai</string>
+    <string name="modellab_benchmark_result">Benchmark: %1$s</string>
+    <string name="modellab_wifi_only">Sirf WiFi par download</string>
+    <string name="modellab_wifi_on">WiFi par hi download hoga</string>
+    <string name="modellab_wifi_off">Kisi bhi net par download hoga</string>
+    <string name="modellab_status_installed">Installed hai</string>
+    <string name="modellab_status_downloading">Download ho raha hai: %1$d%%</string>
+    <string name="modellab_status_paused">Ruka hua: %1$d%%</string>
+    <string name="modellab_status_available">Download ke liye hai</string>
+    <string name="modellab_no_installed">Koi model installed nahi</string>
+    <string name="modellab_no_available">Sab models installed hain</string>
+    <string name="onboard_work">Aap ka kaam kya hai?</string>
+    <string name="onboard_morning">Subah kitne baje uthte hain?</string>
+    <string name="onboard_apps">Pasandida apps kaun se hain?</string>
+    <string name="onboard_guest">Guest mode (bina naam ke)</string>
+    <string name="tile_modellab">Model Lab</string>
 </resources>
