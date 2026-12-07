@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.30 (v2.29 content + fixes, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.31 (v2.30 content + fixes, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -167,6 +167,20 @@
 # - Step 3 ki overlay cosmetic fixes (opaque panel + button row
 #   MATCH_PARENT) ka visual saboot step 60 ki shots (60-overlay.png,
 #   60b-takeover.png) mein hi milega, is ke liye alag step nahi hai.
+#
+# v2.31 changes (Step 5 — video copilot + shop copilot + din shuru/khatam):
+# - Steps 65-67 naye: Stage 3 ke items 55 (video copilot: ideas, draft,
+#   upload slot), 56 (shop copilot: summary, not-connected, shop draft),
+#   57 (din shuru/khatam: awaz se, briefing + apps, backup + kal ka
+#   schedule). Steps 01-64 bilkul wese hi hain.
+# - Taps aur greps dump wale all-caps text par hain ("DRAFT BANAO",
+#   "DIN KHATAM KARO") ya case-insensitive (grep -qi) — fix round
+#   10/11 wala sabak (Button default textAllCaps=true).
+# - Step 66/67 mein shop aur din sections fold ke neeche hain, is liye
+#   shot + dump se pehle swipe up hai (step 64 wala pattern).
+# - Header line 2 mein "v2.31" ke sath "v2.30", "v2.29", "v2.28",
+#   "v2.27" aur "v2.26" bhi rakhe hain, taake Step 2/3/4 test ke
+#   version anchors na tootein.
 #
 # v2.30 changes (Step 4 fix round 11 — SIRF SCRIPT, app code nahi):
 # - Steps 63/64: "Haan, banao" / "Nahi" / "Gaadi" / "Neend" case
@@ -3050,6 +3064,186 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesModes: all modes off"; then
   echo "MODE-OFF-OK: dobara dabane par mode band hua"
 else
   echo "MODE-OFF-FAIL: mode band hone ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 65 video copilot (Stage 3 item 55) =="
+# Plan 5.1 item 55: video copilot kholo, ideas dekho, draft banao.
+# Ideas RSS se aate hain (NewsEngine), hook cmd=copilot action=ideas.
+# Button dump mein ALL CAPS mein aata hai (textAllCaps), is liye tap
+# "DRAFT BANAO" par hai (fix round 10/11 wala sabak).
+hook_broadcast "--es cmd copilot --es action ideas"
+sleep 10
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesVideoCopilot" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesVideoCopilot: ideas="; then
+  echo "VIDEO-IDEAS-OK: video ideas mile"
+else
+  echo "VIDEO-IDEAS-FAIL: ideas ka log marker nahi mila"
+fi
+adb shell am start -n "$PKG/.CopilotActivity"
+sleep 3
+dismiss_anr
+shot 65-copilot
+dump_ui 65-copilot
+if grep -qi 'text="Video copilot"' "$SHOTS/65-copilot.xml" && grep -qi "Video idea" "$SHOTS/65-copilot.xml"; then
+  echo "VIDEO-SCREEN-OK: copilot screen par video ideas dikhe"
+else
+  echo "VIDEO-SCREEN-FAIL: video ideas dump mein nahi mile"
+fi
+tap_visible_text "DRAFT BANAO"
+sleep 4
+dismiss_anr
+shot 65b-draft
+dump_ui 65b-draft
+adb logcat -d 2>/dev/null | grep "RaeesVideoCopilot" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesVideoCopilot: draft bana"; then
+  echo "VIDEO-DRAFT-OK: script draft bana"
+else
+  echo "VIDEO-DRAFT-FAIL: draft ka log marker nahi mila"
+fi
+hook_broadcast "--es cmd copilot --es action slot"
+sleep 2
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesVideoCopilot: slot reminder"; then
+  echo "VIDEO-SLOT-OK: upload slot ki yaad dehani lagi"
+else
+  echo "VIDEO-SLOT-FAIL: slot reminder ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 66 shop copilot (Stage 3 item 56) =="
+# Plan 5.1 item 56: shop copilot kholo, summary dekho. Server par
+# orders ka endpoint nahi hai, is liye summary saaf kahe ke data
+# connect nahi hai, aur koi number invent na ho.
+hook_broadcast "--es cmd copilot --es action shop"
+sleep 4
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesShopCopilot" | tail -3
+if adb logcat -d 2>/dev/null | grep -q "RaeesShopCopilot: summary"; then
+  echo "SHOP-SUMMARY-OK: shop summary bani"
+else
+  echo "SHOP-SUMMARY-FAIL: summary ka log marker nahi mila"
+fi
+adb shell am start -n "$PKG/.CopilotActivity"
+sleep 3
+dismiss_anr
+# Shop section video section ke neeche hai, fold ke neeche — pehle
+# neeche scroll karo, phir shot + dump lo (step 64 wala pattern).
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+dismiss_anr
+shot 66-shop
+dump_ui 66-shop
+if grep -qi "Shop ka data connect nahi hai" "$SHOTS/66-shop.xml"; then
+  echo "SHOP-NOTCONNECTED-OK: summary saaf kehti hai data connect nahi hai"
+else
+  echo "SHOP-NOTCONNECTED-FAIL: not-connected text dump mein nahi mila"
+fi
+if grep -q "Total orders" "$SHOTS/66-shop.xml"; then
+  echo "SHOP-NOINVENT-FAIL: summary mein invent kiya hua number dikha"
+else
+  echo "SHOP-NOINVENT-OK: summary mein koi invent kiya hua number nahi"
+fi
+hook_broadcast "--es cmd copilot --es action shopdraft --es text 'Assalam o alaikum, order kab milega?'"
+sleep 3
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesShopCopilot: draft bana"; then
+  echo "SHOP-DRAFT-OK: customer message ka draft bana"
+else
+  echo "SHOP-DRAFT-FAIL: shop draft ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 67 din shuru/khatam (Stage 3 item 57) =="
+# Plan 5.1 item 57: "Din shuru karo" aur "Din khatam karo" kaho.
+# Din shuru par briefing aur apps khul jayein (seed routine
+# open:YouTube), din khatam par backup check aur kal ka schedule.
+# Pehle kal ka aik kaam awaz se banao (TodoStore parseReminder:
+# "kal subah 9 baje" kal 9 baje ka todo banta hai).
+hook_broadcast "--es cmd routine --es action seed --es trigger hour:7 --es actionText open:YouTube"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd text --es text 'kal subah 9 baje Ammi ko call karna hai'"
+sleep 5
+dismiss_anr
+hook_broadcast "--es cmd text --es text 'din shuru karo'"
+sleep 12
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesDayRoutines" | tail -5
+if adb logcat -d 2>/dev/null | grep -q "RaeesDayRoutines: din shuru"; then
+  echo "DAY-START-OK: din shuru chala (briefing + apps)"
+else
+  echo "DAY-START-FAIL: din shuru ka log marker nahi mila"
+fi
+FG67=$(foreground_activity)
+echo "DAY-START-FG: $FG67 (YouTube khula to EXTERNAL:com.google.android.youtube)"
+if adb logcat -d 2>/dev/null | grep -q "RaeesDayRoutines: app khola YouTube"; then
+  echo "DAY-START-APP-OK: routine app YouTube khuli"
+else
+  echo "DAY-START-APP-FAIL: routine app khulne ka log marker nahi mila"
+fi
+adb shell input keyevent 4
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+hook_broadcast "--es cmd day --es action end"
+sleep 5
+dismiss_anr
+adb logcat -d 2>/dev/null | grep "RaeesDayRoutines" | tail -5
+if adb logcat -d 2>/dev/null | grep -q "RaeesDayRoutines: din khatam"; then
+  echo "DAY-END-OK: din khatam chala (backup check + kal ka schedule)"
+else
+  echo "DAY-END-FAIL: din khatam ka log marker nahi mila"
+fi
+adb shell am start -n "$PKG/.CopilotActivity"
+sleep 3
+dismiss_anr
+# Din section sab se neeche hai — neeche scroll karo, phir
+# "Din khatam karo" dabao aur natija dekho.
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+dismiss_anr
+tap_visible_text "DIN KHATAM KARO" 2>/dev/null || scroll_tap_text "DIN KHATAM KARO"
+sleep 6
+dismiss_anr
+shot 67-day-end
+dump_ui 67-day-end
+if grep -qi "Kal ka schedule" "$SHOTS/67-day-end.xml" && grep -qi "ammi" "$SHOTS/67-day-end.xml"; then
+  echo "DAY-END-SCREEN-OK: kal ka schedule dikha (Ammi wala kaam)"
+else
+  echo "DAY-END-SCREEN-FAIL: kal ka schedule ya Ammi wala kaam dump mein nahi mila"
 fi
 adb shell input keyevent 4
 sleep 2
