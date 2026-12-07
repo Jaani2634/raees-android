@@ -74,7 +74,12 @@ object WifiHelper {
         val panel = Intent(Settings.Panel.ACTION_WIFI).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(panel)
+        // Step 7 fix round 1: panel ka handler na mile to crash ki
+        // bajaye saaf jawab do (run #138 mein alarm par aisa crash hua tha).
+        if (!IntentHelper.safeStart(context, panel)) {
+            narrator.failed("WiFi panel nahi khul saka")
+            return
+        }
         narrator.finished("WiFi panel khol diya, $name par tap karke connect karein")
     }
 
@@ -83,7 +88,11 @@ object WifiHelper {
         val intent = Intent(Settings.Panel.ACTION_WIFI).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        // Step 7 fix round 1: handler na mile to crash ki bajaye saaf jawab do.
+        if (!IntentHelper.safeStart(context, intent)) {
+            narrator.failed("WiFi settings nahi khul saki")
+            return
+        }
         narrator.finished("WiFi panel khol diya")
     }
 }

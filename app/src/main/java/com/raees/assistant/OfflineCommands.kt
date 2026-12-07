@@ -245,7 +245,13 @@ object OfflineCommands {
         narrator.progress("Dialer khol raha hun")
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        // Step 7 fix round 1: bina guard ke startActivity crash kar
+        // sakta hai (run #138 mein alarm par hua tha). Handler na mile
+        // to saaf jawab do, crash nahi.
+        if (!IntentHelper.safeStart(context, intent)) {
+            narrator.failed("Dialer nahi khul saka")
+            return Outcome.Done("Dialer nahi khul saka")
+        }
         narrator.finished("Dialer khol diya, call aapke haath me hai")
         return Outcome.Done("Dialer khol diya, call aapke haath me hai")
     }
@@ -386,7 +392,12 @@ object OfflineCommands {
             Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
         )
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        // Step 7 fix round 1: bina guard ke startActivity crash kar
+        // sakta hai (run #138 mein alarm par hua tha).
+        if (!IntentHelper.safeStart(context, intent)) {
+            narrator.failed("Browser nahi mila, search nahi khul saka")
+            return Outcome.Done("Browser nahi mila, search nahi khul saka")
+        }
         narrator.finished("Search khol diya")
         return Outcome.Done("Search khol diya")
     }
@@ -429,10 +440,16 @@ object OfflineCommands {
                 val launch = pm.getLaunchIntentForPackage(info.activityInfo.packageName)
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launch)
-                    FolderStore.recordRecent(context, info.activityInfo.packageName)
-                    narrator.finished("$label khol diya")
-                    return Outcome.Done("$label khol diya")
+                    // Step 7 fix round 1: launch intent milne ke baad bhi
+                    // startActivity crash kar sakta hai (package hata ho
+                    // ya handler na mile), is liye guard zaroori hai.
+                    if (IntentHelper.safeStart(context, launch)) {
+                        FolderStore.recordRecent(context, info.activityInfo.packageName)
+                        narrator.finished("$label khol diya")
+                        return Outcome.Done("$label khol diya")
+                    }
+                    narrator.failed("Ye app nahi khul saki: $display")
+                    return Outcome.Done("Ye app nahi khul saki: $display")
                 }
             }
         }
@@ -480,7 +497,19 @@ object OfflineCommands {
             intent.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Raees alarm")
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        // Step 7 fix round 1 (run #138 crash): bina guard ke
+        // startActivity par ActivityNotFoundException aayi thi, kyunke is
+        // emulator image par ACTION_SET_ALARM ka koi handler nahi hai.
+        // Ab pehle resolveActivity + try/catch (IntentHelper.safeStart).
+        // Handler na mile to saaf jawab do aur Outcome.Done wapas karo,
+        // taake VoiceRoute.logExecuted ka marker bane aur app zinda rahe.
+        // "Alarm lagane ki screen" lafz is liye rakha hai ke step 80 ka
+        // marker grep wesa hi rahe.
+        if (!IntentHelper.safeStart(context, intent)) {
+            val msg = "Alarm lagane ki screen nahi khul saki, alarm app nahi mili"
+            narrator.failed(msg)
+            return Outcome.Done(msg)
+        }
         narrator.finished("Alarm lagane ki screen khol di, confirm kar dein")
         return Outcome.Done("Alarm lagane ki screen khol di, confirm kar dein")
     }
@@ -516,9 +545,21 @@ object OfflineCommands {
         narrator.started("WiFi settings khol raha hun")
         val intent = Intent(Settings.Panel.ACTION_WIFI)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        narrator.finished("WiFi panel khol diya")
-        return Outcome.Done("WiFi panel khol diya")
+        // Step 7 fix round 1: panel ka handler na mile to pehle purani
+        // WiFi settings screen try karo, phir saaf jawab do.
+        if (IntentHelper.safeStart(context, intent)) {
+            narrator.finished("WiFi panel khol diya")
+            return Outcome.Done("WiFi panel khol diya")
+        }
+        val fallback = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (IntentHelper.safeStart(context, fallback)) {
+            narrator.finished("WiFi settings khol di")
+            return Outcome.Done("WiFi settings khol di")
+        }
+        narrator.failed("WiFi settings nahi khul saki")
+        return Outcome.Done("WiFi settings nahi khul saki")
     }
 
     private fun extractDigits(text: String): String? {

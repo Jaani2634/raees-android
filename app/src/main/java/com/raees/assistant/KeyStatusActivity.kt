@@ -84,7 +84,10 @@ class KeyStatusActivity : AppCompatActivity() {
         // paste karne ki jagah nahi). Button dashboard kholta hai.
         val dashBtn = Button(this).apply {
             text = getString(R.string.keystatus_dashboard)
-            textSize = 16f
+            // Step 7 fix round 1 (cosmetic, run #138): 16sp par all-caps
+            // text pill se bahar nikal raha tha. 14sp + poori chaudi
+            // button par text andar rehta hai.
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             background = HybridTheme.glassPanel(this@KeyStatusActivity, HybridTheme.CYAN)
             setTextColor(HybridTheme.CYAN)
@@ -101,7 +104,13 @@ class KeyStatusActivity : AppCompatActivity() {
             }
         }
         FontHelper.applyTo(dashBtn)
-        column.addView(dashBtn, buttonParams())
+        // Step 7 fix round 1 (cosmetic): WRAP_CONTENT par lamba all-caps
+        // text pill se bahar nikal raha tha, is liye ye button poori
+        // chaudi hai (TEST/RESET wale chhote buttons wese hi hain).
+        column.addView(dashBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
 
         loadRows()
     }

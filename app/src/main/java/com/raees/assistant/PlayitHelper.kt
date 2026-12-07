@@ -35,11 +35,13 @@ object PlayitHelper {
         val launch = pm.getLaunchIntentForPackage(PLAYIT_PACKAGE)
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(launch)
-            narrator.finished("Playit khol diya")
-        } else {
-            openPlayStore(context, narrator)
+            // Step 7 fix round 1: launch intent milne ke baad bhi guard zaroori hai.
+            if (IntentHelper.safeStart(context, launch)) {
+                narrator.finished("Playit khol diya")
+                return
+            }
         }
+        openPlayStore(context, narrator)
     }
 
     fun playInPlayit(context: Context, query: String, narrator: TaskNarrator) {
@@ -60,9 +62,12 @@ object PlayitHelper {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 if (intent.resolveActivity(context.packageManager) != null) {
-                    context.startActivity(intent)
-                    narrator.finished("Playit me chala diya: ${found.title}")
-                    return
+                    // Step 7 fix round 1: resolve ke baad bhi startActivity
+                    // try/catch ke baghair crash kar sakta hai.
+                    if (IntentHelper.safeStart(context, intent)) {
+                        narrator.finished("Playit me chala diya: ${found.title}")
+                        return
+                    }
                 }
             }
             narrator.progress("Wo file phone me nahi mili, Playit khol raha hun")
@@ -107,8 +112,12 @@ object PlayitHelper {
             Uri.parse("https://play.google.com/store/apps/details?id=$PLAYIT_PACKAGE")
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         if (intent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(intent)
-            narrator.finished("Play Store khol diya, Playit wahan se install karein")
+            // Step 7 fix round 1: resolve ke baad bhi guard zaroori hai.
+            if (IntentHelper.safeStart(context, intent)) {
+                narrator.finished("Play Store khol diya, Playit wahan se install karein")
+            } else {
+                narrator.failed("Play Store bhi nahi khul saka")
+            }
         } else {
             narrator.failed("Play Store bhi nahi khul saka")
         }
