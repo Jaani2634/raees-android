@@ -83,10 +83,18 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
      * to Raees khud halki greeting de (aik session mein aik dafa). */
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleGreetingShown = false
+    // Step 6 fix round 1: force ki hui greeting pending hai ya nahi.
+    // resetIdleTimer() is ko cancel na kare, warna forceIdleGreeting
+    // ka 500ms runnable kabhi fire nahi hota (run #129: onCreate mein
+    // force ke foran baad resetIdleTimer ne use hata kar 10 minute par
+    // post kar diya tha, is liye greeting dump mein kabhi nahi aayi).
+    private var idleGreetingForced = false
     private val idleGreetingRunnable = Runnable {
+        idleGreetingForced = false
         if (!idleGreetingShown && !isFinishing) {
             idleGreetingShown = true
             val greeting = idleGreetingText()
+            Log.d("RaeesIdle", "greeting shown")
             addChatMessage("RAEES", greeting)
             speak(greeting)
         }
@@ -1391,6 +1399,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
     /** Step 5: idle timer dobara shuru karo (greeting aik dafa hi). */
     private fun resetIdleTimer() {
+        // Step 6 fix round 1: force ki hui greeting pending ho to us ko
+        // rehne do, cancel mat karo. Ye onCreate/onResume se bhi chalta
+        // hai, is liye force ke foran baad bhi timer use nahi hatayega.
+        if (idleGreetingForced) return
         idleHandler.removeCallbacks(idleGreetingRunnable)
         if (!idleGreetingShown) {
             idleHandler.postDelayed(idleGreetingRunnable, 10 * 60 * 1000L)
@@ -1435,6 +1447,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     /** Step 6 (v0.1.9): idle greeting fori dikhao (test hook ke liye). */
     private fun forceIdleGreeting() {
         idleGreetingShown = false
+        idleGreetingForced = true
         idleHandler.removeCallbacks(idleGreetingRunnable)
         idleHandler.postDelayed(idleGreetingRunnable, 500)
         Log.d("RaeesIdle", "greeting forced")

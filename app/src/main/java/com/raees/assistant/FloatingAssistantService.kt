@@ -127,6 +127,11 @@ class FloatingAssistantService : Service() {
         floatButton = null
         panelOpen = false
         instance = null
+        // Step 6 fix round 1: service band ho to "closed" log karo, taake
+        // test script ko pata chale. stop() sirf stopService karta hai,
+        // closePanel tabhi chalta hai jab panel khula ho, is liye stop
+        // broadcast ke baad "closed" marker kabhi nahi aata tha.
+        Log.d(TAG, "closed")
         super.onDestroy()
     }
 
@@ -281,6 +286,18 @@ class FloatingAssistantService : Service() {
                 dp(56)
             )
         )
+        // Step 6 fix round 1: Bolo button ka asal markaz log karo, taake
+        // test script overlay par sahi jagah tap kar sake. Panel
+        // TYPE_APPLICATION_OVERLAY hai, is liye is ki position dump se
+        // nahi milti; button ka markaz run #129 mein (926, 655) napa gaya
+        // tha, jabke layout ke hisaab se (926, 526) banta tha — status
+        // bar offset ki wajah se ~129px neeche hai. Script ye log parh
+        // kar sahi coordinates par tap karega.
+        speakBtn.post {
+            val loc = IntArray(2)
+            speakBtn.getLocationOnScreen(loc)
+            Log.d(TAG, "bolo center x=${loc[0] + speakBtn.width / 2} y=${loc[1] + speakBtn.height / 2}")
+        }
         val closeBtn = Button(this).apply {
             text = getString(R.string.floating_close)
             textSize = 16f
