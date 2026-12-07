@@ -64,6 +64,17 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <!-- Step 7 fix round 1: resolveActivity ke liye, warna Android
+             11+ par in intents ka handler nahi milta (null aata hai). -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.panel.action.WIFI" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIFI_SETTINGS" />
+        </intent>
         <!-- Android 11+ package visibility: YouTube aur Playit ko dekhne ke liye. -->
         <package android:name="com.google.android.youtube" />
         <package android:name="com.playit.videoplayer" />
