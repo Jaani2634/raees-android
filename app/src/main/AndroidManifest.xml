@@ -140,6 +140,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 5 (v0.1.9): video copilot, shop copilot, din shuru/khatam, sirf launcher tile se khulta hai. -->
+        <activity
+            android:name=".CopilotActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Raees Launcher: poora home screen, Jarvis wala. -->
         <activity
             android:name=".LauncherActivity"
