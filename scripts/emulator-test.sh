@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.36 (v2.35 content + Step 7: voice-first pass, KeyStatus, Reset API, backup nayi tables, steps 73-85; v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.37 (v2.36 content + Step 7 fix round 1: alarm guard, step 80 shot/dump, step 85 crash dialog dismiss, KeyStatus dashboard button; v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,18 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.37 changes (Step 7 fix round 1 — app code + script):
+# - Step 80: alarm command ke baad shot 80-voice-alarm + dump bhi liye
+#   jate hain (run #138 mein is step ki koi screenshot nahi thi, is
+#   liye crash ka screen saboot nahi mila tha). Marker grep wesa hi
+#   hai; setAlarm ka failure jawab bhi "Alarm lagane ki screen" se
+#   shuru hota hai, is liye marker tab bhi banta hai jab alarm app na ho.
+# - Step 85: HUD dump se pehle crash dialog ho ("Raees pichli dafa
+#   band ho gayi thi") to REHNE DEIN daba kar band karo aur dobara
+#   dump lo, taake purana dialog HUD check na kharab kare. Dialog ka
+#   saboot GUI-CRASHDIALOG-DISMISSED marker + 85-gui-hud-dialog.xml
+#   copy mein rehta hai.
 #
 # v2.35 changes (Step 6 fix round 2 — app code + script):
 # - Step 69: idle greeting ab MainActivity mein heardText mein bhi dikhti
@@ -3828,6 +3840,12 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesVoiceRoute: command done: Alarm lag
 else
   echo "VOICE-EXECUTION-FAIL: alarm execute ka log marker nahi mila"
 fi
+# Step 7 fix round 1 (v2.37): is step ki shot + dump bhi lo (run #138
+# mein nahi thi), aur asal spoken line log mein dikhao taake pata chale
+# ke alarm khula ya "alarm app nahi mili" wala jawab aaya.
+shot 80-voice-alarm
+dump_ui 80-voice-alarm
+adb logcat -d 2>/dev/null | grep "RaeesVoiceRoute: command done" | tail -2 || true
 adb shell input keyevent 4
 sleep 2
 dismiss_anr
@@ -3999,6 +4017,18 @@ adb shell am start -n "$PKG/.MainActivity"
 sleep 4
 dismiss_anr
 dump_ui 85-gui-hud
+# Step 7 fix round 1 (v2.37): pichle crash ka dialog ho to HUD ko dhak
+# deta hai (run #138 mein item 123 isi liye FAIL hua tha). Dialog ho to
+# REHNE DEIN daba kar band karo aur dobara dump lo. Dialog ka saboot
+# marker + 85-gui-hud-dialog.xml copy mein rehta hai.
+if grep -qi "Raees pichli dafa band ho gayi thi" "$SHOTS/85-gui-hud.xml"; then
+  cp "$SHOTS/85-gui-hud.xml" "$SHOTS/85-gui-hud-dialog.xml" || true
+  echo "GUI-CRASHDIALOG-DISMISSED: pichle crash ka dialog tha, REHNE DEIN daba kar band kiya"
+  tap_visible_text "REHNE DEIN" || true
+  sleep 2
+  dismiss_anr
+  dump_ui 85-gui-hud
+fi
 if grep -qi "Aawaz" "$SHOTS/85-gui-hud.xml" && grep -qi "Yaadein" "$SHOTS/85-gui-hud.xml"; then
   echo "GUI-HUD-OK: HUD 6 words (123)"
 else
