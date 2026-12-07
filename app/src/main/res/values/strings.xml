@@ -378,6 +378,14 @@
     <string name="modellab_wifi_off">Kisi bhi net par download hoga</string>
     <string name="modellab_status_installed">Installed hai</string>
     <string name="modellab_status_downloading">Download ho raha hai: %1$d%%</string>
+    <!-- Step 7 (v0.1.9): KeyStatus screen -->
+    <string name="keystatus_title">Keys ki status</string>
+    <string name="keystatus_test">Test</string>
+    <string name="keystatus_reset">Reset</string>
+    <string name="keystatus_dashboard">Dashboard mein key paste karein</string>
+    <string name="keystatus_ok">Theek hai</string>
+    <string name="keystatus_missing">Nahi hai</string>
+    <string name="keystatus_testmode">Test mode: server se rabta nahi, demo data</string>
     <string name="modellab_status_paused">Ruka hua: %1$d%%</string>
     <string name="modellab_status_available">Download ke liye hai</string>
     <string name="modellab_no_installed">Koi model installed nahi</string>
