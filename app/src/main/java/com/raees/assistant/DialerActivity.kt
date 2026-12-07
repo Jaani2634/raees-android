@@ -370,9 +370,14 @@ class DialerActivity : AppCompatActivity() {
                     CallLog.Calls.TYPE
                 ),
                 null, null,
-                CallLog.Calls.DATE + " DESC LIMIT 10"
+                // Step 7 (v0.1.9): sortOrder mein LIMIT nahi chalta,
+                // provider "Invalid token LIMIT" se fail hota tha (run
+                // #113 se). Sirf DATE DESC sort karo, pehle 10 rows
+                // neeche loop mein lo.
+                CallLog.Calls.DATE + " DESC"
             )
             while (cursor != null && cursor.moveToNext()) {
+                if (out.size >= 10) break
                 val num = cursor.getString(0).orEmpty()
                 val name = cursor.getString(1).orEmpty()
                 val date = cursor.getLong(2)
@@ -462,9 +467,12 @@ class DialerActivity : AppCompatActivity() {
                 ),
                 ContactsContract.CommonDataKinds.Phone.HAS_PHONE_NUMBER + " = 1",
                 null,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC LIMIT 10"
+                // Step 7 (v0.1.9): sortOrder mein LIMIT nahi chalta
+                // (recent calls wala hi bug). Pehle 10 neeche loop mein lo.
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
             )
             while (cursor != null && cursor.moveToNext()) {
+                if (out.size >= 10) break
                 val name = cursor.getString(0).orEmpty()
                 val num = cursor.getString(1).orEmpty()
                 if (name.isNotBlank() && num.isNotBlank()) out.add(name to num)

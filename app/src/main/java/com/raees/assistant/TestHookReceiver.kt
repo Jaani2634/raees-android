@@ -62,6 +62,21 @@ import android.util.Log
  *                               -> onboarding flow chalao, 5 sawal
  *                                 ke jawab save karo aur 6 starter
  *                                 routines banao (item 59).
+ *   cmd=voiceroute, action=route|state|offline|whisper,
+ *     text=..., online=true|false, groq=true|false, state=...
+ *                               -> Step 7: voice route ka faisla log
+ *                                 karo (route), aik feedback state
+ *                                 dikhao (state: LISTENING/THINKING/
+ *                                 EXECUTING), offline fallback check
+ *                                 karo (offline), Whisper available
+ *                                 hai ya nahi batayo (whisper).
+ *                                 Items 109-113.
+ *   cmd=keystatus, action=open|delete, kind=..., test_mode=true|false
+ *                               -> Step 7: KeyStatus screen kholo
+ *                                 (test mode mein demo rows, warna
+ *                                 live server), ya aik key ka delete
+ *                                 confirm kholo (auto_delete_kind).
+ *                                 Items 114, 115, 118, 120, 121.
  *
  * Safe kyun hai:
  * - Sirf debug builds mein kaam karta hai (BuildConfig.DEBUG check).
@@ -114,6 +129,7 @@ class TestHookReceiver : BroadcastReceiver() {
                         "LISTENING" -> HudState.LISTENING
                         "THINKING" -> HudState.THINKING
                         "SPEAKING" -> HudState.SPEAKING
+                        "EXECUTING" -> HudState.EXECUTING
                         else -> HudState.STANDBY
                     }
                     Log.d(TAG, "hud via hook -> $state")
@@ -385,6 +401,63 @@ class TestHookReceiver : BroadcastReceiver() {
                     OnboardingFlow.applyAnswers(context, answers) { made ->
                         Log.d(TAG, "onboard done routines=$made")
                     }
+                }
+                "voiceroute" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val text = intent.getStringExtra("text").orEmpty()
+                    Log.d(TAG, "voiceroute hook: action=$action")
+                    when (action) {
+                        "route" -> {
+                            val online = intent.getBooleanExtra("online", true)
+                            val groq = intent.getBooleanExtra("groq", false)
+                            val voskUsable = try {
+                                VoskHelper(context).isVoskUsable()
+                            } catch (e: Exception) {
+                                false
+                            }
+                            val google = VoiceRoute.isGoogleAvailable(context)
+                            val route = VoiceRoute.logRoute(online, voskUsable, google, groq, text)
+                            Log.d(TAG, "voiceroute route=$route")
+                        }
+                        "state" -> {
+                            val stateName = intent.getStringExtra("state").orEmpty()
+                            val state = when (stateName.uppercase()) {
+                                "LISTENING" -> HudState.LISTENING
+                                "THINKING" -> HudState.THINKING
+                                "SPEAKING" -> HudState.SPEAKING
+                                "EXECUTING" -> HudState.EXECUTING
+                                else -> HudState.STANDBY
+                            }
+                            openMain(context)
+                            VoiceRoute.publish(state)
+                            Log.d(TAG, "voiceroute state=$state")
+                        }
+                        "offline" -> {
+                            val route = VoiceRoute.chooseRoute(false, false, false, false)
+                            Log.d(TAG, "voiceroute offline route=$route")
+                            Log.d("RaeesVoiceRoute", "offline fallback: ${VoiceRoute.offlineMessage()}")
+                        }
+                        "whisper" -> {
+                            VoiceRoute.whisperCheck(context) { available, message ->
+                                Log.d(TAG, "voiceroute whisper available=$available msg=$message")
+                            }
+                        }
+                        else -> Log.d(TAG, "voiceroute unknown action=$action")
+                    }
+                }
+                "keystatus" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val testMode = intent.getBooleanExtra("test_mode", true)
+                    Log.d(TAG, "keystatus hook: action=$action kind=$kind test_mode=$testMode")
+                    val i = Intent(context, KeyStatusActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        putExtra("test_mode", testMode)
+                        if (action == "delete" && kind.isNotBlank()) {
+                            putExtra("auto_delete_kind", kind)
+                        }
+                    }
+                    context.startActivity(i)
                 }
                 else -> Log.d(TAG, "unknown cmd=$cmd, ignoring")
             }

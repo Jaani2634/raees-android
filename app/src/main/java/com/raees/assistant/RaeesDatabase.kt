@@ -524,6 +524,9 @@ interface CallRecordDao {
     @Query("SELECT * FROM call_records WHERE id = :id LIMIT 1")
     fun byId(id: Long): CallRecordEntity?
 
+    @Query("SELECT * FROM call_records WHERE number = :number AND time = :time LIMIT 1")
+    fun byNumberTime(number: String, time: Long): CallRecordEntity?
+
     @Query("SELECT COUNT(*) FROM call_records WHERE direction = 'missed' AND time >= :since")
     fun missedCountSince(since: Long): Int
 }
@@ -590,6 +593,13 @@ interface RoutineSuggestionDao {
     @Query("SELECT * FROM routine_suggestions WHERE status = 'pending' ORDER BY confidence DESC")
     fun pending(): List<RoutineSuggestionEntity>
 
+    // Step 7 (v0.1.9): backup/restore ke liye poori list aur dedupe.
+    @Query("SELECT * FROM routine_suggestions ORDER BY suggestedOn DESC")
+    fun all(): List<RoutineSuggestionEntity>
+
+    @Query("SELECT * FROM routine_suggestions WHERE clusterId = :clusterId AND text = :text LIMIT 1")
+    fun byClusterText(clusterId: Long, text: String): RoutineSuggestionEntity?
+
     @Query("SELECT * FROM routine_suggestions WHERE clusterId = :clusterId ORDER BY suggestedOn DESC")
     fun byCluster(clusterId: Long): List<RoutineSuggestionEntity>
 
@@ -647,6 +657,10 @@ interface CopilotDraftDao {
 
     @Query("SELECT * FROM copilot_drafts WHERE kind = :kind ORDER BY created DESC")
     fun byKind(kind: String): List<CopilotDraftEntity>
+
+    // Step 7 (v0.1.9): restore mein dobara wahi draft na bane.
+    @Query("SELECT * FROM copilot_drafts WHERE kind = :kind AND text = :text LIMIT 1")
+    fun byKindText(kind: String, text: String): CopilotDraftEntity?
 
     @Query("SELECT * FROM copilot_drafts ORDER BY created DESC LIMIT :limit")
     fun recent(limit: Int): List<CopilotDraftEntity>

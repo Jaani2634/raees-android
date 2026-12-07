@@ -176,12 +176,21 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
     }
 
-    /** Stage 2: background se aane wali HUD state reactor par dikhao. */
+    /** Stage 2: background se aane wali HUD state reactor par dikhao.
+     * Step 7 (v0.1.9): teen feedback states ka Urdu label bhi status
+     * par dikhao (Sun raha hun / Samajh gaya / Kar raha hun). Sirf
+     * in teen states par statusText badalta hai, baqi states ka text
+     * wesa hi rehta hai jesa showStatus ya speak ne lagaya tha. */
     private val hudStateListener = HudStateBus.Listener { state ->
         Log.d("RaeesHud", "HUD state: $state")
         runOnUiThread {
             try {
                 binding.reactor.setHudState(state)
+                when (state) {
+                    HudState.LISTENING, HudState.THINKING, HudState.EXECUTING ->
+                        binding.statusText.text = VoiceRoute.stateText(state)
+                    else -> { }
+                }
             } catch (e: Exception) {
             }
         }
@@ -253,6 +262,18 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
         }
         vosk = VoskHelper(this)
+        // Step 7 (v0.1.9): Groq key ki status aik dafa parho, taake
+        // voice route ko pata chale ke Whisper rasta chalega ya nahi.
+        // Token na ho to skip; fail ho to khamoshi se offline rasta
+        // chale, app ko kuch nahi hota.
+        if (TokenStore.hasToken(this)) {
+            KeyStatus.fetch(this) { rows ->
+                if (rows != null) {
+                    VoiceRoute.groqConfiguredCached = rows.any { it.kind == "groq" && it.configured }
+                    Log.d("RaeesVoiceRoute", "groq configured=${VoiceRoute.groqConfiguredCached}")
+                }
+            }
+        }
         // v0.1.8 Step 6: SMS OTP sunna shuru karo (User Consent API).
         // OTP aane par system dialog aayega, user Allow kare to hi OTP
         // parha jayega. Consent 5 minute ka hota hai, is liye onResume
@@ -836,25 +857,60 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.reactor.setState(ReactorView.ReactorState.LISTENING)
         binding.waveform.setActive(true)
         binding.statusText.text = getString(R.string.status_listening)
+        // Step 7 (v0.1.9): aik saaf rasta, VoiceRoute.chooseRoute se.
         // Offline pehle: Vosk model ho to usi se suno, slow data par Google
         // STT ghalat sunta hai. Google sirf fallback hai, jab model na ho.
         // Fix round 6: isVoskUsable() — x86_64 emulator par Vosk native
         // load SIGILL se process maarta hai, is liye wahan Vosk rasta
         // bilkul na lo; online ho to Google STT, offline ho to message.
         // Asal phone (arm64) par rasta wese hi Vosk hai.
-        Log.d("RaeesCoreTap", "startVoiceSession: modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline")
-        if (vosk?.isVoskUsable() == true) {
-            Log.d("RaeesCoreTap", "startVoiceSession: Vosk rasta")
-            startVoskListening()
-        } else if (isOnline && SpeechRecognizer.isRecognitionAvailable(this)) {
-            startGoogleListening()
-        } else if (!isOnline) {
-            showStatus(getString(R.string.no_model), ReactorView.ReactorState.IDLE)
-            listening = false
-            binding.waveform.setActive(false)
-        } else {
-            startGoogleListening()
+        // Groq key ho to poori baat Whisper se (server /api/transcribe).
+        val route = VoiceRoute.chooseRoute(
+            isOnline,
+            vosk?.isVoskUsable() == true,
+            VoiceRoute.isGoogleAvailable(this),
+            VoiceRoute.groqConfiguredCached
+        )
+        Log.d("RaeesCoreTap", "startVoiceSession: route=$route modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline")
+        when (route) {
+            VoiceRoute.Route.VOSK -> {
+                Log.d("RaeesCoreTap", "startVoiceSession: Vosk rasta")
+                startVoskListening()
+            }
+            VoiceRoute.Route.WHISPER_SERVER -> {
+                Log.d("RaeesCoreTap", "startVoiceSession: Groq Whisper rasta")
+                startWhisperListening()
+            }
+            VoiceRoute.Route.GOOGLE -> startGoogleListening()
+            VoiceRoute.Route.OFFLINE_TEXT -> {
+                showStatus(
+                    if (!isOnline) VoiceRoute.offlineMessage() else VoiceRoute.noRouteMessage(),
+                    ReactorView.ReactorState.IDLE
+                )
+                listening = false
+                binding.waveform.setActive(false)
+            }
         }
+    }
+
+    /** Groq Whisper se suno: record karo, server transcribe kare,
+     * text mile to wahi voice rasta chale jo mic/type se chalta hai. */
+    private fun startWhisperListening() {
+        VoiceRoute.listenWhisperServer(this,
+            onFinal = { text ->
+                runOnUiThread {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    if (text.isNotBlank()) handleVoiceText(text)
+                }
+            },
+            onError = { msg ->
+                runOnUiThread {
+                    listening = false
+                    binding.waveform.setActive(false)
+                    showStatus(msg, ReactorView.ReactorState.IDLE)
+                }
+            })
     }
 
     private fun startGoogleListening() {
@@ -1149,8 +1205,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
         val outcome = if (route is IntentRouter.Route.FastCommand) route.outcome
             else OfflineCommands.Outcome.NotACommand
+        // Step 7 (v0.1.9): ab asal kaam ho raha hai — "Kar raha hun".
+        VoiceRoute.publish(HudState.EXECUTING)
         when (outcome) {
             is OfflineCommands.Outcome.Done -> {
+                VoiceRoute.logExecuted(outcome.spoken)
                 addChatMessage("RAEES", outcome.spoken)
                 MemoryRepository.saveChat(this, "RAEES", outcome.spoken, EmotionEngine.detect(outcome.spoken).tag)
                 SessionManager.recordTurn(this, text, outcome.spoken)

@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit
  * encrypted store me hi rehta hai.
  * v0.1.8 Step 7 se Stage 2 ka data bhi save hota hai: rules, routines,
  * todos, embedding model status. OTP/password kabhi backup mein nahi.
+ * v0.1.9 Step 7 se Stage 3 ki tables bhi save hoti hain: call_records,
+ * routine_clusters, routine_suggestions, modes, copilot_drafts,
+ * model_downloads (sirf status, model files nahi).
  * User khud file banata hai (Downloads) aur khud restore karta hai.
  */
 object BackupHelper {
@@ -112,6 +115,79 @@ object BackupHelper {
         embStatus.put("model_bytes", EmbeddingHelper.modelFile(context).length())
         embStatus.put("tokenizer_bytes", EmbeddingHelper.tokenizerFile(context).length())
         json.put("embedding_status", embStatus)
+        // Step 7 (v0.1.9): Stage 3 ki nayi tables — calls, routine
+        // clusters/suggestions, modes, copilot drafts, model
+        // downloads. DB version 7 wesi hi hai, tables MIGRATION_6_7
+        // se pehle se maujood hain. Khaali hon to bhi keys likhi
+        // jati hain, taake step 20 ka check keys dekh sake.
+        val callsArr = JSONArray()
+        for (rec in runDb({ RaeesDatabase.get(context).callRecordDao().recent(200) }, emptyList())) {
+            val o = JSONObject()
+            o.put("number", rec.number)
+            o.put("name", rec.name)
+            o.put("direction", rec.direction)
+            o.put("time", rec.time)
+            o.put("durationSec", rec.durationSec)
+            o.put("summary", rec.summary)
+            callsArr.put(o)
+        }
+        json.put("call_records", callsArr)
+        val clustersArr = JSONArray()
+        for (cluster in runDb({ RaeesDatabase.get(context).routineClusterDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("id", cluster.id)
+            o.put("kind", cluster.kind)
+            o.put("centerJson", cluster.centerJson)
+            o.put("membersCount", cluster.membersCount)
+            o.put("confidence", cluster.confidence.toDouble())
+            o.put("created", cluster.created)
+            clustersArr.put(o)
+        }
+        json.put("routine_clusters", clustersArr)
+        val suggArr = JSONArray()
+        for (sugg in runDb({ RaeesDatabase.get(context).routineSuggestionDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("clusterId", sugg.clusterId)
+            o.put("text", sugg.text)
+            o.put("confidence", sugg.confidence.toDouble())
+            o.put("suggestedOn", sugg.suggestedOn)
+            o.put("status", sugg.status)
+            o.put("decidedOn", sugg.decidedOn)
+            suggArr.put(o)
+        }
+        json.put("routine_suggestions", suggArr)
+        val modesArr = JSONArray()
+        for (mode in runDb({ RaeesDatabase.get(context).modeDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("name", mode.name)
+            o.put("settingsJson", mode.settingsJson)
+            o.put("enabled", mode.enabled)
+            modesArr.put(o)
+        }
+        json.put("modes", modesArr)
+        val draftsArr = JSONArray()
+        for (draft in runDb({ RaeesDatabase.get(context).copilotDraftDao().recent(200) }, emptyList())) {
+            val o = JSONObject()
+            o.put("kind", draft.kind)
+            o.put("text", draft.text)
+            o.put("created", draft.created)
+            o.put("status", draft.status)
+            draftsArr.put(o)
+        }
+        json.put("copilot_drafts", draftsArr)
+        val downloadsArr = JSONArray()
+        for (dl in runDb({ RaeesDatabase.get(context).modelDownloadDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("modelName", dl.modelName)
+            o.put("kind", dl.kind)
+            o.put("url", dl.url)
+            o.put("sizeBytes", dl.sizeBytes)
+            o.put("downloadedBytes", dl.downloadedBytes)
+            o.put("status", dl.status)
+            o.put("sha256", dl.sha256)
+            downloadsArr.put(o)
+        }
+        json.put("model_downloads", downloadsArr)
         return json
     }
 
@@ -180,6 +256,152 @@ object BackupHelper {
                                     context, text,
                                     o.optLong("dueTime", 0L), "backup"
                                 ) { _, _ -> }
+                            }
+                        }
+                    }
+                    // Step 7 (v0.1.9): Stage 3 ki tables wapas lao.
+                    // Dedupe hai, dobara restore se dobara rows nahi
+                    // banti. Suggestions ke clusterId restore ke naye
+                    // ids se map hote hain (purane ids dobara nahi
+                    // milte). Model files restore nahi hoti, sirf
+                    // download status (Model Lab se dobara download).
+                    val db = RaeesDatabase.get(context)
+                    if (json.has("call_records")) {
+                        val arr = json.optJSONArray("call_records") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val number = o.optString("number", "")
+                            val time = o.optLong("time", 0L)
+                            if (number.isBlank() || time == 0L) continue
+                            if (db.callRecordDao().byNumberTime(number, time) == null) {
+                                db.callRecordDao().insert(
+                                    CallRecordEntity(
+                                        number = number,
+                                        name = o.optString("name", ""),
+                                        direction = o.optString("direction", ""),
+                                        time = time,
+                                        durationSec = o.optLong("durationSec", 0L),
+                                        summary = o.optString("summary", "")
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    val clusterIdMap = HashMap<Long, Long>()
+                    if (json.has("routine_clusters")) {
+                        val arr = json.optJSONArray("routine_clusters") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val kind = o.optString("kind", "")
+                            val centerJson = o.optString("centerJson", "")
+                            if (kind.isBlank()) continue
+                            val existing = db.routineClusterDao().byKindCenter(kind, centerJson)
+                            if (existing != null) {
+                                clusterIdMap[o.optLong("id", 0L)] = existing.id
+                            } else {
+                                val newId = db.routineClusterDao().insert(
+                                    RoutineClusterEntity(
+                                        kind = kind,
+                                        centerJson = centerJson,
+                                        membersCount = o.optInt("membersCount", 0),
+                                        confidence = o.optDouble("confidence", 0.0).toFloat(),
+                                        created = o.optLong("created", 0L)
+                                    )
+                                )
+                                clusterIdMap[o.optLong("id", 0L)] = newId
+                            }
+                        }
+                    }
+                    if (json.has("routine_suggestions")) {
+                        val arr = json.optJSONArray("routine_suggestions") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val text = o.optString("text", "")
+                            if (text.isBlank()) continue
+                            val clusterId = clusterIdMap[o.optLong("clusterId", 0L)] ?: continue
+                            if (db.routineSuggestionDao().byClusterText(clusterId, text) == null) {
+                                db.routineSuggestionDao().insert(
+                                    RoutineSuggestionEntity(
+                                        clusterId = clusterId,
+                                        text = text,
+                                        confidence = o.optDouble("confidence", 0.0).toFloat(),
+                                        suggestedOn = o.optLong("suggestedOn", 0L),
+                                        status = o.optString("status", "pending"),
+                                        decidedOn = o.optLong("decidedOn", 0L)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("modes")) {
+                        val arr = json.optJSONArray("modes") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val name = o.optString("name", "")
+                            if (name.isBlank()) continue
+                            val existing = db.modeDao().byName(name)
+                            if (existing != null) {
+                                db.modeDao().update(existing.copy(settingsJson = o.optString("settingsJson", existing.settingsJson), enabled = o.optBoolean("enabled", existing.enabled)))
+                            } else {
+                                db.modeDao().insert(
+                                    ModeEntity(
+                                        name = name,
+                                        settingsJson = o.optString("settingsJson", "{}"),
+                                        enabled = o.optBoolean("enabled", false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("copilot_drafts")) {
+                        val arr = json.optJSONArray("copilot_drafts") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val kind = o.optString("kind", "")
+                            val text = o.optString("text", "")
+                            if (kind.isBlank() || text.isBlank()) continue
+                            if (db.copilotDraftDao().byKindText(kind, text) == null) {
+                                db.copilotDraftDao().insert(
+                                    CopilotDraftEntity(
+                                        kind = kind,
+                                        text = text,
+                                        created = o.optLong("created", 0L),
+                                        status = o.optString("status", "draft")
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("model_downloads")) {
+                        val arr = json.optJSONArray("model_downloads") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val modelName = o.optString("modelName", "")
+                            if (modelName.isBlank()) continue
+                            val existing = db.modelDownloadDao().byModel(modelName)
+                            if (existing != null) {
+                                db.modelDownloadDao().update(
+                                    existing.copy(
+                                        kind = o.optString("kind", existing.kind),
+                                        url = o.optString("url", existing.url),
+                                        sizeBytes = o.optLong("sizeBytes", existing.sizeBytes),
+                                        downloadedBytes = o.optLong("downloadedBytes", existing.downloadedBytes),
+                                        status = o.optString("status", existing.status),
+                                        sha256 = o.optString("sha256", existing.sha256)
+                                    )
+                                )
+                            } else {
+                                db.modelDownloadDao().insert(
+                                    ModelDownloadEntity(
+                                        modelName = modelName,
+                                        kind = o.optString("kind", ""),
+                                        url = o.optString("url", ""),
+                                        sizeBytes = o.optLong("sizeBytes", 0L),
+                                        downloadedBytes = o.optLong("downloadedBytes", 0L),
+                                        status = o.optString("status", "available"),
+                                        sha256 = o.optString("sha256", "")
+                                    )
+                                )
                             }
                         }
                     }

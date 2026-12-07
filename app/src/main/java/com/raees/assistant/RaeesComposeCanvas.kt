@@ -31,13 +31,16 @@ import kotlin.random.Random
  * ye Compose wala HUD un ka naya design engine hai.
  */
 enum class HudState {
-    IDLE, LISTENING, SPEAKING, THINKING, STANDBY;
+    IDLE, LISTENING, SPEAKING, THINKING, STANDBY, EXECUTING;
 
-    /** ReactorView ke ReactorState se map (STANDBY aur IDLE ek hi halat hain). */
+    /** ReactorView ke ReactorState se map (STANDBY aur IDLE ek hi halat hain).
+     * Step 7 (v0.1.9): EXECUTING ("Kar raha hun") ReactorView mein
+     * THINKING jesa dikhta hai, kyunke ReactorState mein EXECUTING
+     * nahi hai. */
     fun toReactorState(): ReactorView.ReactorState = when (this) {
         IDLE, STANDBY -> ReactorView.ReactorState.IDLE
         LISTENING -> ReactorView.ReactorState.LISTENING
-        THINKING -> ReactorView.ReactorState.THINKING
+        THINKING, EXECUTING -> ReactorView.ReactorState.THINKING
         SPEAKING -> ReactorView.ReactorState.SPEAKING
     }
 
@@ -58,6 +61,7 @@ private fun styleFor(state: HudState): HudStyle = when (state) {
     HudState.LISTENING -> HudStyle(1.6f, Color(0xFFFFB300), Color(0xFF00E5FF), 0.55f)
     HudState.SPEAKING -> HudStyle(0.9f, Color(0xFF00E5FF), Color(0xFF22E584), 0.95f)
     HudState.THINKING -> HudStyle(2.4f, Color(0xFF7DD3FC), Color(0xFF00E5FF), 0.35f)
+    HudState.EXECUTING -> HudStyle(2.0f, Color(0xFFFFB300), Color(0xFF22E584), 0.7f)
 }
 
 @Composable
