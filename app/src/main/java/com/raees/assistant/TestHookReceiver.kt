@@ -45,6 +45,23 @@ import android.util.Log
  *   cmd=callagent, action=start|stop|takeover|text, name=...,
  *     number=..., text=... -> CallAgent prototype chalao ya caller
  *                                 ki line simulate karo (item 52).
+ *   cmd=floating, action=start|stop
+ *                               -> floating overlay button dikhao ya
+ *                                 band karo (item 47).
+ *   cmd=boot                    -> boot animation dobara dikhao
+ *                                 (item 48).
+ *   cmd=idle                    -> idle greeting fori dikhao
+ *                                 (item 48).
+ *   cmd=hudmodules              -> HUD modules refresh karo
+ *                                 (item 49).
+ *   cmd=modellab, action=open|benchmark|download, id=...
+ *                               -> model lab kholo, benchmark chalao
+ *                                 ya download shuru karo (item 50).
+ *   cmd=onboard, name=..., lang=..., work=..., morning=...,
+ *     apps=..., guest=true|false
+ *                               -> onboarding flow chalao, 5 sawal
+ *                                 ke jawab save karo aur 6 starter
+ *                                 routines banao (item 59).
  *
  * Safe kyun hai:
  * - Sirf debug builds mein kaam karta hai (BuildConfig.DEBUG check).
@@ -299,6 +316,76 @@ class TestHookReceiver : BroadcastReceiver() {
                         else -> Log.d(TAG, "callagent unknown action=$action")
                     }
                 }
+                "floating" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    Log.d(TAG, "floating hook: action=$action")
+                    when (action) {
+                        "start" -> {
+                            val ok = FloatingAssistantService.start(context)
+                            Log.d(TAG, "floating start ok=$ok")
+                        }
+                        "stop" -> {
+                            FloatingAssistantService.stop(context)
+                            Log.d(TAG, "floating stop")
+                        }
+                        else -> Log.d(TAG, "floating unknown action=$action")
+                    }
+                }
+                "boot" -> {
+                    Log.d(TAG, "boot hook -> show boot animation")
+                    openMainWithExtra(context, "show_boot", true)
+                }
+                "idle" -> {
+                    Log.d(TAG, "idle hook -> force idle greeting")
+                    openMainWithExtra(context, "force_idle_greeting", true)
+                }
+                "hudmodules" -> {
+                    Log.d(TAG, "hudmodules hook -> open MainActivity")
+                    openMain(context)
+                }
+                "modellab" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val id = intent.getStringExtra("id").orEmpty()
+                    Log.d(TAG, "modellab hook: action=$action id=$id")
+                    when (action) {
+                        "open" -> {
+                            val i = Intent(context, ModelLabActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        "benchmark" -> {
+                            ModelLab.benchmark(context) { result ->
+                                Log.d(TAG, "modellab benchmark done $result")
+                            }
+                        }
+                        "download" -> {
+                            if (id.isBlank()) {
+                                Log.d(TAG, "modellab download needs id")
+                            } else {
+                                Thread {
+                                    val ok = ModelLab.download(context, id)
+                                    Log.d(TAG, "modellab download id=$id ok=$ok")
+                                }.start()
+                            }
+                        }
+                        else -> Log.d(TAG, "modellab unknown action=$action")
+                    }
+                }
+                "onboard" -> {
+                    val answers = OnboardingFlow.Answers(
+                        name = intent.getStringExtra("name").orEmpty(),
+                        lang = intent.getStringExtra("lang").orEmpty().ifBlank { "ur" },
+                        work = intent.getStringExtra("work").orEmpty(),
+                        morningTime = intent.getStringExtra("morning").orEmpty(),
+                        favouriteApps = intent.getStringExtra("apps").orEmpty(),
+                        guest = intent.getBooleanExtra("guest", false)
+                    )
+                    Log.d(TAG, "onboard hook: guest=${answers.guest}")
+                    OnboardingFlow.applyAnswers(context, answers) { made ->
+                        Log.d(TAG, "onboard done routines=$made")
+                    }
+                }
                 else -> Log.d(TAG, "unknown cmd=$cmd, ignoring")
             }
         } catch (e: Exception) {
@@ -317,6 +404,14 @@ class TestHookReceiver : BroadcastReceiver() {
         val i = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra("raees_voice_text", text)
+        }
+        context.startActivity(i)
+    }
+
+    private fun openMainWithExtra(context: Context, key: String, value: Boolean) {
+        val i = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(key, value)
         }
         context.startActivity(i)
     }

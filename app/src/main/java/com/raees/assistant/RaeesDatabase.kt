@@ -653,6 +653,43 @@ interface CopilotDraftDao {
 }
 
 /**
+ * Step 6 (v0.1.9, plan Section 3.4, DB 7): model lab downloads —
+ * kaun sa model download ho raha hai, kitna hua, verify hua ya
+ * nahi. modelName: PacksManager pack id (qwen-1.5b, whisper-base...).
+ * kind: llm, stt, tts, embedding, knowledge. status: downloading,
+ * paused, done, failed, available.
+ */
+@Entity(tableName = "model_downloads")
+data class ModelDownloadEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val modelName: String,
+    val kind: String,
+    val url: String,
+    val sizeBytes: Long,
+    val downloadedBytes: Long,
+    val status: String,
+    val sha256: String
+)
+
+@Dao
+interface ModelDownloadDao {
+    @Insert
+    fun insert(row: ModelDownloadEntity): Long
+
+    @Update
+    fun update(row: ModelDownloadEntity)
+
+    @Query("SELECT * FROM model_downloads WHERE modelName = :modelName LIMIT 1")
+    fun byModel(modelName: String): ModelDownloadEntity?
+
+    @Query("SELECT * FROM model_downloads ORDER BY modelName")
+    fun all(): List<ModelDownloadEntity>
+
+    @Query("DELETE FROM model_downloads WHERE modelName = :modelName")
+    fun deleteByModel(modelName: String)
+}
+
+/**
  * Migration 4 se 5: Step 3 ki nayi tables banati hai, aur
  * memory_facts mein kind column jorti hai. Purana data delete
  * nahi hota: CREATE TABLE aur ALTER TABLE sirf jorte hain.
@@ -697,6 +734,7 @@ val MIGRATION_5_6: Migration = object : Migration(5, 6) {
  * Step 4: routine_clusters, routine_suggestions, modes tables, aur
  * routines.source column (ALTER TABLE, default "preset").
  * Step 5: copilot_drafts table (video ideas/scripts, shop summaries/drafts).
+ * Step 6: model_downloads table (model lab: download progress, sha256).
  */
 val MIGRATION_6_7: Migration = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -705,12 +743,13 @@ val MIGRATION_6_7: Migration = object : Migration(6, 7) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `routine_suggestions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `clusterId` INTEGER NOT NULL, `text` TEXT NOT NULL, `confidence` REAL NOT NULL, `suggestedOn` INTEGER NOT NULL, `status` TEXT NOT NULL, `decidedOn` INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS `modes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `settingsJson` TEXT NOT NULL, `enabled` INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS `copilot_drafts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `created` INTEGER NOT NULL, `status` TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `model_downloads` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `modelName` TEXT NOT NULL, `kind` TEXT NOT NULL, `url` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `downloadedBytes` INTEGER NOT NULL, `status` TEXT NOT NULL, `sha256` TEXT NOT NULL)")
         db.execSQL("ALTER TABLE routines ADD COLUMN source TEXT NOT NULL DEFAULT 'preset'")
     }
 }
 
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class],
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class],
     version = 7,
     exportSchema = false
 )
@@ -735,6 +774,7 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun routineSuggestionDao(): RoutineSuggestionDao
     abstract fun modeDao(): ModeDao
     abstract fun copilotDraftDao(): CopilotDraftDao
+    abstract fun modelDownloadDao(): ModelDownloadDao
 
     companion object {
         @Volatile

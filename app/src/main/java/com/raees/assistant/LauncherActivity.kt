@@ -162,6 +162,8 @@ class LauncherActivity : AppCompatActivity() {
         setupWidgets()
         // Step 2 (v0.1.9): Hybrid redesign + NEWS hub wiring.
         setupStep2()
+        // Step 6 (v0.1.9, Section 11.5): simple home — 3 bare button.
+        setupStep6()
         // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
         // launcher home screen hai, is liye yahan bhi.
         BundledPacks.prepareAllInBackground(this)
@@ -398,6 +400,19 @@ class LauncherActivity : AppCompatActivity() {
             startActivity(Intent(this, AppDrawerActivity::class.java))
         }
         setupCategoryChips()
+    }
+
+    /** Step 6 (v0.1.9, Section 11.5): simple home — mic ke neeche
+     * sirf 3 bare button: Mic (bolo), Chat (likh kar poochho),
+     * Settings (aik tap theme aur keys). */
+    private fun setupStep6() {
+        binding.btnHomeMic.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+        }
+        binding.btnHomeChat.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        binding.btnHomeSettings.setOnClickListener { showLauncherSettingsDialog() }
     }
 
     /** Category chips: Sab / Social / Music / Shopping / Baaki + user categories. */

@@ -2,7 +2,9 @@ package com.raees.assistant
 
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
@@ -147,7 +149,9 @@ class OnboardingActivity : AppCompatActivity() {
 
     private fun finishSetup() {
         val name = nameInput.text.toString().trim()
-        if (name.isNotEmpty() && !SettingsStore.setAssistantName(this, name)) {
+        val guest = findViewById<CheckBox>(R.id.guestCheck).isChecked
+        // Guest mode: naam zaroori nahi, naam wali ghalti bhi nahi.
+        if (!guest && name.isNotEmpty() && !SettingsStore.setAssistantName(this, name)) {
             errorText.text = "Name must be English letters only, 1 to 20 characters, and cannot contain 'Junaid'. The byline comes from config and changes only in a future update."
             return
         }
@@ -156,6 +160,19 @@ class OnboardingActivity : AppCompatActivity() {
         val server = findViewById<EditText>(R.id.serverInput).text.toString().trim()
         if (server.isNotEmpty()) {
             TokenStore.saveServer(this, server)
+        }
+        // Step 6 (v0.1.9): Q3-Q5 jawab + guest mode save karo, 6 starter
+        // routines banao. Background thread par, finish ke baad bhi chalega.
+        val answers = OnboardingFlow.Answers(
+            name = name,
+            lang = selectedSpeechLang(),
+            work = findViewById<EditText>(R.id.workInput).text.toString().trim(),
+            morningTime = findViewById<EditText>(R.id.morningInput).text.toString().trim(),
+            favouriteApps = findViewById<EditText>(R.id.appsInput).text.toString().trim(),
+            guest = guest
+        )
+        OnboardingFlow.applyAnswers(this, answers) { made ->
+            Log.d("RaeesOnboard", "finish setup done routines=$made guest=$guest")
         }
         SettingsStore.setOnboarded(this, true)
         // Sync speech choice to the server voice settings next time the

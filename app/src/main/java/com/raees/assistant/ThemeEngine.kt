@@ -27,6 +27,7 @@ object ThemeEngine {
 
     private const val PREFS = "raees_launcher"
     private const val KEY_THEME = "theme_id"
+    private const val KEY_WIDGET_STYLE = "widget_style"
     private const val KEY_THEME_APPLIED = "theme_applied_once"
 
     data class Theme(
@@ -64,12 +65,23 @@ object ThemeEngine {
             ReactorSettings.setAccent(context, theme.reactorAccent)
             FontHelper.setFontId(context, theme.font)
             LauncherPrefs.setWallpaperChoice(context, theme.wallpaper)
+            // Step 6 (v0.1.9): aik tap mein poora theme — themed icons
+            // (WidgetPolish) aur widget style bhi isi theme se badalte
+            // hain. Launcher + reactor + font + wallpaper pehle se isi
+            // call mein badalte the; ab icons aur widgets bhi jud gaye.
+            WidgetPolish.setThemedIconsOn(context, true)
+            prefs(context).edit().putString(KEY_WIDGET_STYLE, theme.id).apply()
             prefs(context).edit().putString(KEY_THEME, theme.id).apply()
             true
         } catch (e: Exception) {
             false
         }
     }
+
+    /** Widget style: kis theme ke widgets chal rahe hain. */
+    fun widgetStyle(context: Context): String =
+        prefs(context).getString(KEY_WIDGET_STYLE, currentThemeId(context))
+            ?: currentThemeId(context)
 
     /** Pehli dafa v0.1.9 khule to Hybrid default lagao, phir kabhi nahi. */
     fun applyDefaultIfNeeded(context: Context) {

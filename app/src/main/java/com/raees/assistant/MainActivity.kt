@@ -21,6 +21,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -74,6 +75,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var webTriedFallback = false
     private var webTokenInjected = false
     private lateinit var narrator: TaskNarrator
+
+    /** Step 6 (v0.1.9): boot animation view, aik waqt mein aik hi. */
+    private var bootView: BootAnimationView? = null
 
     /** Step 5 (v0.1.8): idle greeting — 10 minute koi interaction na ho
      * to Raees khud halki greeting de (aik session mein aik dafa). */
@@ -196,6 +200,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         // Pichli dafa crash hua tha to log share karne ka option dikhao.
         CrashLog.showIfPresent(this)
 
+        // Step 6 (v0.1.9): boot animation — app khulte waqt intro.
+        safeRun("boot") { showBootAnimation() }
+
         // Lock screen par dikhana: proactive ya routine se khule to lock screen par dikhe.
         if (intent?.getBooleanExtra("show_on_lockscreen", false) == true) {
             ScreenLockHelper.showOnLockScreen(this)
@@ -250,6 +257,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         safeRun("tts") { setupTts() }
         safeRun("webview") { setupWebView() }
         setupButtons()
+        // Step 6 (v0.1.9): HUD modules — 6 cards (Voice, Memory, Web,
+        // Images, Email, Phone).
+        safeRun("hudmodules") { HudModules.refresh(this, binding.hudModules) }
         setupBackHandling()
         checkServerHealth()
 
@@ -317,6 +327,14 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         if (intent?.getBooleanExtra("auto_listen", false) == true) {
             Log.d("RaeesCoreTap", "onCreate: auto_listen=true, requestMicAndListen post kar raha hun")
             binding.btnListen.post { requestMicAndListen() }
+        }
+
+        // Step 6 (v0.1.9): test hook se boot animation ya idle greeting.
+        if (intent?.getBooleanExtra("show_boot", false) == true) {
+            safeRun("boot-extra") { showBootAnimation() }
+        }
+        if (intent?.getBooleanExtra("force_idle_greeting", false) == true) {
+            safeRun("idle-force") { forceIdleGreeting() }
         }
 
         // Koi unseen intruder koshish ho to app khulte hi yaad dilayein.
@@ -523,6 +541,14 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         setIntent(intent)
         if (intent.getBooleanExtra("show_organize", false)) {
             safeRun("organize-dialog") { showOrganizeSuggestion() }
+        }
+        // Step 6 (v0.1.9): test hook se boot animation ya idle greeting
+        // (singleTop: nayi instance nahi banti, yahan se chalti hai).
+        if (intent.getBooleanExtra("show_boot", false)) {
+            safeRun("boot-extra") { showBootAnimation() }
+        }
+        if (intent.getBooleanExtra("force_idle_greeting", false)) {
+            safeRun("idle-force") { forceIdleGreeting() }
         }
         // v0.1.8 Step 7: test hook se voice text (singleTop: nayi
         // instance nahi banti, yahan se wahi rasta chalta hai).
@@ -915,6 +941,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     /** Aik suni hui baat ka jawab: pehle security gate, phir offline command, brain, server. */
     private fun handleVoiceText(text: String) {
         val who = if (SecurityManager.isStrangerMode(this)) "stranger" else "owner"
+        // Step 6 (v0.1.9): HUD Voice card ke liye aakhri command save karo.
+        HudModules.saveLastCommand(this, text)
         SecurityManager.log(this, who, "voice_command", text, true)
         if (SecurityManager.isLocked(this)) {
             val msg = "App lock hai, ${SecurityManager.lockoutRemainingMinutes(this)} minute baad ya PIN se kholein"
@@ -1379,6 +1407,37 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             else -> "Raat ho gayi hai"
         }
         return "$salutation! Khaali baithe hain? Kuch kaam ho to batayein, main yahin hun."
+    }
+
+    /** Step 6 (v0.1.9): boot intro animation dikhao (aik waqt mein aik hi). */
+    private fun showBootAnimation() {
+        if (bootView != null) return
+        val parent = binding.root.parent as? ViewGroup ?: return
+        val boot = BootAnimationView(this)
+        bootView = boot
+        parent.addView(
+            boot,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        boot.play {
+            runOnUiThread {
+                boot.animate().alpha(0f).setDuration(300).withEndAction {
+                    parent.removeView(boot)
+                    bootView = null
+                }.start()
+            }
+        }
+    }
+
+    /** Step 6 (v0.1.9): idle greeting fori dikhao (test hook ke liye). */
+    private fun forceIdleGreeting() {
+        idleGreetingShown = false
+        idleHandler.removeCallbacks(idleGreetingRunnable)
+        idleHandler.postDelayed(idleGreetingRunnable, 500)
+        Log.d("RaeesIdle", "greeting forced")
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
