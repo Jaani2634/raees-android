@@ -822,6 +822,18 @@ class TestHookReceiver : BroadcastReceiver() {
                                     Log.d(TAG, "step12 sync allowed off")
                                 }
                                 else -> {
+                                    // Emulator test ke liye demo token:
+                                    // fresh emulator par koi login token
+                                    // nahi hota, is liye sync "sync no
+                                    // token" par ruk jata hai aur HTTP
+                                    // call kabhi nahi hoti. Ye sirf test
+                                    // ka demo token hai, asal login ka
+                                    // token nahi. Pehle se token ho to
+                                    // usi ko rehne do, overwrite nahi.
+                                    if (TokenStore.getToken(context).isBlank()) {
+                                        TokenStore.saveToken(context, "demo-test-token")
+                                        Log.d(TAG, "step12 sync demo token lagaya")
+                                    }
                                     val demoRow = ServerSync.SyncRow(
                                         ServerSync.currentUserId(context),
                                         "setting", "demo", "test"
