@@ -20,6 +20,11 @@ import java.util.concurrent.TimeUnit
  * model_downloads (sirf status, model files nahi).
  * v0.1.9 Step 8 se Stage 4 ki tables bhi save hoti hain:
  * trusted_contacts, wa_reply_logs, missed_call_actions.
+ * v0.1.9 Step 14 se Stage 4 ki baqi tables (macros,
+ * smart_home_devices) aur Stage 5 ki keys bhi save hoti hain:
+ * earning_entries, voiceprints (sirf "bana hai ya nahi", template
+ * nahi), user_adapters (sirf owner/status/bytes, file nahi),
+ * language_packs, community_routines, agent_runs, privacy.
  * User khud file banata hai (Downloads) aur khud restore karta hai.
  */
 object BackupHelper {
@@ -227,6 +232,97 @@ object BackupHelper {
             missedArr.put(o)
         }
         json.put("missed_call_actions", missedArr)
+        // Step 14 (v0.1.9): Stage 4 ki baqi tables — macros aur
+        // smart home devices — aur Stage 5 ki nayi keys. Khaali
+        // hon to bhi keys likhi jati hain, taake backup check keys
+        // dekh sake.
+        val macrosArr = JSONArray()
+        for (macro in runDb({ RaeesDatabase.get(context).macroDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("name", macro.name)
+            o.put("stepsJson", macro.stepsJson)
+            o.put("created", macro.created)
+            o.put("lastUsed", macro.lastUsed)
+            macrosArr.put(o)
+        }
+        json.put("macros", macrosArr)
+        val devicesArr = JSONArray()
+        for (device in runDb({ RaeesDatabase.get(context).smartHomeDeviceDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("name", device.name)
+            o.put("kind", device.kind)
+            o.put("server", device.server)
+            o.put("enabled", device.enabled)
+            devicesArr.put(o)
+        }
+        json.put("smart_home_devices", devicesArr)
+        // Stage 5: earning entries is user ki file se (per-user
+        // file, ServerSync.currentUserId se). Voiceprint ka
+        // template backup mein NAHI jata (Keystore se encrypt hai,
+        // device-bound hai, dobara install par khulta nahi) —
+        // sirf "bana hua hai ya nahi" aur threshold likha jata
+        // hai. Adapter ki file (.bin) bhi backup mein nahi jati,
+        // sirf owner/status/bytes.
+        val userId = ServerSync.currentUserId(context)
+        val earningArr = JSONArray()
+        for (entry in EarningLog.entries(context, userId)) {
+            val o = JSONObject()
+            o.put("day", entry.day)
+            o.put("amountPaise", entry.amountPaise)
+            o.put("source", entry.source)
+            o.put("note", entry.note)
+            earningArr.put(o)
+        }
+        json.put("earning_entries", earningArr)
+        val voiceArr = JSONArray()
+        val voiceObj = JSONObject()
+        voiceObj.put("userId", userId)
+        voiceObj.put("hasVoiceprint", VoiceprintManager.hasVoiceprint(context, userId))
+        voiceObj.put("threshold", VoiceprintManager.THRESHOLD.toDouble())
+        voiceArr.put(voiceObj)
+        json.put("voiceprints", voiceArr)
+        val adapterArr = JSONArray()
+        val adapterObj = JSONObject()
+        adapterObj.put("userId", userId)
+        val adapterOwner = UserAdapterManager.ownerOf(context, userId)
+        if (adapterOwner != null) adapterObj.put("owner", adapterOwner)
+        adapterObj.put("status", UserAdapterManager.statusOf(context, userId))
+        adapterObj.put("bytes", UserAdapterManager.bytesOf(context, userId))
+        adapterArr.put(adapterObj)
+        json.put("user_adapters", adapterArr)
+        val packsArr = JSONArray()
+        for (pack in LanguagePacks.packs()) {
+            val o = JSONObject()
+            o.put("id", pack.id)
+            o.put("language", pack.language)
+            o.put("sizeMb", LanguagePacks.sizeMb(pack))
+            o.put("installed", LanguagePacks.isInstalled(context, pack))
+            packsArr.put(o)
+        }
+        json.put("language_packs", packsArr)
+        val communityObj = JSONObject()
+        communityObj.put("enabled", CommunityRoutines.isEnabled(context))
+        val templateIds = JSONArray()
+        for (template in CommunityRoutines.templates()) templateIds.put(template.id)
+        communityObj.put("templates", templateIds)
+        json.put("community_routines", communityObj)
+        val runsArr = JSONArray()
+        val lastRun = ParallelAgentRunner.lastRunSummary(context)
+        if (lastRun != null) {
+            val o = JSONObject()
+            o.put("kind", lastRun.kind)
+            o.put("okCount", lastRun.okCount)
+            o.put("total", lastRun.total)
+            o.put("sources", JSONArray(lastRun.sources))
+            o.put("time", lastRun.time)
+            runsArr.put(o)
+        }
+        json.put("agent_runs", runsArr)
+        val privacyObj = JSONObject()
+        val deleteAt = PrivacyManager.deleteRequestedAt(context)
+        privacyObj.put("deleteRequestedAt", deleteAt ?: 0L)
+        privacyObj.put("graceLeftHours", PrivacyManager.graceLeftHours(context))
+        json.put("privacy", privacyObj)
         return json
     }
 
@@ -516,6 +612,115 @@ object BackupHelper {
                                     )
                                 )
                             }
+                        }
+                    }
+                    // Step 14 (v0.1.9): Stage 4 ki baqi tables aur
+                    // Stage 5 ki keys wapas lao. Voiceprint template
+                    // aur language packs restore nahi hote (template
+                    // Keystore-bound hai, packs ModelLab se dobara
+                    // download hote hain) — un ki keys sirf maloomat
+                    // hain. Agent runs bhi sirf maloomat hain.
+                    if (json.has("macros")) {
+                        val arr = json.optJSONArray("macros") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val name = o.optString("name", "")
+                            val stepsJson = o.optString("stepsJson", "")
+                            if (name.isBlank() || stepsJson.isBlank()) continue
+                            val existing = db.macroDao().all().firstOrNull { it.name == name }
+                            if (existing == null) {
+                                db.macroDao().insert(
+                                    MacroEntity(
+                                        name = name,
+                                        stepsJson = stepsJson,
+                                        created = o.optLong("created", 0L),
+                                        lastUsed = o.optLong("lastUsed", 0L)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("smart_home_devices")) {
+                        val arr = json.optJSONArray("smart_home_devices") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val name = o.optString("name", "")
+                            val server = o.optString("server", "")
+                            if (name.isBlank()) continue
+                            val existing = db.smartHomeDeviceDao().all().firstOrNull {
+                                it.name == name && it.server == server
+                            }
+                            if (existing != null) {
+                                db.smartHomeDeviceDao().update(
+                                    existing.copy(enabled = o.optBoolean("enabled", existing.enabled))
+                                )
+                            } else {
+                                db.smartHomeDeviceDao().insert(
+                                    SmartHomeDeviceEntity(
+                                        name = name,
+                                        kind = o.optString("kind", ""),
+                                        server = server,
+                                        enabled = o.optBoolean("enabled", false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("earning_entries")) {
+                        val arr = json.optJSONArray("earning_entries") ?: JSONArray()
+                        val restoreUser = ServerSync.currentUserId(context)
+                        val file = EarningLog.earningFile(context, restoreUser)
+                        val existingLines = try {
+                            if (file.exists()) file.readLines().toHashSet() else HashSet<String>()
+                        } catch (e: Exception) {
+                            HashSet<String>()
+                        }
+                        val newLines = StringBuilder()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val day = o.optString("day", "")
+                            val amount = o.optLong("amountPaise", 0L)
+                            val source = o.optString("source", "")
+                            if (day.isBlank() || amount <= 0L || source.isBlank()) continue
+                            val cleanSource = source.replace("|", "/").replace("\n", " ")
+                            val cleanNote = o.optString("note", "").replace("|", "/").replace("\n", " ")
+                            val line = "$day|$amount|$cleanSource|$cleanNote"
+                            if (line !in existingLines) {
+                                newLines.append(line).append("\n")
+                                existingLines.add(line)
+                            }
+                        }
+                        if (newLines.isNotEmpty()) {
+                            try {
+                                file.appendText(newLines.toString())
+                            } catch (e: Exception) {
+                            }
+                        }
+                    }
+                    if (json.has("user_adapters")) {
+                        val arr = json.optJSONArray("user_adapters") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val adapterUser = o.optString("userId", "")
+                            if (adapterUser.isBlank()) continue
+                            UserAdapterManager.restoreAdapter(
+                                context, adapterUser,
+                                o.optString("status", "none"),
+                                o.optLong("bytes", 0L)
+                            )
+                        }
+                    }
+                    if (json.has("community_routines")) {
+                        val obj = json.optJSONObject("community_routines")
+                        if (obj != null) {
+                            CommunityRoutines.setEnabled(context, obj.optBoolean("enabled", false))
+                        }
+                    }
+                    if (json.has("privacy")) {
+                        val obj = json.optJSONObject("privacy")
+                        val at = obj?.optLong("deleteRequestedAt", 0L) ?: 0L
+                        if (at > 0L) {
+                            PrivacyManager.restoreDeleteRequest(context, at)
                         }
                     }
                 } catch (e: Exception) {

@@ -72,6 +72,43 @@ object UserAdapterManager {
         }
     }
 
+    /** Adapter ki file kitne bytes ki hai (recorded, na ho to 0). */
+    fun bytesOf(context: Context, userId: String): Long {
+        return try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_BYTES + userId, 0L)
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /**
+     * Backup se adapter ki haalat wapas lao (Step 14). Sirf
+     * owner/status/bytes likhe jate hain — adapter ki file (.bin)
+     * backup mein nahi hoti, ModelLab se dobara download hogi.
+     * Status "ready" tab hi likha jata hai jab file bhi maujood
+     * ho, warna "none" (fake ready nahi dikhaya jata).
+     */
+    fun restoreAdapter(context: Context, userId: String, status: String, bytes: Long): Boolean {
+        return try {
+            val safeStatus = when (status) {
+                "downloading", "training" -> status
+                "ready" -> if (adapterFile(context, userId).exists()) "ready" else "none"
+                else -> "none"
+            }
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_OWNER + userId, userId)
+                .putString(KEY_STATUS + userId, safeStatus)
+                .putLong(KEY_BYTES + userId, bytes)
+                .apply()
+            Log.d(TAG, "adapter restored user=$userId status=$safeStatus")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "adapter restore nahi hua: ${e.message}")
+            false
+        }
+    }
+
     /**
      * Adapter load karo: pehle user ID check. Request karne wala
      * user aur adapter ka malik aik na hon to load nahi hota.

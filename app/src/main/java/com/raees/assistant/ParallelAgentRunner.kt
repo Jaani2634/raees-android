@@ -30,6 +30,62 @@ object ParallelAgentRunner {
 
     private const val TAG = "RaeesParallel"
     private const val DEFAULT_TIMEOUT_MS = 20_000L
+    private const val PREFS = "raees_agent_runs"
+    private const val KEY_KIND = "last_kind"
+    private const val KEY_OK = "last_ok"
+    private const val KEY_TOTAL = "last_total"
+    private const val KEY_SOURCES = "last_sources"
+    private const val KEY_TIME = "last_time"
+
+    /** Aik agent run ka khulasa (backup ke liye, Step 14). */
+    data class LastRun(
+        val kind: String,
+        val okCount: Int,
+        val total: Int,
+        val sources: List<String>,
+        val time: Long
+    )
+
+    /**
+     * Aakhri parallel run ka khulasa save karo (SharedPreferences).
+     * Sirf khulasa save hota hai (kitne agents, kitne ok, sources,
+     * waqt) — agent ke jawab ka poora text nahi, taake backup
+     * chhota rahe aur personal data backup mein na jaye.
+     */
+    fun recordLastRun(context: Context, kind: String, merged: MergedResult) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_KIND, kind)
+                .putInt(KEY_OK, merged.okCount)
+                .putInt(KEY_TOTAL, merged.total)
+                .putString(KEY_SOURCES, merged.sources.joinToString(","))
+                .putLong(KEY_TIME, System.currentTimeMillis())
+                .apply()
+            Log.d(TAG, "agent run saved kind=$kind ok=${merged.okCount}/${merged.total}")
+        } catch (e: Exception) {
+            Log.e(TAG, "agent run save nahi hua: ${e.message}")
+        }
+    }
+
+    /** Aakhri parallel run ka khulasa parho, na ho to null. */
+    fun lastRunSummary(context: Context): LastRun? {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val time = prefs.getLong(KEY_TIME, 0L)
+            if (time == 0L) return null
+            val sources = prefs.getString(KEY_SOURCES, "").orEmpty()
+                .split(",").filter { it.isNotBlank() }
+            LastRun(
+                kind = prefs.getString(KEY_KIND, "parallel").orEmpty(),
+                okCount = prefs.getInt(KEY_OK, 0),
+                total = prefs.getInt(KEY_TOTAL, 0),
+                sources = sources,
+                time = time
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /** Aik agent ka kaam: khatam hone par done ko bulao. */
     fun interface AgentWork {
@@ -66,6 +122,7 @@ object ParallelAgentRunner {
     fun runParallel(
         tasks: List<AgentTask>,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        context: Context? = null,
         onDone: (List<AgentResult>) -> Unit
     ) {
         if (tasks.isEmpty()) {
@@ -100,6 +157,9 @@ object ParallelAgentRunner {
                     task.id, task.label, false,
                     "Waqt par jawab nahi aaya", task.source
                 )
+            }
+            if (context != null) {
+                recordLastRun(context, "parallel", merge(out))
             }
             onDone(out)
         }.start()
@@ -210,7 +270,7 @@ object ParallelAgentRunner {
         isOnline: Boolean,
         onDone: (MergedResult) -> Unit
     ) {
-        runParallel(builtinBriefingTasks(context, isOnline)) { results ->
+        runParallel(builtinBriefingTasks(context, isOnline), context = context) { results ->
             onDone(merge(results))
         }
     }

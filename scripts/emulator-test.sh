@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.44 (v2.43 content + Step 13 wiring: earning, privacy, voiceprint, adapter, packs, community, steps 109-113; steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.45 (v2.44 content + Step 14 wiring: voice check, performance/battery, stability, backup verify, release prep, steps 114-118; step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -1444,8 +1444,30 @@ scroll_to_top
 sleep 1
 dismiss_anr
 ICON_COORDS=$(first_icon_coords || true)
+# Step 14 fix (run #167/#168, teesri dafa skip): scroll_to_top ke
+# baad bhi icon nahi mila. Grid kabhi neeche scrolled rehta hai
+# (upar swipe se wapas aata hai), kabhi upar (neeche swipe se).
+# Dono taraf try karo, phir debug dump lo, taake agli dafa wajah
+# nazar aaye.
 if [ -z "$ICON_COORDS" ]; then
-  echo "WARN: no visible app icon found for long-press"
+  echo "WARN: step16 retry 1: icon nahi mila, upar swipe karke dobara"
+  adb shell input swipe 540 1800 540 600 300
+  sleep 1
+  adb shell input swipe 540 1800 540 600 300
+  sleep 1
+  dismiss_anr
+  ICON_COORDS=$(first_icon_coords || true)
+fi
+if [ -z "$ICON_COORDS" ]; then
+  echo "WARN: step16 retry 2: icon phir nahi mila, neeche swipe karke dobara"
+  scroll_to_top
+  sleep 1
+  dismiss_anr
+  ICON_COORDS=$(first_icon_coords || true)
+fi
+if [ -z "$ICON_COORDS" ]; then
+  echo "WARN: no visible app icon found for long-press (step16 skip, debug dump 16-no-icon-debug)"
+  dump_ui 16-no-icon-debug
 else
   echo "long-pressing first grid icon at $ICON_COORDS"
   adb shell input swipe $ICON_COORDS $ICON_COORDS 900
@@ -5154,7 +5176,107 @@ if log_has "community template applied id=subah-kaam row=" "template lag gaya"; 
 else
   echo "COMMUNITY-APPLY-FAIL: template apply ka marker nahi mila"
 fi
+# Step 14 fix (run #168 observation 1): Step13Activity par scroll
+# kiye baghair dump mein sirf upar wala hissa aata hai (community
+# section aur close button nazar nahi aate). Neeche scroll karo,
+# phir shot + dump lo, taake community section dump mein aaye.
+adb shell input swipe 540 1800 540 600 300
+sleep 1
+adb shell input swipe 540 1800 540 600 300
+sleep 1
+dismiss_anr
 shot 113-step13
+dump_ui 113-step13
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 114 Voice check (Step 14 final polish) =="
+# Har feature ka voice check: 12 features par verdict. Emulator
+# par Vosk x86_64 par band hai aur Whisper setup nahi, is liye STT
+# wale features "emulator limit" kehte hain — fake sunna nahi.
+# PASS ki shart: check chala aur 12 verdicts mile.
+hook_broadcast "--es cmd step14 --es action voice"
+sleep 4
+dismiss_anr
+if log_has "step14 voice checked features=12" "12 features par voice verdict mila"; then
+  echo "VOICE-CHECK-OK: har feature ka voice check hua (114)"
+else
+  echo "VOICE-CHECK-FAIL: voice check ka marker nahi mila"
+fi
+if log_has "vosk=false" "Vosk x86 par band hai"; then
+  echo "VOICE-EMULATOR-LIMIT: Vosk x86 par band, Whisper setup nahi — STT real phone par hoga (114)"
+fi
+
+echo "== 115 Performance aur battery (Step 14 final polish) =="
+# Memory (free/total/max) + battery percent + charging + uptime.
+hook_broadcast "--es cmd step14 --es action perf"
+sleep 3
+dismiss_anr
+if log_has "step14 perf mem_free_mb=" "memory aur battery mili"; then
+  echo "PERF-OK: memory aur battery dikhi (115)"
+else
+  echo "PERF-FAIL: performance ka marker nahi mila"
+fi
+if log_has "battery_pct=" "battery percent mili"; then
+  echo "BATTERY-OK: battery percent aur charging dikhi (115)"
+else
+  echo "BATTERY-FAIL: battery ka marker nahi mila"
+fi
+
+echo "== 116 Stability (Step 14 final polish) =="
+# Crash-logs folder mein kitni crash files hain, app zinda hai.
+hook_broadcast "--es cmd step14 --es action stability"
+sleep 3
+dismiss_anr
+if log_has "step14 stability crashes=" "crash count mili"; then
+  echo "STABILITY-OK: crash count aur app zinda hone ka marker mila (116)"
+else
+  echo "STABILITY-FAIL: stability ka marker nahi mila"
+fi
+
+echo "== 117 Backup verify (Step 14 final polish) =="
+# Stage 4 baqi (macros, smart home) + Stage 5 (earning, voiceprint,
+# adapter, packs, community, agent runs, privacy) ki keys backup
+# JSON mein honi chahiye. Step 99 mein parallel run hua tha, is
+# liye agent_runs mein aakhri run ka khulasa hona chahiye.
+hook_broadcast "--es cmd step14 --es action backup"
+sleep 5
+dismiss_anr
+if log_has "step14 backup keys=9/9" "9 nayi backup keys maujood hain"; then
+  echo "BACKUP-STEP14-OK: Stage 4 + Stage 5 ki 9 nayi backup keys maujood hain (117)"
+else
+  echo "BACKUP-STEP14-FAIL: 9/9 backup keys ka marker nahi mila"
+fi
+if log_has "agent_runs=1" "aakhri agent run backup mein hai"; then
+  echo "BACKUP-AGENTRUN-OK: aakhri parallel run backup mein hai (117)"
+else
+  echo "BACKUP-AGENTRUN-FAIL: agent_runs ka marker nahi mila"
+fi
+
+echo "== 118 Release prep + Step 14 screen (Step 14 final polish) =="
+# versionCode 12, versionName 0.3.9, file Raees-v0.1.9.apk.
+hook_broadcast "--es cmd step14 --es action release"
+sleep 2
+dismiss_anr
+if log_has "step14 release versionCode=12 versionName=0.3.9 apk=Raees-v0.1.9.apk" "version aur file naam theek hai"; then
+  echo "RELEASE-PREP-OK: versionCode 12, versionName 0.3.9, file Raees-v0.1.9.apk (118)"
+else
+  echo "RELEASE-PREP-FAIL: release prep ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step14 --es action open"
+sleep 4
+dismiss_anr
+shot 114-step14
+dump_ui 114-step14
+if grep -qi "Final polish" "$SHOTS/114-step14.xml" && grep -qi "Voice check" "$SHOTS/114-step14.xml"; then
+  echo "STEP14-SCREEN-OK: Step 14 screen khuli, Voice check dikha (118)"
+else
+  echo "STEP14-SCREEN-FAIL: Step 14 screen par hisse nahi dikhe"
+fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 3
 dismiss_anr

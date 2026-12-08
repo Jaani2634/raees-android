@@ -99,6 +99,14 @@ import java.io.File
  *                                 ya template lagao (community,
  *                                 kind=toggle|show|apply).
  *                                 Items 88-90.
+ *   cmd=step14, action=open|voice|perf|stability|backup|release
+ *                               -> Step 14: Step14Activity kholo
+ *                                 (open), har feature ka voice check
+ *                                 karo (voice), performance aur battery
+ *                                 dikhao (perf), stability dikhao
+ *                                 (stability), backup verify karo
+ *                                 (backup), release prep dikhao
+ *                                 (release). Final polish.
  *   cmd=routine10, action=seed|run|approve|reject|weekly,
  *     trigger=..., actionText=..., id=...
  *                               -> Step 10: Routine Level 3 seed karo,
@@ -961,6 +969,38 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                         }.start()
                         else -> Log.d(TAG, "step13 unknown action=$action")
+                    }
+                }
+                "step14" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    Log.d(TAG, "step14 hook: action=$action")
+                    when (action) {
+                        "open" -> {
+                            Log.d(TAG, "step14 hook -> open Step14Activity")
+                            val i = Intent(context, Step14Activity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        // FinalPolish ka kaam background thread par
+                        // (BackupHelper mein Room hai, main thread
+                        // par nahi chalta).
+                        "voice" -> Thread {
+                            FinalPolish.voiceCheck(context)
+                        }.start()
+                        "perf" -> Thread {
+                            FinalPolish.performanceText(context)
+                        }.start()
+                        "stability" -> Thread {
+                            FinalPolish.stabilityText(context)
+                        }.start()
+                        "backup" -> Thread {
+                            FinalPolish.backupCheckText(context)
+                        }.start()
+                        "release" -> {
+                            FinalPolish.releaseText()
+                        }
+                        else -> Log.d(TAG, "step14 unknown action=$action")
                     }
                 }
                 "routine10" -> {

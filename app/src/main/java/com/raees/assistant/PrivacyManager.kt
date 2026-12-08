@@ -77,6 +77,28 @@ object PrivacyManager {
         }
     }
 
+    /**
+     * Backup se delete ki darkhwast wapas lao (Step 14). Sirf tab
+     * jab grace abhi baqi ho (72 ghante ke andar) — purani darkhwast
+     * (grace khatam) wapas nahi aati, warna delete fori ho jata.
+     */
+    fun restoreDeleteRequest(context: Context, requestedAtMillis: Long): Boolean {
+        return try {
+            if (requestedAtMillis <= 0L) return false
+            if (graceRemainingHours(requestedAtMillis, System.currentTimeMillis()) <= 0L) {
+                Log.d(TAG, "privacy delete restore nahi hua, grace khatam hai")
+                return false
+            }
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_DELETE_REQUESTED, requestedAtMillis).apply()
+            Log.d(TAG, "privacy delete restored graceLeft=${graceLeftHours(context)}h")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "privacy delete restore nahi hua: ${e.message}")
+            false
+        }
+    }
+
     /** Delete ki darkhwast kab ki gayi thi (millis), na ho to null. */
     fun deleteRequestedAt(context: Context): Long? {
         return try {

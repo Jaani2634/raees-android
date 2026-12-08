@@ -407,6 +407,21 @@
     <string name="step13_community_apply">Template lagao</string>
     <string name="step13_close">Band karo</string>
     <string name="step13_running">Chal raha hai...</string>
+    <!-- Step 14 (v0.1.9): final polish — voice check, performance,
+         battery, stability, backup verify, release prep. -->
+    <string name="step14_title">Final polish aur release prep</string>
+    <string name="step14_voice_title">Voice check</string>
+    <string name="step14_voice_check">Voice check chalao</string>
+    <string name="step14_perf_title">Performance aur battery</string>
+    <string name="step14_perf_check">Performance dikhao</string>
+    <string name="step14_stability_title">Stability</string>
+    <string name="step14_stability_check">Stability dikhao</string>
+    <string name="step14_backup_title">Backup verify</string>
+    <string name="step14_backup_check">Backup verify karo</string>
+    <string name="step14_release_title">Release prep</string>
+    <string name="step14_release_check">Release prep dikhao</string>
+    <string name="step14_close">Band karo</string>
+    <string name="step14_running">Chal raha hai...</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>

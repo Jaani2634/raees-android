@@ -236,6 +236,14 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Step 14 (v0.1.9): final polish — voice check, performance,
+             battery, stability, backup verify aur release prep ki aik
+             screen, sirf test hook se khulti hai. -->
+        <activity
+            android:name=".Step14Activity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
