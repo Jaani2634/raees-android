@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.43 (v2.42 content + Step 12 fix round 5: item 86 sync 401 bhi honest fail; steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.44 (v2.43 content + Step 13 wiring: earning, privacy, voiceprint, adapter, packs, community, steps 109-113; steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,20 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.44 changes (Step 13 — earning log, privacy, voiceprint,
+#   adapter, language packs, community routines):
+# - Steps 109-113 naye: Stage 5 ke items 88-90. Step 109 (item 88):
+#   earning entry (Rs 500 test) + roz/hafte ka total, phir
+#   Step13Activity ki screen check (Earning log, Privacy). Step 110
+#   (item 89): privacy show/export/delete (72 ghante grace)/cancel.
+#   Step 111 (item 90): voiceprint enroll (3 jumle) + verify
+#   (match=true bhi check hota hai). Step 112 (item 90): adapter
+#   load (apni user ID) + QVAC blocked (sirf spare phone par) +
+#   language packs list. Step 113 (item 90): community default
+#   off, toggle on, template apply (subah-kaam, Room insert
+#   background thread par, 6 second intezar).
+#   Koi Step 9/10/11/12 file nahi badli.
 #
 # v2.43 changes (Step 12 fix round 5 — item 86 sync):
 # - Step 108 ki check badli: demo token se server 401 deta hai
@@ -4996,6 +5010,151 @@ else
   echo "SYNC-HTTP-FAIL: sync run ka 401/404 marker nahi mila"
 fi
 shot 108-sync
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 109 Earning log (Stage 5 item 88) =="
+# Entry joro (Rs 500 test), phir aaj aur hafte ka total dikho.
+hook_broadcast "--es cmd step13 --es action earning"
+sleep 4
+dismiss_anr
+if log_has "earning add ok amount=50000 source=test" "earning entry judi"; then
+  echo "EARNING-ADD-OK: test entry judi (88)"
+else
+  echo "EARNING-ADD-FAIL: earning entry ka marker nahi mila"
+fi
+if log_has "earning today total=" "aaj ka total mila" && log_has "earning week total=" "hafte ka total mila"; then
+  echo "EARNING-TOTAL-OK: roz aur hafte ka total dikha (88)"
+else
+  echo "EARNING-TOTAL-FAIL: total ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action open"
+sleep 4
+dismiss_anr
+shot 109-step13
+dump_ui 109-step13
+if grep -qi "Earning log" "$SHOTS/109-step13.xml" && grep -qi "Privacy" "$SHOTS/109-step13.xml"; then
+  echo "STEP13-SCREEN-OK: Step 13 screen khuli, Earning aur Privacy dikhe (88-90)"
+else
+  echo "STEP13-SCREEN-FAIL: Step 13 screen par hisse nahi dikhe"
+fi
+
+echo "== 110 Privacy screen (Stage 5 item 89) =="
+# Kya phone par hai aur kya server par jata hai, phir export,
+# delete ki darkhwast (72 ghante grace), phir cancel.
+hook_broadcast "--es cmd step13 --es action privacy --es kind show"
+sleep 3
+dismiss_anr
+if log_has "step13 privacy shown ondevice=" "privacy list dikhi"; then
+  echo "PRIVACY-SHOW-OK: phone aur server ki list dikhi (89)"
+else
+  echo "PRIVACY-SHOW-FAIL: privacy show ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action privacy --es kind export"
+sleep 3
+dismiss_anr
+if log_has "privacy export done path=" "data export hua"; then
+  echo "PRIVACY-EXPORT-OK: data download ho gaya (89)"
+else
+  echo "PRIVACY-EXPORT-FAIL: export ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action privacy --es kind delete"
+sleep 3
+dismiss_anr
+if log_has "privacy delete requested grace=72h" "delete ki darkhwast hui"; then
+  echo "PRIVACY-DELETE-OK: delete darkhwast, 72 ghante grace dikhi (89)"
+else
+  echo "PRIVACY-DELETE-FAIL: delete darkhwast ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action privacy --es kind cancel"
+sleep 3
+dismiss_anr
+if log_has "privacy delete cancelled" "delete cancel hua"; then
+  echo "PRIVACY-CANCEL-OK: delete ki darkhwast cancel ho gayi (89)"
+else
+  echo "PRIVACY-CANCEL-FAIL: cancel ka marker nahi mila"
+fi
+
+echo "== 111 Voiceprint (Stage 5 item 90) =="
+# 3 jumlon se voiceprint banao, phir usi ki awaz se check karo.
+hook_broadcast "--es cmd step13 --es action voice --es kind enroll"
+sleep 5
+dismiss_anr
+if log_has "voiceprint enrolled sentences=3" "voiceprint ban gaya"; then
+  echo "VOICEPRINT-ENROLL-OK: 3 jumlon se voiceprint bana (90)"
+else
+  echo "VOICEPRINT-ENROLL-FAIL: enroll ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action voice --es kind check"
+sleep 5
+dismiss_anr
+if log_has "voiceprint verify score=" "voiceprint check hua" && log_has "match=true" "score threshold se upar hai"; then
+  echo "VOICEPRINT-CHECK-OK: voiceprint verify hua, match hai (90)"
+else
+  echo "VOICEPRINT-CHECK-FAIL: verify ya match ka marker nahi mila"
+fi
+
+echo "== 112 Adapter aur language packs (Stage 5 item 90) =="
+# Adapter: apni user ID se load ho. QVAC sirf spare phone par,
+# is phone par band hai. Packs ki list aur size dikhein.
+hook_broadcast "--es cmd step13 --es action adapter --es kind load"
+sleep 4
+dismiss_anr
+if log_has "adapter load ok user=" "adapter load ho gaya"; then
+  echo "ADAPTER-LOAD-OK: adapter apni user ID se load hua (90)"
+else
+  echo "ADAPTER-LOAD-FAIL: adapter load ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action adapter --es kind qvac"
+sleep 3
+dismiss_anr
+if log_has "qvac test blocked spare phone only" "QVAC band hai"; then
+  echo "ADAPTER-QVAC-OK: QVAC test spare phone par hi hota hai (90)"
+else
+  echo "ADAPTER-QVAC-FAIL: QVAC block ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action packs"
+sleep 3
+dismiss_anr
+if log_has "language packs listed count=" "packs ki list mili"; then
+  echo "PACKS-OK: language packs ki list aur size dikhe (90)"
+else
+  echo "PACKS-FAIL: packs ka marker nahi mila"
+fi
+
+echo "== 113 Community routines (Stage 5 item 90) =="
+# Default off hona chahiye: pehle dikhao (off), phir on karo,
+# phir template lagao (Room insert background thread par hota
+# hai, is liye 6 second intezar).
+hook_broadcast "--es cmd step13 --es action community --es kind show"
+sleep 3
+dismiss_anr
+if log_has "step13 community shown enabled=false" "community default off hai"; then
+  echo "COMMUNITY-OFF-OK: community routines default off hain (90)"
+else
+  echo "COMMUNITY-OFF-FAIL: default off ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action community --es kind toggle"
+sleep 3
+dismiss_anr
+if log_has "step13 community enabled=true" "community on ho gayi"; then
+  echo "COMMUNITY-TOGGLE-OK: community routines on ho gayin (90)"
+else
+  echo "COMMUNITY-TOGGLE-FAIL: toggle ka marker nahi mila"
+fi
+hook_broadcast "--es cmd step13 --es action community --es kind apply"
+sleep 6
+dismiss_anr
+if log_has "community template applied id=subah-kaam row=" "template lag gaya"; then
+  echo "COMMUNITY-APPLY-OK: Subah kaam template lag gaya (90)"
+else
+  echo "COMMUNITY-APPLY-FAIL: template apply ka marker nahi mila"
+fi
+shot 113-step13
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 3
 dismiss_anr

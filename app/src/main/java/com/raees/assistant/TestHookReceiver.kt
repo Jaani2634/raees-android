@@ -83,6 +83,22 @@ import java.io.File
  *                                 karo (research), ya server sync
  *                                 chalao (sync, kind=allow|deny|run).
  *                                 Items 82-87.
+ *   cmd=step13, action=open|earning|privacy|voice|adapter|
+ *     packs|community, kind=...
+ *                               -> Step 13: Step13Activity kholo
+ *                                 (open), earning entry joro aur
+ *                                 roz/hafte ka total dikhao (earning),
+ *                                 privacy dikhao/export/delete/cancel
+ *                                 karo (privacy, kind=show|export|
+ *                                 delete|cancel), voiceprint banao ya
+ *                                 check karo (voice, kind=enroll|
+ *                                 check), adapter load karo ya QVAC
+ *                                 check karo (adapter, kind=load|
+ *                                 qvac), language packs dikhao (packs),
+ *                                 ya community routines on/off, dikhao
+ *                                 ya template lagao (community,
+ *                                 kind=toggle|show|apply).
+ *                                 Items 88-90.
  *   cmd=routine10, action=seed|run|approve|reject|weekly,
  *     trigger=..., actionText=..., id=...
  *                               -> Step 10: Routine Level 3 seed karo,
@@ -845,6 +861,106 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                         }.start()
                         else -> Log.d(TAG, "step12 unknown action=$action")
+                    }
+                }
+                "step13" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val userId = ServerSync.currentUserId(context)
+                    Log.d(TAG, "step13 hook: action=$action")
+                    when (action) {
+                        "open" -> {
+                            Log.d(TAG, "step13 hook -> open Step13Activity")
+                            val i = Intent(context, Step13Activity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        // File, Keystore aur Room ka kaam background
+                        // thread par (routine10 wala pattern: main
+                        // thread par Room nahi chalta).
+                        "earning" -> Thread {
+                            val ok = EarningLog.addEntry(context, userId, 50000L, "test", "test entry")
+                            val today = EarningLog.todayTotal(context, userId)
+                            val week = EarningLog.weekTotal(context, userId)
+                            Log.d(TAG, "step13 earning done ok=$ok today=$today week=$week")
+                        }.start()
+                        "privacy" -> Thread {
+                            when (kind.ifBlank { "show" }) {
+                                "export" -> {
+                                    val file = PrivacyManager.downloadData(context, userId)
+                                    Log.d(TAG, "step13 privacy export ok=${file != null} file=${file?.name}")
+                                }
+                                "delete" -> {
+                                    val requested = PrivacyManager.requestDelete(context)
+                                    Log.d(TAG, "step13 privacy delete requested=$requested graceLeft=${PrivacyManager.graceLeftHours(context)}h")
+                                }
+                                "cancel" -> {
+                                    val cancelled = PrivacyManager.cancelDelete(context)
+                                    Log.d(TAG, "step13 privacy delete cancelled=$cancelled")
+                                }
+                                else -> {
+                                    val onDevice = PrivacyManager.onDeviceItems(context, userId)
+                                    val onServer = PrivacyManager.serverItems(context)
+                                    Log.d(TAG, "step13 privacy shown ondevice=${onDevice.size} server=${onServer.size}")
+                                }
+                            }
+                        }.start()
+                        "voice" -> Thread {
+                            when (kind.ifBlank { "enroll" }) {
+                                "check" -> {
+                                    val sample = "Mera naam Junaid hai aur main Rahim Yar Khan mein rehta hun"
+                                    val score = VoiceprintManager.verify(context, userId, sample)
+                                    Log.d(TAG, "step13 voiceprint check score=$score match=${VoiceprintManager.isMatch(score)}")
+                                }
+                                else -> {
+                                    val sentences = listOf(
+                                        "Mera naam Junaid hai",
+                                        "Main Rahim Yar Khan mein rehta hun",
+                                        "Raees mera madadgar hai"
+                                    )
+                                    val ok = VoiceprintManager.enroll(context, userId, sentences)
+                                    Log.d(TAG, "step13 voiceprint enrolled ok=$ok")
+                                }
+                            }
+                        }.start()
+                        "adapter" -> Thread {
+                            when (kind.ifBlank { "load" }) {
+                                "qvac" -> {
+                                    val allowed = UserAdapterManager.qvacTestAllowed()
+                                    Log.d(TAG, "step13 adapter qvac allowed=$allowed")
+                                }
+                                else -> {
+                                    UserAdapterManager.adapterFile(context, userId).writeText("test-adapter")
+                                    UserAdapterManager.recordAdapter(context, userId, 1024L)
+                                    val ok = UserAdapterManager.load(context, userId, userId)
+                                    Log.d(TAG, "step13 adapter load ok=$ok user=$userId")
+                                }
+                            }
+                        }.start()
+                        "packs" -> Thread {
+                            val list = LanguagePacks.listText(context)
+                            val lines = list.lines().size
+                            Log.d(TAG, "step13 packs listed lines=$lines")
+                        }.start()
+                        "community" -> Thread {
+                            when (kind.ifBlank { "show" }) {
+                                "toggle" -> {
+                                    val nowOn = !CommunityRoutines.isEnabled(context)
+                                    CommunityRoutines.setEnabled(context, nowOn)
+                                    Log.d(TAG, "step13 community enabled=$nowOn")
+                                }
+                                "apply" -> {
+                                    val ok = CommunityRoutines.applyTemplate(context, "subah-kaam")
+                                    Log.d(TAG, "step13 community apply ok=$ok")
+                                }
+                                else -> {
+                                    val count = CommunityRoutines.templates().size
+                                    Log.d(TAG, "step13 community shown enabled=${CommunityRoutines.isEnabled(context)} templates=$count")
+                                }
+                            }
+                        }.start()
+                        else -> Log.d(TAG, "step13 unknown action=$action")
                     }
                 }
                 "routine10" -> {
