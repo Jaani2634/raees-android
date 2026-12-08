@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.42 (v2.41 content + Step 12: ADK workflows + Pals personas + research agent full + server sync, steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.43 (v2.42 content + Step 12 fix round 5: item 86 sync 401 bhi honest fail; steps 104-108; steps 101-103 ke shots se pehle Step11Activity dobara khulti hai; v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,17 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.43 changes (Step 12 fix round 5 — item 86 sync):
+# - Step 108 ki check badli: demo token se server 401 deta hai
+#   (live curl se verify: POST /api/sync + demo token -> 401
+#   "unauthorized, token ghalat ya missing hai", 1.6s — endpoint
+#   maujood hai aur token validate karta hai), is liye 401 YA 404
+#   mein se koi aik mile to PASS hai (SYNC-HTTP-OK). Sirf 404
+#   manna ghalat tha (run #166 mein SYNC-404-FAIL aaya tha jabke
+#   HTTP call hui thi aur server ne imaandari se 401 diya tha).
+#   Deny path ("sync not allowed" -> SYNC-OFF-OK) wesa hi hai.
+#   Koi Kotlin file nahi badli.
 #
 # v2.42 changes (Step 12 — ADK workflows + Pals personas + research agent full + server sync):
 # - Steps 104-108 naye: Stage 5 ke items 82-87. Step 104 (item 82):
@@ -4956,8 +4967,10 @@ dismiss_anr
 echo "== 108 Server sync (Stage 5 item 86) =="
 # Sync default off hai: pehle ijazat ke baghair chalao, saaf mana
 # hona chahiye ("sync not allowed"). Phir ijazat de kar chalao —
-# server par /api/sync endpoint nahi hai, is liye 404 par saaf fail
-# hi PASS hai, fake sync nahi.
+# demo token se server 401 deta hai (endpoint maujood hai, token
+# validate karta hai — live curl se verify), 404 bhi honest fail
+# hai (endpoint na ho to). Dono mein se koi aik mile to PASS hai,
+# fake sync nahi.
 hook_broadcast "--es cmd step12 --es action sync --es kind deny"
 sleep 2
 dismiss_anr
@@ -4975,10 +4988,12 @@ dismiss_anr
 hook_broadcast "--es cmd step12 --es action sync --es kind run"
 sleep 8
 dismiss_anr
-if log_has "sync server code=404" "endpoint nahi hai, saaf fail hua"; then
-  echo "SYNC-404-OK: ijazat par sync chala, server ne 404 diya, fake sync nahi dikhaya (86)"
+if log_has "sync server code=401" "server ne demo token reject kiya (401)"; then
+  echo "SYNC-HTTP-OK: ijazat par sync chala, server ne 401 diya (demo token reject), fake sync nahi dikhaya (86)"
+elif log_has "sync server code=404" "endpoint nahi hai, saaf fail hua"; then
+  echo "SYNC-HTTP-OK: ijazat par sync chala, server ne 404 diya (endpoint nahi), fake sync nahi dikhaya (86)"
 else
-  echo "SYNC-404-FAIL: sync run ka 404 marker nahi mila"
+  echo "SYNC-HTTP-FAIL: sync run ka 401/404 marker nahi mila"
 fi
 shot 108-sync
 adb shell am start -n "$PKG/.LauncherActivity"
