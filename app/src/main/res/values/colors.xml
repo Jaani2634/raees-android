@@ -28,4 +28,20 @@
     <color name="jarvis_gold">#D4AF37</color>
     <color name="jarvis_gold_bright">#FFD98A</color>
     <color name="jarvis_red_bright">#FF453A</color>
+    <!-- Royal theme (v0.2.0): gold + black, professional. Colors ka
+         aik hi source: RoyalTheme.kt mein yahi values hain. -->
+    <color name="royal_gold">#D4AF37</color>
+    <color name="royal_gold_bright">#FFD98A</color>
+    <color name="royal_gold_deep">#8C6D1F</color>
+    <color name="royal_bg">#0B0505</color>
+    <color name="royal_panel">#1A0F08</color>
+    <color name="royal_text">#F5E6C4</color>
+    <color name="royal_text_dim">#C9A86A</color>
+    <color name="royal_red">#B3122E</color>
+    <color name="royal_red_bright">#E5484D</color>
+    <color name="royal_mic_bg">#3D0A12</color>
+    <color name="royal_gold_alpha40">#40D4AF37</color>
+    <color name="royal_gold_alpha00">#00D4AF37</color>
+    <color name="royal_red_alpha33">#33B3122E</color>
+    <color name="royal_red_alpha00">#00B3122E</color>
 </resources>

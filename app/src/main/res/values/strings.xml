@@ -14,8 +14,6 @@
     <string name="type_hint">Yahan likh kar bhejein...</string>
     <string name="btn_send">Bhejein</string>
     <string name="btn_mood">Mood</string>
-    <string name="btn_dashboard">Dashboard</string>
-    <string name="btn_launcher">Make Launcher</string>
     <string name="btn_settings">Settings</string>
     <string name="btn_download_model">Download offline model</string>
     <string name="status_online">Online</string>
@@ -62,13 +60,9 @@
     <string name="reactor_speed_fast">Tez</string>
     <string name="quick_apps">Quick apps</string>
     <string name="home_apps">Apps</string>
-    <string name="default_launcher_title">Raees ko default launcher banayein</string>
-    <string name="default_launcher_steps">Raees ko poora launcher banane ke liye: neeche Set default launcher dabayein, phir Raees chunein, phir Home dabayein to Raees launcher khulega.</string>
     <string name="call_confirm">Make a call?</string>
     <string name="sms_confirm">Send SMS?</string>
     <string name="launcher_title">Raees Launcher</string>
-    <string name="launcher_note">This becomes your home screen. Choosing the default launcher is up to you, Android will ask.</string>
-    <string name="btn_set_default_launcher">Make default launcher</string>
     <string name="tile_call">Call</string>
     <string name="tile_sms">SMS</string>
     <string name="tile_music">Music</string>
@@ -117,8 +111,6 @@
     <string name="idea_title">Idea of the day</string>
     <string name="organize_title">Organize suggestion</string>
     <string name="search_apps">Search apps…</string>
-    <string name="recent_title">Recent apps</string>
-    <string name="folders_title">Folders</string>
     <string name="btn_new_folder">New folder</string>
     <string name="btn_add_widget">Add widget</string>
     <string name="folder_name_hint">Folder name</string>
@@ -257,6 +249,18 @@
     <string name="hybrid_theme">Hybrid Gold</string>
     <string name="classic_theme">Classic Cyan</string>
     <string name="emerald_theme">Emerald</string>
+    <string name="royal_theme">Royal Gold</string>
+    <string name="royal_wallpaper">Royal Gold</string>
+    <string name="royal_tagline">AI Assistant • Ready</string>
+    <string name="royal_mic_hint">Tap to speak with Raees • Hold for voice mode</string>
+    <string name="royal_feat_chat">Chat</string>
+    <string name="royal_feat_tools">Tools</string>
+    <string name="royal_feat_vision">Vision</string>
+    <string name="royal_feat_media">Media</string>
+    <string name="royal_feat_code">Code</string>
+    <string name="royal_feat_memory">Memory</string>
+    <string name="royal_feat_search">Search</string>
+    <string name="royal_feat_tasks">Tasks</string>
     <string name="theme_applied">Theme lag gaya</string>
     <string name="accent_gold">Gold</string>
     <string name="reactor_color_gold">Gold</string>
@@ -490,6 +494,7 @@
     <string name="vision5_onboard_next">Aage</string>
     <string name="vision5_onboard_back">Wapas</string>
     <string name="vision5_onboard_done">Shuru karo</string>
+    <string name="vision5_onboard_test_skip">Test skip karein</string>
     <string name="vision5_drawer">Vision dekho</string>
     <string name="vision5_gui_ok">Vision screen 6 words par poori hai.</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
@@ -526,9 +531,6 @@
 
     <!-- Step 6 (v0.1.9): simple home, floating overlay, HUD modules,
          model lab, onboarding. Sab Roman Urdu, koi em dash nahi. -->
-    <string name="home_mic">Mic</string>
-    <string name="home_chat">Chat</string>
-    <string name="home_settings">Settings</string>
     <string name="floating_title">Raees</string>
     <string name="floating_status">Main yahan hun</string>
     <string name="floating_speak">Bolo</string>
@@ -565,7 +567,6 @@
     <string name="keystatus_title">Keys ki status</string>
     <string name="keystatus_test">Test</string>
     <string name="keystatus_reset">Reset</string>
-    <string name="keystatus_dashboard">Dashboard mein key paste karein</string>
     <string name="keystatus_ok">Theek hai</string>
     <string name="keystatus_missing">Nahi hai</string>
     <string name="keystatus_testmode">Test mode: server se rabta nahi, demo data</string>
@@ -606,4 +607,25 @@
     <string name="missed_no_calls">Koi missed call nahi</string>
     <string name="missed_auto_text">Assalam o Alaikum, main abhi call nahi utha saka. Thori der mein call back karunga. Raees</string>
     <string name="missed_reminder">ko call back karo</string>
+    <!-- v0.2.0 home + launcher redesign: side drawer, recommended apps, Admin (PIN). -->
+    <string name="drawer_menu">Menu</string>
+    <string name="drawer_settings_section">Settings</string>
+    <string name="drawer_apps_section">Apps</string>
+    <string name="drawer_quick_section">Quick actions</string>
+    <string name="drawer_folders_section">Folders</string>
+    <string name="drawer_all_apps">Saari apps</string>
+    <string name="drawer_add_widget">Widget jodein</string>
+    <string name="drawer_new_folder">Naya folder</string>
+    <string name="recommended_title">Recommended apps</string>
+    <string name="drawer_update">Update</string>
+    <string name="update_checking">Update check kar raha hun...</string>
+    <string name="update_check_failed">Update check nahi ho saka, baad mein try karein</string>
+    <string name="update_no_update">App latest version par hai</string>
+    <string name="update_available_msg">Raees ka naya version aa gaya hai. Data mehfooz rahega, uninstall nahi hoga.</string>
+    <string name="update_downloading">Update download ho raha hai...</string>
+    <string name="update_downloaded">Update download ho gaya</string>
+    <string name="update_install_msg">Install karein? Purani app ke upar install hoga, data mehfooz rahega, uninstall nahi hoga. System install dialog aik dafa tap mangega.</string>
+    <string name="update_install_now">Install karein</string>
+    <string name="update_need_permission">Pehle install ki ijazat dein, phir dobara try karein</string>
+    <string name="update_install_failed">Install nahi ho saka</string>
 </resources>
