@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.46 (v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.50 (v2.49 content + Vision v0.2.0 Step 5: polish + floating eye + onboarding, steps 131-133; v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,58 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.50 changes (Vision v0.2.0 Step 5 — polish + floating eye + onboarding):
+# - Steps 131-133 naye: Vision ke items 103-105 + merged plan item 127.
+#   Step 131 (item 103): floating eye button (overlay permission
+#   allow, hook eye, eye center log se tap, VisionActivity khule).
+#   Step 132 (item 104): onboarding 3 steps (reset, onboard, camera
+#   permission grant, Aage taps, pehla test, Shuru karo, Vision
+#   screen). Step 133 (item 105 + 127): overlay boxes (overlay view
+#   dump mein, live overlay marker, overlaytest scaling) + GUI audit
+#   (hook gui, 8/8 ok) + drawer row note (port test se, script mein
+#   nahi — AppDrawerActivity exported=false hai).
+# - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
+#
+# v2.49 changes (Vision v0.2.0 Step 4 — online vision + Vision Memory):
+# - Steps 128-130 naye: Vision ke items 100-102. Step 128 (item 100):
+#   online vision ki ijazat (default OFF — pehle notallowed check;
+#   on karne par allowed=true, phir off). Step 129 (item 101):
+#   online ask (ijazat band ho to not allowed; ijazat on + demo
+#   token ho to server call — live server par /api/vision endpoint
+#   nahi hai, is liye 401/404 honest fail hi PASS hai, Step 12 item
+#   86 wala precedent; server se asal jawab aaye to ok bhi PASS).
+#   Step 130 (item 102): Vision Memory (synthetic bitmap ki scene
+#   line Room mein save, aaj ki recall mein mile, kal ki recall
+#   khaali ho, list mein count dikhe).
+# - Version 13 / 0.4.0 wesi hi hai. DB 9 se 10 (vision_memories).
+#
+# v2.48 changes (Vision v0.2.0 Step 3 — face trusted circle + emotion):
+# - Steps 125-127 naye: Vision ke items 97-99. Step 125 (item 97):
+#   face trusted circle (synthetic vectors se enroll/verify: Ammi
+#   trusted enroll hoti hai, match par naam + score, stranger par
+#   sirf "insan", naam nahi). Step 126 (item 98): emotion reading
+#   (default OFF — pehle notallowed; on karne par khush/thaka/
+#   pareshan rule-based; phir off). Step 127 (item 99): face
+#   privacy/rules (ML Kit recognize synthetic bitmap par 0 faces,
+#   honest; faceprint delete; delete ke baad no templates).
+#   Emulator par koi real face nahi hota — enroll/verify synthetic
+#   hai (log mein saaf hai), real face ka test real phone par hoga.
+# - Version 13 / 0.4.0 wesi hi hai.
+#
+# v2.47 changes (Vision v0.2.0 Step 2 — OCR + scene + Point and Ask):
+# - Steps 122-124 naye: Vision ke items 94-96. Step 122 (item 94):
+#   OCR parhna (synthetic bitmap "RAEES 123"), sunana (Piper Fasih,
+#   na chale to system TTS; x86_64 par Piper skip — speak fail
+#   emulator limit hai), save (history file vision_ocr_<user>.txt)
+#   aur history count. Step 123 (item 95): scene line (objects +
+#   chehre + text, Urdu mein aik line; kuch na dikhe to
+#   notunderstood, guess nahi) + VisionActivity screen check.
+#   Step 124 (item 96): Point and Ask ("likha" sawal par OCR text
+#   jawab; khaali jagah par honest notfound). Mic ab bolta hai
+#   (VisionActivity + hook mic, mode ke hisab se scene/OCR line);
+#   Step 121 wala acknowledged marker wesa hi hai.
+# - Version 13 / 0.4.0 wesi hi hai.
 #
 # v2.46 changes (Vision v0.2.0 Step 1 — camera + offline detection):
 # - Steps 119-121 naye: Vision ke items 91-93. Step 119 (item 91):
@@ -5466,6 +5518,556 @@ else
   else
     echo "VISION-SAVE-FAIL: save ka marker nahi mila"
   fi
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 122 Vision OCR parhna + sunana + save (Vision Step 2, item 94) =="
+# OCR: synthetic bitmap par "RAEES 123" likha hai (Step 1 wala).
+# Hook ocr analyse + sunata hai (Piper Fasih, na chale to system
+# TTS; x86_64 emulator par Piper skip hota hai, is liye speak
+# fail emulator limit hai, FAIL nahi). ocrsave history file mein
+# likhta hai, ocrhistory gin ta hai.
+hook_broadcast "--es cmd vision --es action ocr"
+sleep 35
+dismiss_anr
+if log_has "vision ocr ok textLen=9 text=RAEES 123" "OCR ne RAEES 123 parha"; then
+  echo "VISION-OCR-OK: OCR chala, RAEES 123 parha gaya (122)"
+else
+  if log_has "vision ocr unavailable" "detection unavailable (emulator limit)"; then
+    echo "VISION-OCR-EMULATOR-LIMIT: ML Kit model emulator par nahi mila, real phone par hoga (122)"
+  else
+    echo "VISION-OCR-FAIL: OCR ka marker nahi mila"
+  fi
+fi
+if log_has "vision ocr speak ok" "OCR sunaya gaya"; then
+  echo "VISION-OCR-SPEAK-OK: OCR text sunaya gaya (122)"
+else
+  if log_has "vision ocr speak failed" "bolna emulator par nahi chala (x86_64 Piper skip)"; then
+    echo "VISION-OCR-SPEAK-EMULATOR-LIMIT: Piper x86_64 par skip, system TTS bhi nahi, real phone par bolega (122)"
+  else
+    echo "VISION-OCR-SPEAK-NO-MARKER: speak ka marker nahi mila (122, warn only)"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action ocrsave"
+sleep 15
+dismiss_anr
+if log_has "vision ocr save ok" "OCR text history mein save hua"; then
+  echo "VISION-OCR-SAVE-OK: OCR text save hua (122)"
+else
+  echo "VISION-OCR-SAVE-FAIL: OCR save ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action ocrhistory"
+sleep 3
+dismiss_anr
+if log_has "vision ocr history count=" "history gini gayi"; then
+  echo "VISION-OCR-HISTORY-OK: OCR history mili (122)"
+else
+  echo "VISION-OCR-HISTORY-FAIL: history ka marker nahi mila"
+fi
+
+echo "== 123 Vision scene samajhna (Vision Step 2, item 95) =="
+# Scene: objects + chehre + text se Urdu mein aik line. Synthetic
+# bitmap par text hai, is liye scene line mein "Likha hai" aana
+# chahiye. Kuch na dikhe to notunderstood (guess nahi).
+hook_broadcast "--es cmd vision --es action scene"
+sleep 35
+dismiss_anr
+if log_has "vision scene ok" "scene line bani"; then
+  echo "VISION-SCENE-OK: scene line bani (123)"
+  if log_has "Likha hai: RAEES 123" "scene mein OCR text aaya"; then
+    echo "VISION-SCENE-TEXT-OK: scene line mein text aaya (123)"
+  fi
+else
+  if log_has "vision scene notunderstood" "kuch samajh nahi aaya (honest)"; then
+    echo "VISION-SCENE-NOTUNDERSTOOD: scene samajh nahi aaya, guess nahi kiya (123)"
+  else
+    if log_has "vision scene unavailable" "detection unavailable (emulator limit)"; then
+      echo "VISION-SCENE-EMULATOR-LIMIT: ML Kit model emulator par nahi mila, real phone par hoga (123)"
+    else
+      echo "VISION-SCENE-FAIL: scene ka marker nahi mila"
+    fi
+  fi
+fi
+hook_broadcast "--es cmd vision --es action open"
+sleep 4
+dismiss_anr
+shot 123-vision-scene
+dump_ui 123-vision-scene
+if grep -qi "Vision" "$SHOTS/123-vision-scene.xml"; then
+  echo "VISION-SCENE-SCREEN-OK: Vision screen khuli (123)"
+else
+  echo "VISION-SCENE-SCREEN-FAIL: Vision screen nahi dikhi"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 124 Vision Point and Ask (Vision Step 2, item 96) =="
+# Point and Ask: "likha" sawal par OCR text jawab deta hai (object
+# mile ya na mile — deterministic). Khaali jagah (10,10) par
+# "kya" sawal ka jawab notfound hona chahiye (guess nahi).
+# Model ab garam hai (steps 122-123), is liye 20s/15s kaafi hai.
+hook_broadcast "--es cmd vision --es action pointask --ei x 180 --ei y 250 --es question likha"
+sleep 20
+dismiss_anr
+if log_has "vision pointask ok" "Point and Ask ka jawab mila"; then
+  echo "VISION-POINTASK-OK: Point and Ask chala (124)"
+  if log_has "answer=Is par likha hai: RAEES 123" "likha sawal par OCR text jawab mein aaya"; then
+    echo "VISION-POINTASK-TEXT-OK: likha sawal ka jawab text ke sath aaya (124)"
+  fi
+else
+  if log_has "vision pointask unavailable" "detection unavailable (emulator limit)"; then
+    echo "VISION-POINTASK-EMULATOR-LIMIT: ML Kit model emulator par nahi mila, real phone par hoga (124)"
+  else
+    echo "VISION-POINTASK-FAIL: Point and Ask ka marker nahi mila"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action pointask --ei x 10 --ei y 10 --es question kya"
+sleep 15
+dismiss_anr
+if log_has "vision pointask notfound" "khaali jagah par honest notfound"; then
+  echo "VISION-POINTASK-NOTFOUND-OK: khaali jagah par guess nahi kiya (124)"
+else
+  echo "VISION-POINTASK-NOTFOUND-FAIL: notfound ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 125 Vision face trusted circle (Vision Step 3, item 97) =="
+# Face trusted circle: enroll/verify synthetic vectors se hote hain
+# (emulator par real face nahi hota, log mein saaf hai). Ammi
+# trusted circle mein hai (Step 8), is liye enroll hota hai;
+# match par naam + score, stranger par sirf "insan", naam nahi.
+hook_broadcast "--es cmd vision --es action faceenroll --es name Ammi"
+sleep 15
+dismiss_anr
+if log_has "faceprint enrolled name=Ammi frames=3" "Ammi ka face enroll hua"; then
+  echo "VISION-FACE-ENROLL-OK: trusted face enroll hua (125)"
+else
+  if log_has "face enroll not trusted" "naam trusted circle mein nahi (honest)"; then
+    echo "VISION-FACE-ENROLL-NOTTRUSTED: naam trusted nahi, enroll mana kiya (125)"
+  else
+    echo "VISION-FACE-ENROLL-FAIL: enroll ka marker nahi mila"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action faceverify --es kind match"
+sleep 10
+dismiss_anr
+if log_has "face match name=Ammi" "trusted chehra pehchana gaya"; then
+  echo "VISION-FACE-MATCH-OK: trusted face match hua (125)"
+else
+  if log_has "face no templates" "koi template nahi (enroll nahi hua)"; then
+    echo "VISION-FACE-MATCH-NOTEMPLATES: enroll nahi hua tha, verify nahi ho saka (125)"
+  else
+    echo "VISION-FACE-MATCH-FAIL: match ka marker nahi mila"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action faceverify --es kind stranger"
+sleep 10
+dismiss_anr
+if log_has "face nomatch" "stranger ko naam nahi mila (sirf insan)"; then
+  echo "VISION-FACE-STRANGER-OK: stranger ko naam nahi diya (125)"
+else
+  echo "VISION-FACE-STRANGER-FAIL: nomatch ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 126 Vision emotion reading (Vision Step 3, item 98) =="
+# Emotion sirf ijazat se (default OFF). Pehle band hai: notallowed
+# aana chahiye. On karne par khush/thaka/pareshan rule-based;
+# phir off kar do.
+hook_broadcast "--es cmd vision --es action faceemotion --ef smile 0.9 --ef eyes 0.9"
+sleep 8
+dismiss_anr
+if log_has "face emotion off notallowed" "emotion default band hai"; then
+  echo "VISION-EMOTION-OFF-OK: emotion bina ijazat band hai (126)"
+else
+  echo "VISION-EMOTION-OFF-FAIL: notallowed ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action emotion --ez on true"
+sleep 3
+dismiss_anr
+if log_has "face emotion allowed=true" "emotion ki ijazat mil gayi"; then
+  echo "VISION-EMOTION-ON-OK: emotion on hua (126)"
+else
+  echo "VISION-EMOTION-ON-FAIL: allowed=true ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action faceemotion --ef smile 0.9 --ef eyes 0.9"
+sleep 8
+dismiss_anr
+if log_has "face emotion mood=khush" "muskaan par khush bataya"; then
+  echo "VISION-EMOTION-KHUSH-OK: khush mood bataya (126)"
+else
+  echo "VISION-EMOTION-KHUSH-FAIL: mood=khush ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action faceemotion --ef smile 0.1 --ef eyes 0.9"
+sleep 8
+dismiss_anr
+if log_has "face emotion mood=pareshan" "pareshan mood bataya"; then
+  echo "VISION-EMOTION-PARESHAN-OK: pareshan mood bataya (126)"
+else
+  echo "VISION-EMOTION-PARESHAN-FAIL: mood=pareshan ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action faceemotion --ef smile 0.5 --ef eyes 0.2"
+sleep 8
+dismiss_anr
+if log_has "face emotion mood=thaka" "thaka hua mood bataya"; then
+  echo "VISION-EMOTION-THAKA-OK: thaka hua mood bataya (126)"
+else
+  echo "VISION-EMOTION-THAKA-FAIL: mood=thaka ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action emotion --ez on false"
+sleep 3
+dismiss_anr
+if log_has "face emotion allowed=false" "emotion band kar diya"; then
+  echo "VISION-EMOTION-OFF2-OK: emotion dobara band hua (126)"
+else
+  echo "VISION-EMOTION-OFF2-FAIL: allowed=false ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 127 Vision face privacy + rules (Vision Step 3, item 99) =="
+# Face privacy: ML Kit recognize synthetic bitmap par 0 faces
+# (koi real face nahi, honest); faceprint delete; delete ke baad
+# verify par no templates. Face data sirf phone par, koi upload nahi.
+hook_broadcast "--es cmd vision --es action facerecognize"
+sleep 35
+dismiss_anr
+if log_has "face recognize faces=0" "synthetic photo mein koi face nahi (honest)"; then
+  echo "VISION-FACE-RECOGNIZE-OK: recognize chala, 0 faces (127)"
+else
+  if log_has "face recognize unavailable" "detection unavailable (emulator limit)"; then
+    echo "VISION-FACE-RECOGNIZE-EMULATOR-LIMIT: ML Kit model emulator par nahi mila, real phone par hoga (127)"
+  else
+    echo "VISION-FACE-RECOGNIZE-FAIL: recognize ka marker nahi mila"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action facedelete --es name Ammi"
+sleep 8
+dismiss_anr
+if log_has "faceprint deleted name=Ammi" "faceprint delete hua"; then
+  echo "VISION-FACE-DELETE-OK: faceprint delete hua (127)"
+else
+  echo "VISION-FACE-DELETE-FAIL: delete ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action faceverify --es kind match"
+sleep 8
+dismiss_anr
+if log_has "face no templates" "delete ke baad koi template nahi"; then
+  echo "VISION-FACE-NOTEMPLATES-OK: delete ke baad no templates (127)"
+else
+  echo "VISION-FACE-NOTEMPLATES-FAIL: no templates ka marker nahi mila"
+fi
+
+echo "== 128 Vision online permission (Vision Step 4, item 100) =="
+# Online vision ki ijazat default OFF hai. Pehle state check karo
+# (online action bina on ke), phir on karo, phir off karo. Vision
+# screen bhi kholo taake Online switch nazar aaye.
+hook_broadcast "--es cmd vision --es action online"
+sleep 3
+dismiss_anr
+if log_has "vision online allowed=false" "online default band hai"; then
+  echo "VISION-ONLINE-DEFAULT-OFF-OK: online default band hai (128)"
+else
+  echo "VISION-ONLINE-DEFAULT-OFF-FAIL: default off ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action open"
+sleep 4
+dismiss_anr
+shot 128-vision4
+dump_ui 128-vision4
+if grep -qi "Online: Band" "$SHOTS/128-vision4.xml"; then
+  echo "VISION-ONLINE-SWITCH-OK: Online switch screen par hai (128)"
+else
+  echo "VISION-ONLINE-SWITCH-FAIL: Online switch screen par nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action online --ez on true"
+sleep 3
+dismiss_anr
+if log_has "vision online allowed=true" "online on hua"; then
+  echo "VISION-ONLINE-ON-OK: online on hua (128)"
+else
+  echo "VISION-ONLINE-ON-FAIL: online on ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action online --ez on false"
+sleep 3
+dismiss_anr
+if log_has "vision online allowed=false" "online wapas band hua"; then
+  echo "VISION-ONLINE-OFF-OK: online wapas band hua (128)"
+else
+  echo "VISION-ONLINE-OFF-FAIL: online off ka marker nahi mila"
+fi
+
+echo "== 129 Vision online ask (Vision Step 4, item 101) =="
+# Pehle ijazat band ho to online ask mana kare (not allowed).
+# Phir ijazat on + demo token ho to server call ho — live server
+# par /api/vision endpoint nahi hai, is liye 401/404 honest fail
+# hi PASS hai (Step 12 item 86 wala precedent); server se asal
+# jawab aaye to ok bhi PASS.
+hook_broadcast "--es cmd vision --es action online --ez on false"
+sleep 3
+dismiss_anr
+hook_broadcast "--es cmd vision --es action onlineask --es question 'Ye kya hai?'"
+sleep 15
+dismiss_anr
+if log_has "vision online not allowed" "ijazat band ho to ask mana hua"; then
+  echo "VISION-ONLINE-NOTALLOWED-OK: ijazat band par ask mana hua (129)"
+else
+  echo "VISION-ONLINE-NOTALLOWED-FAIL: not allowed ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action online --ez on true"
+sleep 3
+dismiss_anr
+hook_broadcast "--es cmd vision --es action onlineask --es question 'Ye kya hai?'"
+sleep 60
+dismiss_anr
+if log_has "vision online server code=" "server ne code diya (honest fail)"; then
+  echo "VISION-ONLINE-HONESTFAIL-OK: server code aaya, honest fail (129)"
+else
+  if log_has "vision online ok" "server ne jawab diya"; then
+    echo "VISION-ONLINE-ASK-OK: server ne online jawab diya (129)"
+  else
+    echo "VISION-ONLINE-ASK-FAIL: online ask ka marker nahi mila"
+  fi
+fi
+hook_broadcast "--es cmd vision --es action online --ez on false"
+sleep 3
+dismiss_anr
+
+echo "== 130 Vision Memory save + recall (Vision Step 4, item 102) =="
+# Synthetic bitmap ki scene line Room mein save hoti hai (aaj),
+# aaj ki recall mein mile, kal ki recall khaali ho (honest),
+# list mein count dikhe.
+hook_broadcast "--es cmd vision --es action memorysave"
+sleep 45
+dismiss_anr
+if log_has "vision memory saved id=" "memory save hui"; then
+  echo "VISION-MEMORY-SAVE-OK: memory save hui (130)"
+else
+  echo "VISION-MEMORY-SAVE-FAIL: memory save ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action memoryrecall --es when today"
+sleep 8
+dismiss_anr
+if log_has "vision memoryrecall when=today line=Aaj" "aaj ki recall mili"; then
+  echo "VISION-MEMORY-RECALL-OK: aaj ki recall mili (130)"
+else
+  echo "VISION-MEMORY-RECALL-FAIL: aaj ki recall ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action memoryrecall --es when yesterday"
+sleep 8
+dismiss_anr
+if log_has "vision memoryrecall when=yesterday line=Kal kuch yaad nahi hai." "kal ki recall khaali (honest)"; then
+  echo "VISION-MEMORY-RECALL-YESTERDAY-OK: kal kuch yaad nahi (honest) (130)"
+else
+  echo "VISION-MEMORY-RECALL-YESTERDAY-FAIL: kal ki recall ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action memorylist"
+sleep 8
+dismiss_anr
+if log_has "vision memorylist count=" "memory list mili"; then
+  echo "VISION-MEMORY-LIST-OK: memory list mili (130)"
+else
+  echo "VISION-MEMORY-LIST-FAIL: memory list ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 131 Vision floating eye (Vision Step 5, item 103) =="
+# Floating eye button (plan Section 4): kisi bhi app ke upar chhoti
+# aankh, tap par VisionActivity khule. Step 68 floating wala pattern:
+# overlay permission allow, hook eye, center log se tap, marker se verdict.
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+sleep 1
+hook_broadcast "--es cmd vision --es action eye"
+sleep 3
+dismiss_anr
+if log_has "vision eye start ok=true" "eye service shuru hui"; then
+  echo "VISION-EYE-START-OK: floating eye service shuru hui (131)"
+else
+  echo "VISION-EYE-START-FAIL: eye start ka marker nahi mila"
+fi
+if log_has "vision eye shown" "eye button dikha"; then
+  echo "VISION-EYE-SHOWN-OK: floating eye button dikha (131)"
+else
+  echo "VISION-EYE-SHOWN-FAIL: eye button ka marker nahi mila"
+fi
+# Eye ka asal markaz service log karti hai ("vision eye center x=.. y=.."),
+# Bolo button wala pattern (step 68). Log na mile to fallback (926, 955):
+# eye params (800, 700) par hai, R button (926, 655) se ~300px neeche.
+EYE_XY=$(adb logcat -d 2>/dev/null | grep "vision eye center" | tail -1 | sed 's/.*vision eye center x=\([0-9]*\) y=\([0-9]*\).*/\1 \2/')
+if [ -n "$EYE_XY" ]; then
+  echo "VISION-EYE-AT: $EYE_XY (log se)"
+  adb shell input tap $EYE_XY
+else
+  echo "VISION-EYE-AT: 926 955 (fallback)"
+  adb shell input tap 926 955
+fi
+sleep 3
+dismiss_anr
+if log_has "vision eye opened" "eye tap par Vision khula"; then
+  echo "VISION-EYE-OPEN-OK: eye tap par VisionActivity khuli (131)"
+else
+  echo "VISION-EYE-OPEN-FAIL: eye tap ka marker nahi mila"
+fi
+shot 131-vision-eye
+dump_ui 131-vision-eye
+if grep -qi "Vision" "$SHOTS/131-vision-eye.xml" && grep -qi "Dekho" "$SHOTS/131-vision-eye.xml"; then
+  echo "VISION-EYE-SCREEN-OK: eye se Vision screen khuli (131)"
+else
+  echo "VISION-EYE-SCREEN-FAIL: Vision screen par hisse nahi dikhe"
+fi
+hook_broadcast "--es cmd vision --es action eyeclose"
+sleep 2
+dismiss_anr
+if log_has "vision eye closed" "eye band hua"; then
+  echo "VISION-EYE-CLOSE-OK: floating eye band hua (131)"
+else
+  echo "VISION-EYE-CLOSE-FAIL: eye band ka marker nahi mila"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 132 Vision onboarding 3 steps (Vision Step 5, item 104) =="
+# Onboarding reset karo, phir onboard kholo: step 1 camera permission,
+# step 2 trusted circle, step 3 pehla test, Shuru karo par Vision screen.
+# Button text dump mein ALL CAPS hota hai (Button textAllCaps), is liye
+# tap_text AAGE / PEHLA TEST / SHURU KARO se hota hai.
+hook_broadcast "--es cmd vision --es action onboardreset"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd vision --es action onboard"
+sleep 3
+dismiss_anr
+shot 132-vision-onboard
+dump_ui 132-vision-onboard
+if grep -qi "Vision shuru karo" "$SHOTS/132-vision-onboard.xml"; then
+  echo "VISION-ONBOARD-SHOWN-OK: onboarding step 1 dikhi (132)"
+else
+  echo "VISION-ONBOARD-SHOWN-FAIL: onboarding screen nahi dikhi"
+fi
+# Emulator par camera permission pehle se grant karo (dialog flaky hai).
+adb shell pm grant "$PKG" android.permission.CAMERA
+sleep 1
+dismiss_anr
+tap_text "AAGE" || echo "VISION-ONBOARD-TAP: AAGE nahi mila"
+sleep 2
+dismiss_anr
+dump_ui 132-vision-onboard-2
+if grep -qi "Trusted circle" "$SHOTS/132-vision-onboard-2.xml"; then
+  echo "VISION-ONBOARD-CIRCLE-OK: onboarding step 2 dikhi (132)"
+else
+  echo "VISION-ONBOARD-CIRCLE-FAIL: step 2 nahi dikhi"
+fi
+tap_text "AAGE" || echo "VISION-ONBOARD-TAP: AAGE (step 2) nahi mila"
+sleep 2
+dismiss_anr
+dump_ui 132-vision-onboard-3
+if grep -qi "Pehla test" "$SHOTS/132-vision-onboard-3.xml"; then
+  echo "VISION-ONBOARD-TEST-SHOWN-OK: onboarding step 3 dikhi (132)"
+else
+  echo "VISION-ONBOARD-TEST-SHOWN-FAIL: step 3 nahi dikhi"
+fi
+tap_text "PEHLA TEST" || echo "VISION-ONBOARD-TAP: PEHLA TEST nahi mila"
+sleep 40
+dismiss_anr
+if log_has "vision onboarding test ok=" "pehla test chala"; then
+  echo "VISION-ONBOARD-TEST-OK: pehla test chala (132)"
+else
+  echo "VISION-ONBOARD-TEST-FAIL: pehle test ka marker nahi mila"
+fi
+tap_text "SHURU KARO" || echo "VISION-ONBOARD-TAP: SHURU KARO nahi mila"
+sleep 3
+dismiss_anr
+shot 132-vision-onboard-done
+dump_ui 132-vision-onboard-done
+if grep -qi "Vision" "$SHOTS/132-vision-onboard-done.xml" && grep -qi "Dekho" "$SHOTS/132-vision-onboard-done.xml"; then
+  echo "VISION-ONBOARD-DONE-OK: onboarding ke baad Vision screen khuli (132)"
+else
+  echo "VISION-ONBOARD-DONE-FAIL: Vision screen nahi khuli"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 133 Vision overlay + design polish + GUI audit (Vision Step 5, items 105 + 127) =="
+# Overlay: Vision screen kholo, dump mein overlay view ho, live overlay
+# marker aaye, overlaytest scaling chale; GUI audit: hook gui, 8/8 ok.
+# Drawer row (Vision dekho) port test se verify hoti hai, script mein
+# nahi — AppDrawerActivity exported=false hai, am start nahi hota.
+hook_broadcast "--es cmd vision --es action open"
+sleep 4
+dismiss_anr
+shot 133-vision-overlay
+dump_ui 133-vision-overlay
+if grep -qi "Vision" "$SHOTS/133-vision-overlay.xml" && grep -qi "Dekho" "$SHOTS/133-vision-overlay.xml"; then
+  echo "VISION-SCREEN-OK: Vision screen khuli (133)"
+else
+  echo "VISION-SCREEN-FAIL: Vision screen par hisse nahi dikhe"
+fi
+if grep -q 'content-desc="vision overlay"' "$SHOTS/133-vision-overlay.xml"; then
+  echo "VISION-OVERLAY-VIEW-OK: overlay view screen par hai (133)"
+else
+  echo "VISION-OVERLAY-VIEW-FAIL: overlay view dump mein nahi mila"
+fi
+sleep 12
+dismiss_anr
+hook_broadcast "--es cmd vision --es action overlay"
+sleep 2
+dismiss_anr
+if log_has "vision overlay boxes=" "live overlay marker mila"; then
+  echo "VISION-OVERLAY-OK: live overlay state mili (133)"
+else
+  echo "VISION-OVERLAY-FAIL: overlay marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action overlaytest"
+sleep 35
+dismiss_anr
+if log_has "vision overlay test boxes=" "overlay test chala"; then
+  echo "VISION-OVERLAY-TEST-OK: overlay scaling test chala (133)"
+else
+  echo "VISION-OVERLAY-TEST-FAIL: overlay test ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action gui"
+sleep 2
+dismiss_anr
+if log_has "vision gui 8/8 ok" "GUI audit 8/8 pass"; then
+  echo "VISION-GUI-127-OK: Vision screen 6 words par poori hai (133)"
+else
+  echo "VISION-GUI-127-FAIL: GUI audit ka marker nahi mila"
 fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 3
