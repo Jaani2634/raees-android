@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Royal mic button background (v0.2.0): gold ring + deep red core. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/royal_mic_bg" />
+    <stroke android:width="3dp" android:color="@color/royal_gold" />
+</shape>
