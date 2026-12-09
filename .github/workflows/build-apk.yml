@@ -1,12 +1,9 @@
 name: Build Raees APK
 
-# v0.2.0: FULL build — 1 GB brain model bhi APK me hota hai.
-# Model repo me commit NAHI hota (GitHub web upload 100 MB/file).
-# Build waqt GitHub Actions use HuggingFace se download karke
-# assets/llama me daalta hai (cache ke sath). Test build
-# (emulator-test.yml) me ye download NAHI hota, is liye test APK
-# halka rehta hai aur emulator tez chalta hai. Test build me brain
-# model ki jagah LiteBrain chalta hai.
+# v0.2.0: base APK — Qwen brain model APK me NAHI hota (on-demand
+# download, ModelLab/Packs screen se WiFi par). Is liye base APK
+# ~182 MB rehta hai. Test build (emulator-test.yml) me bhi model
+# nahi hota, wahan LiteBrain chalta hai.
 #
 # Sirf artifact banta hai, PUBLIC RELEASE SIRF TAG PAR. Plan ka rule
 # hai: pehle emulator (sandbox) mein verify ho, phir hi release banegi
@@ -42,21 +39,19 @@ jobs:
       # Bade binaries GitHub web upload ki 25 MB limit ki wajah se
       # split parts mein commit hote hain (har part 20 MB). Build se
       # pehle unhe dobara jor kar sha256 se verify kiya jata hai.
-      # Parts: sherpa AAR 57 MB, aegis onnx 64 MB, fasih zip 67 MB,
-      # vosk zip 41 MB. Reassembled files kabhi commit nahi hoti
-      # (.gitignore mein hain).
+      # Parts: sherpa AAR 57 MB, aegis onnx 64 MB, fasih zip 67 MB.
+      # v0.2.0: vosk zip parts hata diye (Vosk on-demand download hai).
+      # Reassembled files kabhi commit nahi hoti (.gitignore mein hain).
       - name: Reassemble split binaries
         run: |
           set -e
           cat app/libs/sherpa-onnx-1.13.3.aar.part-* > app/libs/sherpa-onnx-1.13.3.aar
           cat app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx.part-* > app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx
           cat app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip.part-* > app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip
-          cat app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip.part-* > app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip
           echo "243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6  app/libs/sherpa-onnx-1.13.3.aar" | sha256sum -c -
           echo "6099ab31643baed02941c11cb42d817fb52025a77503c01752adda686080e694  app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx" | sha256sum -c -
           echo "b733d09b600cacf16d912742adc95d5f9c45c1e084455e1a936ca2beba8c7b50  app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip" | sha256sum -c -
-          echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  app/src/main/assets/vosk/vosk-model-small-en-us-0.15.zip" | sha256sum -c -
-          ls -la app/libs/sherpa-onnx-1.13.3.aar app/src/main/assets/tts/ app/src/main/assets/vosk/
+          ls -la app/libs/sherpa-onnx-1.13.3.aar app/src/main/assets/tts/
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -69,31 +64,9 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      # 1 GB brain model: build-time download (repo me commit nahi).
-      # Cache key model version par hai, pehli build ke baad dobara
-      # download nahi hota. Partial file kabhi cache nahi hoti: pehle
-      # /tmp me download, size check, phir move.
-      - name: Restore brain model cache
-        uses: actions/cache@v4
-        id: brain-model
-        with:
-          path: app/src/main/assets/llama/qwen2.5-1.5b-instruct-q4_k_m.gguf
-          key: raees-qwen-1.5b-q4_k_m-v1
-
-      - name: Fetch Qwen 1.5B model from HuggingFace
-        if: steps.brain-model.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p app/src/main/assets/llama
-          curl -L --retry 3 --fail -o /tmp/qwen.gguf \
-            https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
-          test $(stat -c%s /tmp/qwen.gguf) -gt 1000000000
-          mv /tmp/qwen.gguf app/src/main/assets/llama/qwen2.5-1.5b-instruct-q4_k_m.gguf
-
-      - name: Verify brain model present
-        run: |
-          test -f app/src/main/assets/llama/qwen2.5-1.5b-instruct-q4_k_m.gguf
-          test $(stat -c%s app/src/main/assets/llama/qwen2.5-1.5b-instruct-q4_k_m.gguf) -gt 1000000000
-          ls -la app/src/main/assets/llama/
+      # v0.2.0: Qwen brain model build waqt download NAHI hota.
+      # Model on-demand aata hai (ModelLab/Packs screen, WiFi par),
+      # is liye base APK ~182 MB rehta hai. Koi cache/fetch step nahi.
 
       - name: Build debug APK
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
