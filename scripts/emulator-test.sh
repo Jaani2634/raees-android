@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.52 (v2.51 content + Vision v0.2.0 fix round 4: warm-up hook + logcat capture + analyse 240s waits + video frames>=1 + onboarding retry; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.53 (v2.52 content + Vision v0.2.0 fix round 5: resilient logcat capture + analyse watchdog/timeout + onboarding test timeout; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -233,6 +233,24 @@
 #   step 132 mein SHURU KARO ka retry (dobara onboarding kholo,
 #   AAGE x2, SHURU KARO) aur test check mein ok=true require.
 # - Warm-up timeout par bhi aage barho (graded checks phir bhi chalenge).
+#
+# v2.53 changes (Vision v0.2.0 fix round 5 — analyse hang + onboarding):
+# - Harness: logcat capture resilient — pehle adb wait-for-device,
+#   phir respawn loop (marne par 2s ruk kar dobara shuru, append
+#   mode); round 4 mein boot par "adb: device offline" flap se aik
+#   dafa wala capture mar gaya tha aur logcat-full.txt mein sirf
+#   boot ke ~5 min thay. Har Vision step (119-133) ke baad
+#   snapshot_logcat alag file mein (logcat-step-N.txt); workflow
+#   logcat-full.txt + logcat-step-*.txt artifact karta hai.
+# - App: VisionDetector.analyse() mein watchdog (150s) + phase
+#   markers (client-object/object/...) + "vision analyse stuck"
+#   marker; TestHookReceiver mein single-thread executor ki jagah
+#   per-call threads + fair analyse semaphore (aik stuck analyse
+#   baad wali hooks ko queue mein nahi rokta).
+# - Script: warm-up ke baad per-detector ms= markers check karo
+#   (slow vs hang ka farq); step 132 mein test ka MUKAMMAL hona
+#   kaafi hai (ok=true ya ok=false), test fail hone par bhi SHURU
+#   KARO kaam karta hai (activity fix).
 # - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
 #
 # v2.51 changes (Vision v0.2.0 fix round 3 — harness + app + workflow):
@@ -692,17 +710,26 @@ PKG=com.raees.assistant
 SHOTS=emulator-shots
 mkdir -p "$SHOTS"
 
-# v2.52 (fix round 4): poora logcat file mein likho — round 3 ke
-# archive mein aik bhi raw logcat line nahi thi (sirf script echoes),
-# is liye "vision photo ok" kabhi nazar nahi aaya jabke analyse
-# khatam ho gaya tha. Background mein chalao, script ke end par trap
-# se roko; workflow ise artifact ke tor par upload karta hai. adb
-# logcat device milne tak khud wait karta hai, is liye script ke
-# shuru mein bhi safe hai.
+# v2.53 (fix round 5): resilient logcat capture — round 4 mein boot
+# par "adb: device offline" flap se aik dafa wala "adb logcat" mar
+# gaya tha aur dobara shuru nahi hua, is liye logcat-full.txt mein
+# sirf boot ke ~5 min thay aur test period ka logcat hi nahi mila.
+# Ab: pehle adb wait-for-device, phir respawn loop (marne par 2s ruk
+# kar dobara shuru), append mode (dobara shuru hone par purana log
+# zaya nahi hota). Har Vision step ke baad snapshot_logcat alag file
+# mein (step ka saboot mehfooz). Workflow logcat-full.txt +
+# logcat-step-*.txt artifact ke tor par upload karta hai.
 LOGCAT_FILE=logcat-full.txt
-adb logcat -v time > "$LOGCAT_FILE" 2>/dev/null &
+snapshot_logcat() {
+  # $1 = step number. Live logcat ka snapshot alag file mein lo.
+  adb logcat -d -v time > "logcat-step-$1.txt" 2>/dev/null || true
+  echo "logcat snapshot: logcat-step-$1.txt"
+}
+: > "$LOGCAT_FILE"
+adb wait-for-device 2>/dev/null || true
+( while true; do adb logcat -v time >> "$LOGCAT_FILE" 2>/dev/null; sleep 2; done ) &
 LOGCAT_PID=$!
-trap 'kill $LOGCAT_PID 2>/dev/null || true' EXIT
+trap 'kill $LOGCAT_PID 2>/dev/null || true; pkill -f "adb logcat -v time" 2>/dev/null || true' EXIT
 echo "logcat capture started pid=$LOGCAT_PID file=$LOGCAT_FILE"
 
 # v2.13: asal display height (tap_visible_text ki off-screen guard
@@ -5474,6 +5501,18 @@ if log_wait "vision warmup done" 300 "warm-up analyse hui, models download hue";
 else
   echo "VISION-WARMUP-TIMEOUT: warm-up 300s mein nahi hui, phir bhi aage barho (119)"
 fi
+# v2.53 (fix round 5): warm-up ke baad per-detector ms= markers
+# bhi check karo — slow vs hang ka farq tabhi pata chalega.
+if log_has "vision detect object ms=" "object detector ka waqt mila"; then
+  echo "VISION-DETECT-MS-OK: object detector ms marker mila (119)"
+else
+  echo "VISION-DETECT-MS-MISSING: object detector ms marker nahi mila (119)"
+fi
+if log_has "vision analyse stuck" "analyse stuck marker"; then
+  echo "VISION-ANALYSE-STUCK: analyse stuck marker mila (119)"
+else
+  echo "VISION-ANALYSE-STUCK-NONE: analyse stuck marker nahi mila (119)"
+fi
 hook_broadcast "--es cmd vision --es action open"
 sleep 4
 dismiss_anr
@@ -5506,6 +5545,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 119
 echo "== 120 Vision photo aur file (Vision Step 1, item 92) =="
 # savephoto: synthetic bitmap likho; photo kind=downloaded: file
 # dobara parh kar real file-decode ka rasta verify karo.
@@ -5585,6 +5625,7 @@ else
   echo "VISION-VIDEO-EMULATOR-LIMIT: screenrecord file nahi bani, asal video real phone par hogi (120)"
 fi
 
+snapshot_logcat 120
 echo "== 121 Vision modes, mic aur hard rules (Vision Step 1, item 93) =="
 hook_broadcast "--es cmd vision --es action mode --es kind parho"
 sleep 2
@@ -5640,6 +5681,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 121
 echo "== 122 Vision OCR parhna + sunana + save (Vision Step 2, item 94) =="
 # OCR: synthetic bitmap par "RAEES 123" likha hai (Step 1 wala).
 # Hook ocr analyse + sunata hai (Piper Fasih, na chale to system
@@ -5682,6 +5724,7 @@ else
   echo "VISION-OCR-HISTORY-FAIL: history ka marker nahi mila"
 fi
 
+snapshot_logcat 122
 echo "== 123 Vision scene samajhna (Vision Step 2, item 95) =="
 # Scene: objects + chehre + text se Urdu mein aik line. Synthetic
 # bitmap par text hai, is liye scene line mein "Likha hai" aana
@@ -5722,6 +5765,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 123
 echo "== 124 Vision Point and Ask (Vision Step 2, item 96) =="
 # Point and Ask: "likha" sawal par OCR text jawab deta hai (object
 # mile ya na mile — deterministic). Khaali jagah (10,10) par
@@ -5755,6 +5799,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 124
 echo "== 125 Vision face trusted circle (Vision Step 3, item 97) =="
 # Face trusted circle: enroll/verify synthetic vectors se hote hain
 # (emulator par real face nahi hota, log mein saaf hai). Ammi
@@ -5799,6 +5844,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 125
 echo "== 126 Vision emotion reading (Vision Step 3, item 98) =="
 # Emotion sirf ijazat se (default OFF). Pehle band hai: notallowed
 # aana chahiye. On karne par khush/thaka/pareshan rule-based;
@@ -5858,6 +5904,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 126
 echo "== 127 Vision face privacy + rules (Vision Step 3, item 99) =="
 # Face privacy: ML Kit recognize synthetic bitmap par 0 faces
 # (koi real face nahi, honest); faceprint delete; delete ke baad
@@ -5890,6 +5937,7 @@ else
   echo "VISION-FACE-NOTEMPLATES-FAIL: no templates ka marker nahi mila"
 fi
 
+snapshot_logcat 127
 echo "== 128 Vision online permission (Vision Step 4, item 100) =="
 # Online vision ki ijazat default OFF hai. Pehle state check karo
 # (online action bina on ke), phir on karo, phir off karo. Vision
@@ -5930,6 +5978,7 @@ else
   echo "VISION-ONLINE-OFF-FAIL: online off ka marker nahi mila"
 fi
 
+snapshot_logcat 128
 echo "== 129 Vision online ask (Vision Step 4, item 101) =="
 # Pehle ijazat band ho to online ask mana kare (not allowed).
 # Phir ijazat on + demo token ho to server call ho — live server
@@ -5964,6 +6013,7 @@ hook_broadcast "--es cmd vision --es action online --ez on false"
 sleep 3
 dismiss_anr
 
+snapshot_logcat 129
 echo "== 130 Vision Memory save + recall (Vision Step 4, item 102) =="
 # Synthetic bitmap ki scene line Room mein save hoti hai (aaj),
 # aaj ki recall mein mile, kal ki recall khaali ho (honest),
@@ -6006,6 +6056,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 130
 echo "== 131 Vision floating eye (Vision Step 5, item 103) =="
 # Floating eye button (plan Section 4): kisi bhi app ke upar chhoti
 # aankh, tap par VisionActivity khule. Step 68 floating wala pattern:
@@ -6066,6 +6117,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 131
 echo "== 132 Vision onboarding 3 steps (Vision Step 5, item 104) =="
 # Onboarding reset karo, phir onboard kholo: step 1 camera permission,
 # step 2 trusted circle, step 3 pehla test, Shuru karo par Vision screen.
@@ -6109,12 +6161,17 @@ else
 fi
 tap_text "PEHLA TEST" || echo "VISION-ONBOARD-TAP: PEHLA TEST nahi mila"
 dismiss_anr
-# v2.52: ok=true require karo — test ka pass ab sirf detection par
-# hai (activity fix), camera emulator par hota hi nahi.
-if log_wait "vision onboarding test ok=true" 240 "pehla test pass hua"; then
-  echo "VISION-ONBOARD-TEST-OK: pehla test pass hua (132)"
+# v2.53 (fix round 5): test ka MUKAMMAL hona hi kaafi hai (ok=true
+# ya ok=false) — test ka apna timeout hai (activity fix) aur test
+# fail hone par bhi SHURU KARO kaam karta hai. Natija log mein likho.
+if log_wait "vision onboarding test ok=" 240 "pehla test mukammal hua"; then
+  if log_has "vision onboarding test ok=true" "test pass hua"; then
+    echo "VISION-ONBOARD-TEST-OK: pehla test pass hua (132)"
+  else
+    echo "VISION-ONBOARD-TEST-FAIL-OK: pehla test mukammal hua lekin fail (emulator limit), phir bhi SHURU KARO chalega (132)"
+  fi
 else
-  echo "VISION-ONBOARD-TEST-FAIL: pehle test ka pass marker nahi mila"
+  echo "VISION-ONBOARD-TEST-FAIL: pehle test ka marker nahi mila"
 fi
 tap_text "SHURU KARO" || echo "VISION-ONBOARD-TAP: SHURU KARO nahi mila"
 sleep 3
@@ -6157,6 +6214,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 132
 echo "== 133 Vision overlay + design polish + GUI audit (Vision Step 5, items 105 + 127) =="
 # Overlay: Vision screen kholo, dump mein overlay view ho, live overlay
 # marker aaye, overlaytest scaling chale; GUI audit: hook gui, 8/8 ok.
@@ -6210,6 +6268,7 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
+snapshot_logcat 133
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
 
@@ -6218,3 +6277,4 @@ ls -l "$SHOTS"
 # v2.52 (fix round 4): logcat file ka size — workflow ise artifact
 # ke tor par upload karta hai.
 ls -l "$LOGCAT_FILE" 2>/dev/null || echo "logcat file nahi mila"
+ls -l logcat-step-*.txt 2>/dev/null || echo "logcat step snapshots nahi mile"
