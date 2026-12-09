@@ -422,6 +422,21 @@
     <string name="step14_release_check">Release prep dikhao</string>
     <string name="step14_close">Band karo</string>
     <string name="step14_running">Chal raha hai...</string>
+    <!-- Vision v0.2.0 Step 1: camera + offline detection. -->
+    <string name="vision_title">Vision</string>
+    <string name="vision_mode_dekho">Dekho</string>
+    <string name="vision_mode_parho">Parho</string>
+    <string name="vision_mode_pehchano">Pehchano</string>
+    <string name="vision_mic">Bolo</string>
+    <string name="vision_mic_hint">Bolo, main dekh raha hun. (Voice jawab Step 2 mein aayega.)</string>
+    <string name="vision_save">Photo save karo</string>
+    <string name="vision_close">Band karo</string>
+    <string name="vision_running">Dekh raha hun...</string>
+    <string name="vision_no_camera">Camera nahi mila.</string>
+    <string name="vision_no_permission">Camera ki ijazat nahi hai.</string>
+    <string name="vision_no_frame">Abhi koi frame nahi hai.</string>
+    <string name="vision_photo_saved">Photo save ho gayi.</string>
+    <string name="vision_photo_not_saved">Photo save nahi hui.</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>
