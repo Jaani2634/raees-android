@@ -111,7 +111,11 @@ import java.io.File
  *                                 (backup), release prep dikhao
  *                                 (release). Final polish.
  *   cmd=vision, action=open|camera|mode|photo|savephoto|video|
- *     frame|rules|mic|save, kind=..., path=...
+ *     frame|rules|mic|save|ocr|ocrsave|ocrhistory|scene|pointask|
+ *     faceenroll|faceverify|faceemotion|emotion|facerecognize|
+ *     facedelete|facelist|online|onlineask|memorysave|
+ *     memoryrecall|memorylist, kind=..., path=..., name=..., smile=...,
+ *     eyes=..., on=..., x=..., y=..., question=..., when=...
  *                               -> Vision v0.2.0 Step 1: VisionActivity
  *                                 kholo (open), camera available check
  *                                 karo (camera, back/front), mode
@@ -1030,6 +1034,12 @@ class TestHookReceiver : BroadcastReceiver() {
                     Log.d(TAG, "vision hook: action=$action")
                     when (action) {
                         "open" -> {
+                            // Step 5: test mode mein onboarding pehle
+                            // hi done kar do, taake purane script steps
+                            // (119-130) seedha Vision screen par jayen.
+                            // Onboarding ka apna test step 132 mein hai
+                            // (onboardreset + onboard).
+                            VisionOnboarding.markDone(context)
                             Log.d(TAG, "vision hook -> open VisionActivity")
                             val i = Intent(context, VisionActivity::class.java).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1135,6 +1145,36 @@ class TestHookReceiver : BroadcastReceiver() {
                         }
                         "mic" -> {
                             Log.d(TAG, "vision mic tap acknowledged=true")
+                            Thread {
+                                val bitmap = VisionPhoto.syntheticTestBitmap()
+                                val result = VisionPhoto.analyseBitmap(bitmap, "camera")
+                                if (!result.ran) {
+                                    Log.d(TAG, "vision mic speak failed reason=${result.reason}")
+                                    return@Thread
+                                }
+                                val line = when (VisionMode.current) {
+                                    VisionMode.PARHO -> VisionOcr.readText(result)
+                                    VisionMode.PEHCHANO -> {
+                                        if (result.faces > 0) {
+                                            "Chehre: ${result.faces}"
+                                        } else {
+                                            VisionRules.NOT_UNDERSTOOD
+                                        }
+                                    }
+                                    VisionMode.DEKHO -> VisionScene.describe(result)
+                                }
+                                if (line.isBlank()) {
+                                    Log.d(TAG, "vision mic speak skipped notext")
+                                    return@Thread
+                                }
+                                VisionOcr.speakText(context, line) { ok, engine ->
+                                    if (ok) {
+                                        Log.d(TAG, "vision mic speak ok engine=$engine")
+                                    } else {
+                                        Log.d(TAG, "vision mic speak failed")
+                                    }
+                                }
+                            }.start()
                         }
                         "save" -> Thread {
                             val frame = VisionPhoto.lastBitmap
@@ -1144,6 +1184,338 @@ class TestHookReceiver : BroadcastReceiver() {
                                 VisionPhoto.savePhotoOnRequest(context, frame)
                             }
                         }.start()
+                        "ocr" -> Thread {
+                            val result = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "ocr")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "ocr"
+                                )
+                            }
+                            if (!result.ran) {
+                                Log.d(TAG, "vision ocr unavailable reason=${result.reason}")
+                                return@Thread
+                            }
+                            val ocrText = VisionOcr.readText(result)
+                            Log.d(
+                                TAG,
+                                "vision ocr ok textLen=${ocrText.length} text=${ocrText.take(60).replace("\n", " ")}"
+                            )
+                            if (ocrText.isBlank()) {
+                                Log.d(TAG, "vision ocr speak skipped notext")
+                                return@Thread
+                            }
+                            VisionOcr.speakText(context, ocrText) { ok, engine ->
+                                if (ok) {
+                                    Log.d(TAG, "vision ocr speak ok engine=$engine")
+                                } else {
+                                    Log.d(TAG, "vision ocr speak failed")
+                                }
+                            }
+                        }.start()
+                        "ocrsave" -> Thread {
+                            val result = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "ocrsave")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "ocrsave"
+                                )
+                            }
+                            val ocrText = VisionOcr.readText(result)
+                            if (ocrText.isBlank()) {
+                                Log.d(TAG, "vision ocr save notext")
+                                return@Thread
+                            }
+                            val userId = ServerSync.currentUserId(context)
+                            val saved = VisionOcr.saveText(context, userId, ocrText, "hook")
+                            if (saved) {
+                                Log.d(
+                                    TAG,
+                                    "vision ocr save ok path=${VisionOcr.historyFile(context, userId).absolutePath} count=${VisionOcr.historyCount(context, userId)}"
+                                )
+                            } else {
+                                Log.d(TAG, "vision ocr save failed")
+                            }
+                        }.start()
+                        "ocrhistory" -> Thread {
+                            val userId = ServerSync.currentUserId(context)
+                            val entries = VisionOcr.history(context, userId)
+                            val latest = entries.firstOrNull()?.text?.take(40).orEmpty()
+                            Log.d(
+                                TAG,
+                                "vision ocr history count=${entries.size} latest=$latest"
+                            )
+                        }.start()
+                        "scene" -> Thread {
+                            val result = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "scene")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "scene"
+                                )
+                            }
+                            if (!result.ran) {
+                                Log.d(TAG, "vision scene unavailable reason=${result.reason}")
+                                return@Thread
+                            }
+                            val line = VisionScene.describe(result)
+                            if (line == VisionRules.NOT_UNDERSTOOD) {
+                                Log.d(TAG, "vision scene notunderstood")
+                            } else {
+                                Log.d(
+                                    TAG,
+                                    "vision scene ok line=${line.replace("\n", " | ")}"
+                                )
+                            }
+                        }.start()
+                        "pointask" -> Thread {
+                            val px = intent.getIntExtra("x", -1)
+                            val py = intent.getIntExtra("y", -1)
+                            val question = intent.getStringExtra("question").orEmpty()
+                            val result = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "pointask")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "pointask"
+                                )
+                            }
+                            if (!result.ran) {
+                                Log.d(TAG, "vision pointask unavailable reason=${result.reason}")
+                                return@Thread
+                            }
+                            VisionPointAsk.ask(result, px, py, question)
+                        }.start()
+                        // Vision Step 3: face trusted circle + emotion.
+                        // Enroll/verify synthetic vectors se hote hain
+                        // (emulator par real face nahi hota, log mein
+                        // saaf hai). Room/DB ka kaam background
+                        // thread par hi (main thread par mana hai).
+                        "faceenroll" -> Thread {
+                            val faceName = intent.getStringExtra("name")
+                                .orEmpty().ifBlank { "Ammi" }
+                            VisionFace.ensureTrustedContact(
+                                context, faceName, TrustedCircle.LEVEL_FAMILY
+                            )
+                            val frames = listOf(
+                                VisionFace.syntheticVector("base"),
+                                VisionFace.syntheticVector("near"),
+                                VisionFace.syntheticVector("near2")
+                            )
+                            VisionFace.enroll(context, faceName, frames)
+                        }.start()
+                        "faceverify" -> Thread {
+                            val kind = intent.getStringExtra("kind")
+                                .orEmpty().ifBlank { "match" }
+                            val vector = VisionFace.syntheticVector(
+                                if (kind == "stranger") "stranger" else "near"
+                            )
+                            VisionFace.verify(context, vector)
+                        }.start()
+                        "faceemotion" -> Thread {
+                            val smileRaw = intent.getFloatExtra("smile", -1f)
+                            val eyesRaw = intent.getFloatExtra("eyes", -1f)
+                            val smile = if (smileRaw < 0f) null else smileRaw
+                            val eyes = if (eyesRaw < 0f) null else eyesRaw
+                            VisionFace.emotionLine(context, smile, eyes, eyes)
+                        }.start()
+                        "emotion" -> {
+                            val on = intent.getBooleanExtra("on", false)
+                            VisionFace.setEmotionAllowed(context, on)
+                        }
+                        "facerecognize" -> Thread {
+                            val bitmap = VisionPhoto.syntheticTestBitmap()
+                            VisionFace.recognize(context, bitmap)
+                        }.start()
+                        "facedelete" -> Thread {
+                            val faceName = intent.getStringExtra("name")
+                                .orEmpty().ifBlank { "Ammi" }
+                            VisionFace.delete(context, faceName)
+                        }.start()
+                        "facelist" -> Thread {
+                            val names = VisionFace.enrolledNames(context)
+                            Log.d(
+                                TAG,
+                                "face list count=${names.size} names=${names.joinToString(",")}"
+                            )
+                        }.start()
+                        // Vision Step 4: online vision + Vision Memory.
+                        // Online ask server ke zariye (Gemini Vision),
+                        // sirf ijazat se; memory Room mein, sirf phone
+                        // par. Room/DB ka kaam background thread par
+                        // hi (main thread par mana hai).
+                        "online" -> {
+                            if (intent.hasExtra("on")) {
+                                VisionOnline.setOnlineAllowed(
+                                    context, intent.getBooleanExtra("on", false)
+                                )
+                            } else {
+                                Log.d(
+                                    TAG,
+                                    "vision online allowed=${VisionOnline.isOnlineAllowed(context)}"
+                                )
+                            }
+                        }
+                        "onlineask" -> Thread {
+                            // Ijazat pehle check karo: band ho to
+                            // analysis ka waqt zaya nahi karte, foran
+                            // mana kar do (askOnline mein bhi wahi
+                            // check hai, Activity wale raste ke liye).
+                            if (!VisionOnline.isOnlineAllowed(context)) {
+                                Log.d(TAG, "vision online not allowed")
+                                return@Thread
+                            }
+                            // Emulator test ke liye demo token (Step 12
+                            // fix round 4 wala pattern): fresh emulator
+                            // par koi login token nahi hota, is liye
+                            // online ask "vision online no token" par
+                            // ruk jata hai aur HTTP call kabhi nahi
+                            // hoti. Pehle se token ho to overwrite nahi.
+                            if (TokenStore.getToken(context).isBlank()) {
+                                TokenStore.saveToken(context, "demo-test-token")
+                                Log.d(TAG, "vision online demo token lagaya")
+                            }
+                            val question = intent.getStringExtra("question").orEmpty()
+                            val analysed = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "onlineask")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "onlineask"
+                                )
+                            }
+                            val offlineLine = if (analysed.ran) {
+                                VisionScene.describe(analysed)
+                            } else {
+                                ""
+                            }
+                            VisionOnline.askOnline(
+                                context, VisionPhoto.lastBitmap, question,
+                                offlineLine, true
+                            ) { onlineResult ->
+                                Log.d(
+                                    TAG,
+                                    "vision onlineask done ok=${onlineResult.ok} " +
+                                        "reason=${onlineResult.reason}"
+                                )
+                            }
+                        }.start()
+                        "memorysave" -> Thread {
+                            val userId = ServerSync.currentUserId(context)
+                            val analysed = if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, "memorysave")
+                            } else {
+                                VisionPhoto.analyseBitmap(
+                                    VisionPhoto.syntheticTestBitmap(), "memorysave"
+                                )
+                            }
+                            val line = if (analysed.ran) {
+                                VisionScene.describe(analysed)
+                            } else {
+                                VisionRules.NOT_UNDERSTOOD
+                            }
+                            val savedId = VisionMemory.save(
+                                context, userId, analysed, line, null
+                            )
+                            Log.d(TAG, "vision memorysave done id=$savedId")
+                        }.start()
+                        "memoryrecall" -> Thread {
+                            val userId = ServerSync.currentUserId(context)
+                            val whenDay = intent.getStringExtra("when")
+                                .orEmpty().ifBlank { "today" }
+                            val now = System.currentTimeMillis()
+                            val range = if (whenDay == "yesterday") {
+                                VisionMemory.yesterdayRange(now)
+                            } else {
+                                Pair(VisionMemory.dayStartMs(now), now + 1000L)
+                            }
+                            val found = VisionMemory.recallDay(
+                                context, userId, range.first, range.second
+                            )
+                            val label = if (whenDay == "yesterday") "Kal" else "Aaj"
+                            val line = VisionMemory.formatRecall(found, label)
+                            Log.d(TAG, "vision memoryrecall when=$whenDay line=$line")
+                        }.start()
+                        "memorylist" -> Thread {
+                            val userId = ServerSync.currentUserId(context)
+                            val total = VisionMemory.count(context, userId)
+                            val latest = VisionMemory.recent(context, userId, 3)
+                            Log.d(
+                                TAG,
+                                "vision memorylist count=$total " +
+                                    "latest=${latest.firstOrNull()?.sceneLine.orEmpty()}"
+                            )
+                        }.start()
+                        // Vision Step 5: polish + floating eye +
+                        // onboarding + overlay + GUI audit.
+                        "eye" -> {
+                            // Floating eye button dikhao (overlay
+                            // permission script pehle allow karta hai,
+                            // Step 6 floating wala pattern). Test mode
+                            // mein onboarding pehle hi done kar do
+                            // (eye tap seedha Vision screen khole).
+                            VisionOnboarding.markDone(context)
+                            val ok = FloatingAssistantService.start(context)
+                            Log.d(TAG, "vision eye start ok=$ok")
+                        }
+                        "eyeclose" -> {
+                            FloatingAssistantService.stop(context)
+                            Log.d(TAG, "vision eye closed")
+                        }
+                        "onboard" -> {
+                            val i = Intent(
+                                context, VisionOnboardingActivity::class.java
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                            Log.d(TAG, "vision onboarding shown step=1")
+                        }
+                        "onboardreset" -> {
+                            VisionOnboarding.resetForTest(context)
+                            Log.d(TAG, "vision onboarding reset")
+                        }
+                        "onboarddone" -> {
+                            VisionOnboarding.markDone(context)
+                            Log.d(TAG, "vision onboarding done")
+                        }
+                        "overlay" -> {
+                            // VisionActivity ke aakhri frame ki overlay
+                            // haalat parho (live camera se).
+                            Log.d(
+                                TAG,
+                                "vision overlay boxes=${VisionActivity.lastOverlayBoxes} " +
+                                    "w=${VisionActivity.lastOverlayW} " +
+                                    "h=${VisionActivity.lastOverlayH}"
+                            )
+                        }
+                        "overlaytest" -> Thread {
+                            // Synthetic bitmap par detection + box
+                            // scaling ka rasta verify karo (deterministic;
+                            // live camera ki roshni par munhasir nahi).
+                            val bitmap = VisionPhoto.syntheticTestBitmap()
+                            val result = VisionPhoto.analyseBitmap(bitmap, "overlay-test")
+                            val scaled = if (result.objects.isNotEmpty()) {
+                                val first = result.objects.first()
+                                VisionPolish.scaleBox(
+                                    first.left, first.top, first.right, first.bottom,
+                                    bitmap.width, bitmap.height, 1080, 1920
+                                )
+                            } else {
+                                null
+                            }
+                            Log.d(
+                                TAG,
+                                "vision overlay test boxes=${result.objects.size} " +
+                                    "faces=${result.faces} ran=${result.ran} " +
+                                    "scaled=${scaled?.toString().orEmpty()}"
+                            )
+                        }.start()
+                        "gui" -> {
+                            // Locked GUI rule audit (merged plan item
+                            // 127): 8 words, defaults VisionActivity
+                            // ki asal values hain.
+                            val checks = VisionPolish.auditVisionScreen()
+                            Log.d(TAG, VisionPolish.auditSummary(checks))
+                        }
                         else -> Log.d(TAG, "vision unknown action=$action")
                     }
                 }
