@@ -44,6 +44,9 @@ jobs:
           echo "243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6  app/libs/sherpa-onnx-1.13.3.aar" | sha256sum -c -
           echo "6099ab31643baed02941c11cb42d817fb52025a77503c01752adda686080e694  app/src/main/assets/tts/ur_PK-aegis_female-medium.onnx" | sha256sum -c -
           echo "b733d09b600cacf16d912742adc95d5f9c45c1e084455e1a936ca2beba8c7b50  app/src/main/assets/tts/vits-piper-ur_PK-fasih-medium.zip" | sha256sum -c -
+          # .part files reassemble ho gayi, ab unhe delete karo warna
+          # APK mein dobara package ho jayengi (~172 MB bekaar weight).
+          rm -f app/src/main/assets/tts/*.part-* app/src/main/assets/vosk/*.part-*
           ls -la app/libs/sherpa-onnx-1.13.3.aar app/src/main/assets/tts/
 
       - name: Setup JDK 17
