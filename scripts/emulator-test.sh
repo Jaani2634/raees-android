@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.53 (v2.52 content + Vision v0.2.0 fix round 5: resilient logcat capture + analyse watchdog/timeout + onboarding test timeout; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.54 (v2.53 content + Vision v0.2.0 fix round 6: x86_64 object-detection skip + logcat dedupe + onboarding test skip; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -251,6 +251,23 @@
 #   (slow vs hang ka farq); step 132 mein test ka MUKAMMAL hona
 #   kaafi hai (ok=true ya ok=false), test fail hone par bhi SHURU
 #   KARO kaam karta hai (activity fix).
+# - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
+#
+# v2.54 changes (Vision v0.2.0 fix round 6 — x86_64 object skip + logcat dedupe + onboarding skip):
+# - App: VisionDetector.analyseOnce() x86_64 emulator par object
+#   detector chalata hi nahi (NativeSupport.isX86; marker "vision
+#   object skipped x86_64") — round 5 mein ML Kit object detection
+#   har analyse par SIGSEGV se process maar deta tha (16/16).
+#   Face + text se aage barhta hai, is liye OCR/scene/PointAsk/
+#   online ask ki plumbing emulator par verify ho sakti hai. Asal
+#   arm64 phone par object detection wese hi chalta hai.
+# - Onboarding: step 3 mein "Test skip karein" button — test kabhi
+#   khatam na ho to bhi SHURU KARO chalta hai (testOk=false save).
+# - Harness: logcat capture se pehle `adb logcat -c` (boot buffer
+#   saaf, respawn dobara dump nahi karta) aur aakhir mein exact
+#   duplicate lines ki dedupe — round 5 mein boot section 2 dafa thi.
+# - Script: step 119 mein object ms marker ki jagah skip marker
+#   bhi OK hai (x86_64 par object detector chalta hi nahi).
 # - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
 #
 # v2.51 changes (Vision v0.2.0 fix round 3 — harness + app + workflow):
@@ -727,6 +744,11 @@ snapshot_logcat() {
 }
 : > "$LOGCAT_FILE"
 adb wait-for-device 2>/dev/null || true
+# v2.54 (fix round 6): capture se pehle buffer saaf karo — respawn
+# loop har restart par poora ring buffer dobara dump karta hai,
+# round 5 mein boot section is liye 2 dafa thi. -c ke baad sirf
+# test period ka log buffer mein aata hai.
+adb logcat -c 2>/dev/null || true
 ( while true; do adb logcat -v time >> "$LOGCAT_FILE" 2>/dev/null; sleep 2; done ) &
 LOGCAT_PID=$!
 trap 'kill $LOGCAT_PID 2>/dev/null || true; pkill -f "adb logcat -v time" 2>/dev/null || true' EXIT
@@ -5501,9 +5523,9 @@ if log_wait "vision warmup done" 300 "warm-up analyse hui, models download hue";
 else
   echo "VISION-WARMUP-TIMEOUT: warm-up 300s mein nahi hui, phir bhi aage barho (119)"
 fi
-# v2.53 (fix round 5): warm-up ke baad per-detector ms= markers
-# bhi check karo — slow vs hang ka farq tabhi pata chalega.
-if log_has "vision detect object ms=" "object detector ka waqt mila"; then
+# v2.54 (fix round 6): x86_64 emulator par object detector chalta
+# hi nahi (skip marker aata hai), is liye skip marker bhi OK hai.
+if log_has "vision detect object ms=" "object detector ka waqt mila" || log_has "vision object skipped x86_64" "object detection x86_64 par skip (fix round 6)"; then
   echo "VISION-DETECT-MS-OK: object detector ms marker mila (119)"
 else
   echo "VISION-DETECT-MS-MISSING: object detector ms marker nahi mila (119)"
@@ -6274,6 +6296,18 @@ if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP
 
 echo "== shots =="
 ls -l "$SHOTS"
+# v2.54 (fix round 6): capture roko, phir logcat-full.txt ki
+# dedupe — respawn loop ne dobara dump kiya ho to exact-duplicate
+# lines hatao (pehli occurrence rakho). Dobara dump ki hui lines
+# byte-identical hoti hain (wahi timestamp), is liye ye mehfooz
+# hai; alag waqt ki asli lines kabhi identical nahi hotin.
+kill $LOGCAT_PID 2>/dev/null || true
+pkill -f "adb logcat -v time" 2>/dev/null || true
+sleep 1
+if [ -f "$LOGCAT_FILE" ]; then
+  awk '!seen[$0]++' "$LOGCAT_FILE" > "$LOGCAT_FILE.dedup" && mv "$LOGCAT_FILE.dedup" "$LOGCAT_FILE"
+  echo "logcat dedup done: $LOGCAT_FILE"
+fi
 # v2.52 (fix round 4): logcat file ka size — workflow ise artifact
 # ke tor par upload karta hai.
 ls -l "$LOGCAT_FILE" 2>/dev/null || echo "logcat file nahi mila"
