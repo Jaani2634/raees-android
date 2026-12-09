@@ -1,6 +1,6 @@
 name: Build Raees APK
 
-# v0.1.9: FULL build — 1 GB brain model bhi APK me hota hai.
+# v0.2.0: FULL build — 1 GB brain model bhi APK me hota hai.
 # Model repo me commit NAHI hota (GitHub web upload 100 MB/file).
 # Build waqt GitHub Actions use HuggingFace se download karke
 # assets/llama me daalta hai (cache ke sath). Test build
@@ -13,14 +13,14 @@ name: Build Raees APK
 # aur link user ko jayega. Har push par release NAHI banti: neeche
 # publish-release job sirf v* tag par chalti hai (on.push mein tags
 # bhi hain), build job ka artifact download karke us tag ki GitHub
-# release par Raees-v0.1.9.apk asset lagati hai. Tag browser se
-# Releases page par banta hai (v0.1.9).
-# APK ko artifacts/v0.1.9 branch par bhi push kiya jata hai taake sandbox
+# release par Raees-v0.2.0.apk asset lagati hai. Tag browser se
+# Releases page par banta hai (v0.2.0).
+# APK ko artifacts/v0.2.0 branch par bhi push kiya jata hai taake sandbox
 # use raw URL se download kar sake (artifact download ke liye GitHub auth
 # chahiye jo sandbox par nahi hai). Ye branch TEMPORARY hai, verify ke
 # baad delete karni hai.
 # LIMIT: GitHub branch push 100 MB/file se bara file reject karta hai.
-# v0.1.9 full APK ~1.4 GB hai, is liye branch push SKIP ho jayega aur
+# v0.2.0 full APK ~1.4 GB hai, is liye branch push SKIP ho jayega aur
 # sirf workflow artifact rahega. Release asset (2 GB max) final link
 # ka rasta hai.
 on:
@@ -99,38 +99,38 @@ jobs:
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
 
       - name: Rename APK with version
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Raees-v0.1.9.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Raees-v0.2.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Raees-v0.1.9-apk
-          path: app/build/outputs/apk/debug/Raees-v0.1.9.apk
+          name: Raees-v0.2.0-apk
+          path: app/build/outputs/apk/debug/Raees-v0.2.0.apk
           if-no-files-found: error
 
       - name: Push APK to artifacts branch (sandbox download)
         run: |
-          APK=app/build/outputs/apk/debug/Raees-v0.1.9.apk
+          APK=app/build/outputs/apk/debug/Raees-v0.2.0.apk
           SIZE=$(stat -c%s "$APK")
           echo "APK size: $SIZE bytes"
           if [ "$SIZE" -gt 100000000 ]; then
             echo "APK 100 MB se bara hai, GitHub branch push nahi ho sakta (100 MB limit). Artifact upload hi rasta hai."
             exit 0
           fi
-          cp "$APK" /tmp/Raees-v0.1.9.apk
+          cp "$APK" /tmp/Raees-v0.2.0.apk
           git config user.name "raees-builder"
           git config user.email "builder@raees.local"
-          git checkout --orphan artifacts/v0.1.9
+          git checkout --orphan artifacts/v0.2.0
           git rm -rf . --quiet || true
-          cp /tmp/Raees-v0.1.9.apk ./Raees-v0.1.9.apk
-          git add Raees-v0.1.9.apk
-          git commit -m "Raees v0.1.9 APK for sandbox verification (temporary, delete after test)"
-          git push -f origin artifacts/v0.1.9
+          cp /tmp/Raees-v0.2.0.apk ./Raees-v0.2.0.apk
+          git add Raees-v0.2.0.apk
+          git commit -m "Raees v0.2.0 APK for sandbox verification (temporary, delete after test)"
+          git push -f origin artifacts/v0.2.0
 
   # Sirf v* tag par chalta hai (har push par NAHI). build-apk job ka
   # artifact download karke us tag ki GitHub release par asset lagata
   # hai, release na ho to bana leta hai. Tag browser se Releases page
-  # par banta hai (v0.1.9), phir ye job khud chalti hai.
+  # par banta hai (v0.2.0), phir ye job khud chalti hai.
   publish-release:
     needs: build-apk
     if: startsWith(github.ref, 'refs/tags/v')
@@ -139,16 +139,16 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: Raees-v0.1.9-apk
+          name: Raees-v0.2.0-apk
           path: release
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: Raees v0.1.9
+          name: Raees v0.2.0
           generate_release_notes: false
           body: |
-            Raees v0.1.9: merged final — reactor home + orbital ring, NEWS hub, gol dialer + call prototype, routine miner + suggest-first, modes, video + shop copilot, din shuru/khatam, model lab, floating overlay, WhatsApp auto-reply + trusted circle, missed-call reply, macro recorder, smart home pattern, interview second screen, parallel agents + specialist handoffs, guardrails, checkpoint resume, workflows, personas, server sync, research citations, earning log, privacy screen, voiceprint + per-user adapter, language packs, community routines.
+            Raees v0.2.0: Vision — live camera se dekhna, scene samajhna, Point and Ask, trusted circle face pehchan, OCR, Vision Memory, Vision plus Voice, video/shop copilot Vision, safety scan, offline/online vision. Upar v0.1.9 ki saari features bhi hain (14 steps complete).
             Install ke liye phone mein kam se kam 3 GB khali jagah chahiye.
-          files: release/Raees-v0.1.9.apk
+          files: release/Raees-v0.2.0.apk
