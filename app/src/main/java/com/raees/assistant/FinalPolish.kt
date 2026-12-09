@@ -27,7 +27,7 @@ import java.io.File
  *   voiceprints, user_adapters, language_packs,
  *   community_routines, agent_runs, privacy).
  * - Release prep: BuildConfig se versionCode/versionName aur file
- *   ka naam Raees-v0.1.9.apk.
+ *   ka naam Raees-v0.2.0.apk.
  *
  * Log markers: "step14 voice checked features=", "step14 perf ",
  * "step14 stability crashes=", "step14 backup keys=",
@@ -223,7 +223,7 @@ object FinalPolish {
     fun releaseText(): String {
         val code = BuildConfig.VERSION_CODE
         val name = BuildConfig.VERSION_NAME
-        val file = "Raees-v0.1.9.apk"
+        val file = "Raees-v0.2.0.apk"
         Log.d(TAG, "step14 release versionCode=$code versionName=$name apk=$file")
         return "Release prep:\nversionCode: $code\nversionName: $name\nFile: $file"
     }

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.camera.core.CameraSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
 import java.io.File
 
 /**
@@ -107,6 +110,23 @@ import java.io.File
  *                                 (stability), backup verify karo
  *                                 (backup), release prep dikhao
  *                                 (release). Final polish.
+ *   cmd=vision, action=open|camera|mode|photo|savephoto|video|
+ *     frame|rules|mic|save, kind=..., path=...
+ *                               -> Vision v0.2.0 Step 1: VisionActivity
+ *                                 kholo (open), camera available check
+ *                                 karo (camera, back/front), mode
+ *                                 badlo (mode, kind=dekho|parho|
+ *                                 pehchano), photo analyse karo (photo,
+ *                                 kind=gallery|screenshot|downloaded|
+ *                                 shared, path=... ho to file parho,
+ *                                 na ho to synthetic bitmap), test
+ *                                 photo save karo (savephoto), video
+ *                                 file ke frames analyse karo (video,
+ *                                 path=...), aik frame analyse karo
+ *                                 (frame), hard rules dikhao (rules),
+ *                                 mic tap acknowledge karo (mic), ya
+ *                                 aakhri frame save karo (save).
+ *                                 Items 91-93.
  *   cmd=routine10, action=seed|run|approve|reject|weekly,
  *     trigger=..., actionText=..., id=...
  *                               -> Step 10: Routine Level 3 seed karo,
@@ -1001,6 +1021,130 @@ class TestHookReceiver : BroadcastReceiver() {
                             FinalPolish.releaseText()
                         }
                         else -> Log.d(TAG, "step14 unknown action=$action")
+                    }
+                }
+                "vision" -> {
+                    val action = intent.getStringExtra("action").orEmpty()
+                    val kind = intent.getStringExtra("kind").orEmpty()
+                    val path = intent.getStringExtra("path").orEmpty()
+                    Log.d(TAG, "vision hook: action=$action")
+                    when (action) {
+                        "open" -> {
+                            Log.d(TAG, "vision hook -> open VisionActivity")
+                            val i = Intent(context, VisionActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        }
+                        // Camera check main thread par hi hota hai
+                        // (ProcessCameraProvider listener), baaki ML Kit
+                        // aur file ka kaam background thread par.
+                        "camera" -> {
+                            val providerFuture = ProcessCameraProvider.getInstance(context)
+                            providerFuture.addListener({
+                                try {
+                                    val provider = providerFuture.get()
+                                    val hasBack = provider.hasCamera(
+                                        CameraSelector.DEFAULT_BACK_CAMERA
+                                    )
+                                    val hasFront = provider.hasCamera(
+                                        CameraSelector.DEFAULT_FRONT_CAMERA
+                                    )
+                                    Log.d(
+                                        TAG,
+                                        "vision camera available back=$hasBack front=$hasFront"
+                                    )
+                                } catch (e: Exception) {
+                                    Log.d(TAG, "vision camera check failed reason=${e.message}")
+                                }
+                            }, ContextCompat.getMainExecutor(context))
+                        }
+                        "mode" -> {
+                            val mode = VisionMode.fromName(kind.ifBlank { "dekho" })
+                            VisionMode.current = mode
+                            Log.d(TAG, "vision mode set mode=${mode.name}")
+                        }
+                        "photo" -> Thread {
+                            val source = kind.ifBlank { "gallery" }
+                            if (path.isNotBlank()) {
+                                VisionPhoto.analyseImageFile(path, source)
+                            } else if (source == "downloaded") {
+                                // savephoto ne test photo likhi hai:
+                                // us file ko dobara parh kar real
+                                // file-decode ka rasta verify karo.
+                                val testFile = VisionPhoto.testPhotoFile(context)
+                                if (testFile.exists()) {
+                                    VisionPhoto.analyseImageFile(
+                                        testFile.absolutePath, source
+                                    )
+                                } else {
+                                    val bitmap = VisionPhoto.syntheticTestBitmap()
+                                    VisionPhoto.analyseBitmap(bitmap, source)
+                                }
+                            } else {
+                                // Emulator par asal gallery photo nahi
+                                // hoti, is liye synthetic bitmap (log
+                                // mein saaf hai).
+                                val bitmap = VisionPhoto.syntheticTestBitmap()
+                                VisionPhoto.analyseBitmap(bitmap, source)
+                            }
+                        }.start()
+                        "savephoto" -> Thread {
+                            val bitmap = VisionPhoto.syntheticTestBitmap()
+                            val saved = VisionPhoto.saveTestPhoto(context, bitmap)
+                            if (saved == null) {
+                                Log.d(TAG, "vision test photo save failed")
+                            }
+                        }.start()
+                        "video" -> Thread {
+                            if (path.isBlank()) {
+                                // Koi file nahi di: frame pipeline ka
+                                // saboot synthetic frame se.
+                                Log.d(TAG, "vision video needs file")
+                                val bitmap = VisionPhoto.syntheticTestBitmap()
+                                val result = VisionPhoto.analyseBitmap(bitmap, "video-frame")
+                                if (result.ran) {
+                                    Log.d(
+                                        TAG,
+                                        "vision video frame ok objects=${result.objects.size} " +
+                                            "faces=${result.faces} textLen=${result.text.length}"
+                                    )
+                                } else {
+                                    Log.d(TAG, "vision video frame unavailable reason=${result.reason}")
+                                }
+                            } else {
+                                VisionPhoto.analyseVideoFile(path)
+                            }
+                        }.start()
+                        "frame" -> Thread {
+                            val bitmap = VisionPhoto.syntheticTestBitmap()
+                            val result = VisionPhoto.analyseBitmap(bitmap, "camera")
+                            if (result.ran) {
+                                Log.d(
+                                    TAG,
+                                    "vision frame ok objects=${result.objects.size} " +
+                                        "faces=${result.faces} textLen=${result.text.length} " +
+                                            "text=${result.text}"
+                                )
+                            } else {
+                                Log.d(TAG, "vision frame unavailable reason=${result.reason}")
+                            }
+                        }.start()
+                        "rules" -> {
+                            Log.d(TAG, "vision rules ok count=${VisionRules.RULES.size}")
+                        }
+                        "mic" -> {
+                            Log.d(TAG, "vision mic tap acknowledged=true")
+                        }
+                        "save" -> Thread {
+                            val frame = VisionPhoto.lastBitmap
+                            if (frame == null) {
+                                Log.d(TAG, "vision save no frame")
+                            } else {
+                                VisionPhoto.savePhotoOnRequest(context, frame)
+                            }
+                        }.start()
+                        else -> Log.d(TAG, "vision unknown action=$action")
                     }
                 }
                 "routine10" -> {
