@@ -3,6 +3,7 @@ package com.raees.assistant
 import android.Manifest
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,8 +57,10 @@ import java.util.concurrent.Executors
  * (emulator `-camera-back none` par chalta hai, is liye fallback
  * lazmi hai). Dono na hon to honest message, crash nahi.
  * Frame analysis har 1 second mein aik frame (plan Section 2),
- * background executor par. Mic ka voice jawab Step 2 mein
- * aayega; Step 1 mein mic tap sirf acknowledge karta hai.
+ * background executor par. Step 2: mic ab asal mein bolta hai
+ * (Piper Fasih, na chale to system TTS) — mode ke hisab se scene
+ * line ya OCR text. PARHO mode mein Save button OCR text save
+ * karta hai (history), baaki modes mein photo save hoti hai.
  *
  * Sirf test hook se khulti hai (manifest exported=false),
  * launcher/home button Step 5 polish mein.
@@ -66,16 +69,29 @@ class VisionActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var eyeView: VisionEyeView
+    private lateinit var overlayView: VisionOverlayView
     private lateinit var scanningLine: View
     private lateinit var modeLabelView: TextView
     private lateinit var resultView: TextView
     private lateinit var cameraExecutor: ExecutorService
+
+    companion object {
+        /**
+         * Step 5: aakhri frame ke overlay ki haalat (test hook
+         * "overlay" ke liye). VisionActivity ke andar update
+         * hoti hai, hook sirf parhta hai.
+         */
+        @Volatile var lastOverlayBoxes = 0
+        @Volatile var lastOverlayW = 0
+        @Volatile var lastOverlayH = 0
+    }
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var scanAnimator: ObjectAnimator? = null
     private var currentMode: VisionMode = VisionMode.current
     private var lastFrameAt = 0L
     private var cameraBound = false
+    private var lastResult: VisionDetector.VisionResult? = null
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
@@ -109,8 +125,21 @@ class VisionActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Log.d("RaeesVision", "vision screen khuli")
+        // cameraExecutor pehle banao: gate se finish() ho to bhi
+        // onDestroy mein shutdown() chale (lateinit crash nahi).
         cameraExecutor = Executors.newSingleThreadExecutor()
+        // Step 5 (Vision v0.2.0): pehli dafa Vision kholo to
+        // 3-step onboarding dikhe (camera permission, trusted
+        // circle, pehla test), phir seedha Vision screen.
+        // Test hook "open" pehle hi onboarding done kar deta
+        // hai, is liye purane script steps wese hi chalte hain.
+        if (!VisionOnboarding.isDone(this)) {
+            val intent = Intent(this, VisionOnboardingActivity::class.java)
+            startActivity(intent)
+            finish()
+            return
+        }
+        Log.d("RaeesVision", "vision screen khuli")
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(HybridTheme.BG)
@@ -123,6 +152,18 @@ class VisionActivity : AppCompatActivity() {
             )
         }
         root.addView(previewView)
+
+        // Step 5 (Vision v0.2.0): AR overlay — object boxes par
+        // Urdu label + confidence. Preview ke upar, UI chrome
+        // ke neeche. Har frame ke baad analyseFrame update
+        // karta hai; camera band ho to clear hota hai.
+        overlayView = VisionOverlayView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(overlayView)
 
         scanningLine = View(this).apply {
             setBackgroundColor(HybridTheme.CYAN)
@@ -184,9 +225,95 @@ class VisionActivity : AppCompatActivity() {
         bottomColumn.addView(modeRow)
 
         bottomColumn.addView(bigButton(getString(R.string.vision_mic), HybridTheme.GOLD) {
-            Log.d("RaeesVision", "vision mic tap acknowledged=true")
-            resultView.text = getString(R.string.vision_mic_hint)
+            val line = spokenLineForMode()
+            if (line.isBlank()) {
+                resultView.text = getString(R.string.vision2_no_text)
+                Log.d("RaeesVision", "vision mic speak skipped notext")
+                return@bigButton
+            }
+            resultView.text = getString(R.string.vision2_speaking)
+            VisionOcr.speakText(this, line) { ok, engine ->
+                runOnUiThread {
+                    resultView.text = if (ok) line else getString(R.string.vision2_speak_failed)
+                }
+                Log.d(
+                    "RaeesVision",
+                    if (ok) "vision mic speak ok engine=$engine" else "vision mic speak failed"
+                )
+            }
         })
+
+        // Step 4 (Vision v0.2.0): online vision + memory. Aik row,
+        // 3 buttons: Online switch (ijazat, default band), Online
+        // poocho (mushkil sawal server se), Kal kya dekha (Vision
+        // Memory se kal ki yaadein). Locked GUI rule: aik row aik
+        // kaam (online + yaad), bara text, 2 tap mein kaam.
+        val onlineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        var onlineButton: Button? = null
+        val onlineOnAtStart = VisionOnline.isOnlineAllowed(this)
+        onlineButton = bigButton(
+            if (onlineOnAtStart) getString(R.string.vision4_online_on)
+            else getString(R.string.vision4_online_off),
+            HybridTheme.CYAN
+        ) {
+            val nowOn = !VisionOnline.isOnlineAllowed(this)
+            VisionOnline.setOnlineAllowed(this, nowOn)
+            onlineButton?.text = if (nowOn) {
+                getString(R.string.vision4_online_on)
+            } else {
+                getString(R.string.vision4_online_off)
+            }
+            resultView.text = if (nowOn) {
+                getString(R.string.vision4_online_on_hint)
+            } else {
+                getString(R.string.vision4_online_off_hint)
+            }
+        }
+        onlineButton.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        )
+        onlineRow.addView(onlineButton)
+        val onlineAskButton = bigButton(getString(R.string.vision4_online_ask), HybridTheme.CYAN) {
+            val frame = VisionPhoto.lastBitmap
+            if (frame == null) {
+                resultView.text = getString(R.string.vision_no_frame)
+                return@bigButton
+            }
+            resultView.text = getString(R.string.vision4_online_asking)
+            Thread {
+                val offlineLine = lastResult?.let { VisionScene.describe(it) }.orEmpty()
+                VisionOnline.askOnline(this, frame, "", offlineLine, true) { onlineResult ->
+                    runOnUiThread {
+                        resultView.text = if (onlineResult.ok) {
+                            onlineResult.answer
+                        } else {
+                            onlineResult.reason
+                        }
+                    }
+                }
+            }.start()
+        }
+        onlineAskButton.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        )
+        onlineRow.addView(onlineAskButton)
+        val recallButton = bigButton(getString(R.string.vision4_recall), HybridTheme.GOLD) {
+            resultView.text = getString(R.string.vision4_recall_running)
+            Thread {
+                val line = VisionMemory.yesterdayLine(
+                    this, ServerSync.currentUserId(this), System.currentTimeMillis()
+                )
+                runOnUiThread { resultView.text = line }
+                Log.d("RaeesVision", "vision memory recall shown")
+            }.start()
+        }
+        recallButton.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        )
+        onlineRow.addView(recallButton)
+        bottomColumn.addView(onlineRow)
 
         val resultScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -207,6 +334,26 @@ class VisionActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         val saveButton = bigButton(getString(R.string.vision_save), HybridTheme.CYAN) {
+            if (currentMode == VisionMode.PARHO) {
+                val ocrText = lastResult?.let { VisionOcr.readText(it) }.orEmpty()
+                if (ocrText.isBlank()) {
+                    resultView.text = getString(R.string.vision2_no_text)
+                    return@bigButton
+                }
+                Thread {
+                    val saved = VisionOcr.saveText(
+                        this, ServerSync.currentUserId(this), ocrText, "camera"
+                    )
+                    runOnUiThread {
+                        resultView.text = if (saved) {
+                            getString(R.string.vision2_ocr_saved)
+                        } else {
+                            getString(R.string.vision_photo_not_saved)
+                        }
+                    }
+                }.start()
+                return@bigButton
+            }
             val frame = VisionPhoto.lastBitmap
             if (frame == null) {
                 resultView.text = getString(R.string.vision_no_frame)
@@ -319,6 +466,13 @@ class VisionActivity : AppCompatActivity() {
         scanningLine.visibility = View.INVISIBLE
         eyeView.setScanning(false)
         try {
+            overlayView.clear()
+        } catch (ignored: Exception) {
+        }
+        lastOverlayBoxes = 0
+        lastOverlayW = 0
+        lastOverlayH = 0
+        try {
             cameraProvider?.unbindAll()
         } catch (ignored: Exception) {
         }
@@ -348,7 +502,17 @@ class VisionActivity : AppCompatActivity() {
             val bitmap = imageProxyToBitmap(imageProxy) ?: return
             val result = VisionPhoto.analyseBitmap(bitmap, "camera", currentMode)
             val line = formatResult(result)
-            runOnUiThread { resultView.text = line }
+            runOnUiThread {
+                resultView.text = line
+                // Step 5: overlay boxes update karo (bitmap size ke
+                // sath, taake scaling sahi ho).
+                overlayView.setResult(
+                    result.objects, result.faces, bitmap.width, bitmap.height
+                )
+                lastOverlayBoxes = result.objects.size
+                lastOverlayW = bitmap.width
+                lastOverlayH = bitmap.height
+            }
             Log.d(
                 "RaeesVision",
                 "vision frame ok objects=${result.objects.size} faces=${result.faces} " +
@@ -395,23 +559,50 @@ class VisionActivity : AppCompatActivity() {
         }
     }
 
-    /** Result ko Urdu labels + confidence ke sath aik line mein dikhao. */
-    private fun formatResult(result: VisionDetector.VisionResult): String {
+    /** Mic ke liye bolne wali line (mode ke hisab se, Step 2). */
+    private fun spokenLineForMode(): String {
+        val result = lastResult ?: return ""
+        return when (currentMode) {
+            VisionMode.PARHO -> VisionOcr.readText(result)
+            VisionMode.PEHCHANO -> facesLine(result)
+            VisionMode.DEKHO -> VisionScene.describe(result)
+        }
+    }
+
+    /** Pehchano mode ki line: chehre aur cheezein. */
+    private fun facesLine(result: VisionDetector.VisionResult): String {
         if (!result.ran) return VisionRules.NOT_UNDERSTOOD
         val parts = StringBuilder()
+        if (result.faces > 0) {
+            parts.append("Chehre: ${result.faces}\n")
+        }
+        // Step 3 (Vision v0.2.0): trusted pehchan ki aakhri line
+        // (naam + score, ya stranger ke liye "insan") aur emotion
+        // yahan dikhti hai. lastLine sirf Step 3 code set karta
+        // hai; na ho to kuch nahi badalta (Step 1 jesa hi).
+        VisionFace.lastLine?.let { parts.append(it).append("\n") }
         if (result.objects.isNotEmpty()) {
             val labels = result.objects.joinToString(", ") { obj ->
                 "${obj.labelUrdu} (${(obj.confidence * 100).toInt()}%)"
             }
-            parts.append("Dekha: ").append(labels).append("\n")
-        }
-        if (result.faces > 0) {
-            parts.append("Chehre: ${result.faces}\n")
-        }
-        if (result.text.isNotBlank()) {
-            parts.append("Likha hai: ${result.text}")
+            parts.append("Dekha: ").append(labels)
         }
         val line = parts.toString().trim()
         return line.ifBlank { VisionRules.NOT_UNDERSTOOD }
+    }
+
+    /** Result ko mode ke hisab se Urdu mein dikhao (Step 2). */
+    private fun formatResult(result: VisionDetector.VisionResult): String {
+        lastResult = result
+        if (!result.ran) return VisionRules.NOT_UNDERSTOOD
+        return when (currentMode) {
+            VisionMode.PARHO -> {
+                val ocrText = VisionOcr.readText(result)
+                if (ocrText.isBlank()) getString(R.string.vision2_no_text)
+                else "Likha hai:\n$ocrText"
+            }
+            VisionMode.DEKHO -> VisionScene.describe(result)
+            VisionMode.PEHCHANO -> facesLine(result)
+        }
     }
 }

@@ -694,6 +694,46 @@ interface SmartHomeDeviceDao {
 }
 
 /**
+ * Vision v0.2.0 Step 4 (plan function 7, DB 9 se 10): Vision
+ * Memory — jo dekha wo yaad rakhna. Har yaad par userId hota
+ * hai (row isolation, Step 12 wala pattern). photoPath sirf
+ * rasta hai, photo khud nahi. Memory sirf phone par rehti hai,
+ * server par kabhi nahi jati.
+ */
+@Entity(tableName = "vision_memories")
+data class VisionMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val userId: String,
+    val sceneLine: String,
+    val objects: String,
+    val faces: Int,
+    val text: String,
+    val photoPath: String?,
+    val time: Long
+)
+
+@Dao
+interface VisionMemoryDao {
+    @Insert
+    fun insert(memory: VisionMemoryEntity): Long
+
+    @Query("SELECT * FROM vision_memories ORDER BY time DESC")
+    fun all(): List<VisionMemoryEntity>
+
+    @Query("SELECT * FROM vision_memories WHERE userId = :userId ORDER BY time DESC LIMIT :limit")
+    fun recent(userId: String, limit: Int): List<VisionMemoryEntity>
+
+    @Query("SELECT * FROM vision_memories WHERE userId = :userId AND time >= :startMs AND time < :endMs ORDER BY time DESC")
+    fun byDay(userId: String, startMs: Long, endMs: Long): List<VisionMemoryEntity>
+
+    @Query("SELECT COUNT(*) FROM vision_memories WHERE userId = :userId")
+    fun count(userId: String): Int
+
+    @Query("DELETE FROM vision_memories WHERE userId = :userId")
+    fun deleteAll(userId: String): Int
+}
+
+/**
  * Step 4 (v0.1.9, plan Section 3.4, DB 7): DBSCAN clusters aur
  * sequence miner ke results. kind: time (roz aik hi waqt), sequence
  * (ye kaam is ke baad hota hai), location (baad mein, jab location
@@ -955,9 +995,21 @@ val MIGRATION_8_9: Migration = object : Migration(8, 9) {
     }
 }
 
+/**
+ * Vision v0.2.0 Step 4 (plan function 7, DB 9 se 10): Vision
+ * Memory ki nayi table vision_memories. Purana data chheda
+ * nahi jata, sirf nayi table banti hai. (Step 10 wali note:
+ * Stage 5 ke steps 9 se 10 bump karte hain, ye wahi hai.)
+ */
+val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `vision_memories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `userId` TEXT NOT NULL, `sceneLine` TEXT NOT NULL, `objects` TEXT NOT NULL, `faces` INTEGER NOT NULL, `text` TEXT NOT NULL, `photoPath` TEXT, `time` INTEGER NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class, TrustedContactEntity::class, WhatsAppReplyLogEntity::class, MissedCallActionEntity::class, MacroEntity::class, SmartHomeDeviceEntity::class],
-    version = 9,
+    entities = [ChatMessageEntity::class, MemoryFactEntity::class, DailyIdeaEntity::class, HabitEventEntity::class, NewsCacheEntity::class, AuditLogEntity::class, IntruderEntity::class, MemoryEntityEntity::class, LearningEventEntity::class, RuleEntity::class, RoutineEntity::class, TodoEntity::class, SessionEntity::class, CheckpointEntity::class, DraftEntity::class, CallRecordEntity::class, RoutineClusterEntity::class, RoutineSuggestionEntity::class, ModeEntity::class, CopilotDraftEntity::class, ModelDownloadEntity::class, TrustedContactEntity::class, WhatsAppReplyLogEntity::class, MissedCallActionEntity::class, MacroEntity::class, SmartHomeDeviceEntity::class, VisionMemoryEntity::class],
+    version = 10,
     exportSchema = false
 )
 abstract class RaeesDatabase : RoomDatabase() {
@@ -987,6 +1039,7 @@ abstract class RaeesDatabase : RoomDatabase() {
     abstract fun missedCallActionDao(): MissedCallActionDao
     abstract fun macroDao(): MacroDao
     abstract fun smartHomeDeviceDao(): SmartHomeDeviceDao
+    abstract fun visionMemoryDao(): VisionMemoryDao
 
     companion object {
         @Volatile
@@ -998,7 +1051,7 @@ abstract class RaeesDatabase : RoomDatabase() {
                     context.applicationContext,
                     RaeesDatabase::class.java,
                     "raees.db"
-                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }

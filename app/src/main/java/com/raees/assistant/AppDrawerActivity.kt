@@ -182,6 +182,23 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         FontHelper.applyTo(themedRow)
         main.addView(themedRow)
+
+        // Step 5 (Vision v0.2.0): Vision entry. Home par sirf
+        // 3 bare button hain (Mic/Chat/Settings, locked rule),
+        // is liye Vision yahan drawer row se khulta hai — aur
+        // floating eye button se kisi bhi screen se.
+        val visionRow = TextView(this).apply {
+            text = getString(R.string.vision5_drawer)
+            setTextColor(HybridTheme.TEXT)
+            textSize = 16f
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.CYAN)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                startActivity(Intent(this@AppDrawerActivity, VisionActivity::class.java))
+            }
+        }
+        FontHelper.applyTo(visionRow)
+        main.addView(visionRow)
     }
 
     private fun themeRowText(): String {

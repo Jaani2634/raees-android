@@ -256,6 +256,23 @@ object BackupHelper {
             devicesArr.put(o)
         }
         json.put("smart_home_devices", devicesArr)
+        // Vision v0.2.0 Step 4: Vision Memory — jo dekha wo yaad
+        // raha. Sirf phone par rehti hai, server par kabhi nahi
+        // jati; backup mein sirf is liye hai taake dobara install
+        // par yaadein wapas aa jayein.
+        val visionMemoriesArr = JSONArray()
+        for (memory in runDb({ RaeesDatabase.get(context).visionMemoryDao().all() }, emptyList())) {
+            val o = JSONObject()
+            o.put("userId", memory.userId)
+            o.put("sceneLine", memory.sceneLine)
+            o.put("objects", memory.objects)
+            o.put("faces", memory.faces)
+            o.put("text", memory.text)
+            o.put("photoPath", memory.photoPath)
+            o.put("time", memory.time)
+            visionMemoriesArr.put(o)
+        }
+        json.put("vision_memories", visionMemoriesArr)
         // Stage 5: earning entries is user ki file se (per-user
         // file, ServerSync.currentUserId se). Voiceprint ka
         // template backup mein NAHI jata (Keystore se encrypt hai,
@@ -661,6 +678,32 @@ object BackupHelper {
                                         kind = o.optString("kind", ""),
                                         server = server,
                                         enabled = o.optBoolean("enabled", false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if (json.has("vision_memories")) {
+                        val arr = json.optJSONArray("vision_memories") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val userId = o.optString("userId", "")
+                            val sceneLine = o.optString("sceneLine", "")
+                            val time = o.optLong("time", 0L)
+                            if (userId.isBlank() || sceneLine.isBlank() || time <= 0L) continue
+                            val existing = db.visionMemoryDao()
+                                .byDay(userId, time, time + 1)
+                                .firstOrNull { it.sceneLine == sceneLine }
+                            if (existing == null) {
+                                db.visionMemoryDao().insert(
+                                    VisionMemoryEntity(
+                                        userId = userId,
+                                        sceneLine = sceneLine,
+                                        objects = o.optString("objects", ""),
+                                        faces = o.optInt("faces", 0),
+                                        text = o.optString("text", ""),
+                                        photoPath = o.optString("photoPath", "").ifBlank { null },
+                                        time = time
                                     )
                                 )
                             }

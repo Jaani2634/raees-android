@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -49,13 +50,28 @@ class FloatingAssistantService : Service() {
         const val BUTTON_X = 800
         const val BUTTON_Y = 400
 
+        /**
+         * Vision eye button ki jagah (Step 5, Vision v0.2.0).
+         * R button ke neeche, takrao nahi: R button params.y=400
+         * par hai, eye y=700 par (beech mein ~48px khaali).
+         */
+        const val EYE_X = 800
+        const val EYE_Y = 700
+
         /** Chhote assistant panel ki jagah (px, screen ke upar se). */
         const val PANEL_Y = 700
+
+        /** Eye button ka aakhri markaz (test script tap ke liye). */
+        @Volatile var eyeCenterX = 0
+        @Volatile var eyeCenterY = 0
 
         @Volatile
         private var instance: FloatingAssistantService? = null
 
         fun isRunning(): Boolean = instance != null
+
+        /** Eye button dikh raha hai ya nahi (test hook ke liye). */
+        fun isEyeShowing(): Boolean = instance?.eyeView != null
 
         /**
          * Floating button dikhao. Overlay permission na ho to false,
@@ -95,6 +111,7 @@ class FloatingAssistantService : Service() {
 
     private var windowManager: WindowManager? = null
     private var floatButton: Button? = null
+    private var eyeView: View? = null
     private var panelView: View? = null
     private var panelOpen = false
 
@@ -111,6 +128,11 @@ class FloatingAssistantService : Service() {
         if (floatButton == null) {
             showButton()
         }
+        // Step 5 (Vision v0.2.0): floating eye button bhi dikhao
+        // (kisi bhi app ke upar, tap par chhota Vision khule).
+        if (eyeView == null) {
+            showEyeButton()
+        }
         return START_NOT_STICKY
     }
 
@@ -120,11 +142,13 @@ class FloatingAssistantService : Service() {
         try {
             panelView?.let { windowManager?.removeView(it) }
             floatButton?.let { windowManager?.removeView(it) }
+            eyeView?.let { windowManager?.removeView(it) }
         } catch (e: Exception) {
             Log.e(TAG, "remove floating failed: ${e.message}")
         }
         panelView = null
         floatButton = null
+        eyeView = null
         panelOpen = false
         instance = null
         // Step 6 fix round 1: service band ho to "closed" log karo, taake
@@ -132,6 +156,7 @@ class FloatingAssistantService : Service() {
         // closePanel tabhi chalta hai jab panel khula ho, is liye stop
         // broadcast ke baad "closed" marker kabhi nahi aata tha.
         Log.d(TAG, "closed")
+        Log.d(TAG, "vision eye closed")
         super.onDestroy()
     }
 
@@ -231,6 +256,117 @@ class FloatingAssistantService : Service() {
             Log.d(TAG, "shown")
         } catch (e: Exception) {
             Log.e(TAG, "add floating failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Step 5 (Vision v0.2.0): floating eye button (plan Section 4).
+     *
+     * Kisi bhi app ke upar chhoti cyan aankh dikhe, tap karo to
+     * VisionActivity khul jaye (chhota Vision). Button ko ungli
+     * se kahin bhi khisakaya ja sakta hai (R button wala pattern).
+     * Eye VisionEyeView hai (pulsing cyan eye), 96dp gol frame
+     * mein. Tap par "vision eye tapped" + "vision eye opened"
+     * log hote hain; markaz "vision eye center x=.. y=.." log
+     * hota hai, taake test script sahi jagah tap kar sake
+     * (Bolo button wala pattern, Step 6 fix round 1).
+     */
+    private fun showEyeButton() {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+        val frame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(HybridTheme.PANEL)
+                setStroke(dp(3), HybridTheme.CYAN)
+            }
+        }
+        val eye = VisionEyeView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        frame.addView(eye)
+        val params = WindowManager.LayoutParams(
+            dp(96),
+            dp(96),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = EYE_X
+        params.y = EYE_Y
+        // Drag: ungli se khisakao; halki harkat par tap mano.
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        frame.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) {
+                        moved = true
+                    }
+                    if (moved) {
+                        params.x = startX + dx
+                        params.y = startY + dy
+                        try {
+                            windowManager?.updateViewLayout(frame, params)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "move eye failed: ${e.message}")
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        HapticHelper.confirm(frame)
+                        Log.d(TAG, "vision eye tapped")
+                        val intent = Intent(
+                            this@FloatingAssistantService,
+                            VisionActivity::class.java
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            startActivity(intent)
+                            Log.d(TAG, "vision eye opened")
+                        } catch (e: Exception) {
+                            Log.e(TAG, "vision eye open failed: ${e.message}")
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        try {
+            wm.addView(frame, params)
+            eyeView = frame
+            eye.setScanning(true)
+            Log.d(TAG, "vision eye shown")
+            frame.post {
+                val loc = IntArray(2)
+                frame.getLocationOnScreen(loc)
+                eyeCenterX = loc[0] + frame.width / 2
+                eyeCenterY = loc[1] + frame.height / 2
+                Log.d(TAG, "vision eye center x=$eyeCenterX y=$eyeCenterY")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "add eye failed: ${e.message}")
         }
     }
 
