@@ -59,6 +59,15 @@ object VisionDetector {
     private const val MAX_SIDE_PX = 1280
     private const val MAX_TEXT_CHARS = 500
 
+    // Fix round 5: analyse() ka hard overall timeout. Andruni
+    // worst case ~110s hai (3 tries x 30s + 2x10s waits), lekin
+    // round 4 mein warm-up 300s mein bhi return nahi hui — koi
+    // uncapped jagah (getClient / model download / Tasks.await ke
+    // bahar) atki thi. Is se zyada waqt lage to watchdog "vision
+    // analyse stuck" marker ke sath honest ran=false wapas karta
+    // hai, taake caller (hook / activity) aage barh sake.
+    private const val ANALYSE_TOTAL_TIMEOUT_MS = 150_000L
+
     data class VisionObject(
         val labelUrdu: String,
         val labelEn: String,
@@ -97,6 +106,18 @@ object VisionDetector {
 
     @Volatile
     private var textRecognizer: TextRecognizer? = null
+
+    // Fix round 5: analyse() kis phase par hai (stuck marker ke
+    // liye): start / client-object / object / client-face / face /
+    // client-text / text / done. Kaunsa detector ya getClient atka,
+    // ye logcat se pata chalta hai.
+    @Volatile
+    private var lastPhase = "start"
+
+    private fun phase(name: String) {
+        lastPhase = name
+        Log.d(TAG, "vision analyse phase=$name")
+    }
 
     @Synchronized
     private fun objectClient(): ObjectDetector {
@@ -151,8 +172,11 @@ object VisionDetector {
         var text: String? = null
         var start = System.currentTimeMillis()
         try {
+            phase("client-object")
+            val objectClientInstance = objectClient()
+            phase("object")
             val found = Tasks.await(
-                objectClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
+                objectClientInstance.process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
             val foundList = found.map { detected: DetectedObject ->
                 val best = detected.labels.maxByOrNull { it.confidence }
@@ -184,8 +208,11 @@ object VisionDetector {
         }
         start = System.currentTimeMillis()
         try {
+            phase("client-face")
+            val faceClientInstance = faceClient()
+            phase("face")
             val foundFaces = Tasks.await(
-                faceClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
+                faceClientInstance.process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
             faces = foundFaces.size
             Log.d(
@@ -203,8 +230,11 @@ object VisionDetector {
         }
         start = System.currentTimeMillis()
         try {
+            phase("client-text")
+            val textClientInstance = textClient()
+            phase("text")
             val foundText = Tasks.await(
-                textClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
+                textClientInstance.process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
             text = foundText.text.trim().take(MAX_TEXT_CHARS)
             Log.d(
@@ -236,13 +266,66 @@ object VisionDetector {
      * kaunsa detector slow hai, ye logcat se pata chale. Pehli
      * analyse se pehle warm-up hook (TestHookReceiver "warmup")
      * models download karwata hai.
+     *
+     * Fix round 5: watchdog — analyse() ka asal kaam worker thread
+     * par chalta hai aur caller join(ANALYSE_TOTAL_TIMEOUT_MS) se
+     * rukta hai. Andruni worst case ~110s hai, lekin round 4 mein
+     * warm-up 300s mein bhi return nahi hui (koi uncapped jagah:
+     * getClient / model download). Timeout par "vision analyse
+     * stuck phase=<lastPhase>" marker ke sath honest ran=false
+     * wapas, taake aik atki hui analyse caller ko hamesha ke liye
+     * na roke. Atka hua worker daemon thread hai (process ko zinda
+     * nahi rakhta); us ke der se aane wale markers logcat mein
+     * phir bhi faida dete hain. analyse() kabhi throw nahi karta.
      */
     fun analyse(bitmap: Bitmap, mode: VisionMode): VisionResult {
-        val startMs = System.currentTimeMillis()
         Log.d(
             TAG,
             "vision analyse start mode=${mode.name} w=${bitmap.width} h=${bitmap.height}"
         )
+        lastPhase = "start"
+        var result: VisionResult? = null
+        var workerFailed: String? = null
+        val worker = Thread {
+            try {
+                result = analyseInternal(bitmap, mode)
+            } catch (e: Exception) {
+                workerFailed = e.message
+            }
+        }.apply {
+            name = "vision-analyse"
+            isDaemon = true
+            start()
+        }
+        val joined = try {
+            worker.join(ANALYSE_TOTAL_TIMEOUT_MS)
+            true
+        } catch (e: InterruptedException) {
+            false
+        }
+        if (!joined || worker.isAlive) {
+            Log.d(
+                TAG,
+                "vision analyse stuck phase=$lastPhase ms=$ANALYSE_TOTAL_TIMEOUT_MS mode=${mode.name}"
+            )
+            return VisionResult(
+                objects = emptyList(), faces = 0, text = "",
+                ran = false,
+                reason = "timeout ${ANALYSE_TOTAL_TIMEOUT_MS}ms phase=$lastPhase"
+            )
+        }
+        val done = result
+        if (done != null) return done
+        Log.d(TAG, "vision analyse worker failed reason=$workerFailed")
+        return VisionResult(
+            objects = emptyList(), faces = 0, text = "",
+            ran = false, reason = "internal error: $workerFailed"
+        )
+    }
+
+    /** Analyse ka asal kaam (watchdog worker thread par chalta hai). */
+    private fun analyseInternal(bitmap: Bitmap, mode: VisionMode): VisionResult {
+        val startMs = System.currentTimeMillis()
         val scaled = downscale(bitmap)
         val image = InputImage.fromBitmap(scaled, 0)
         var attempt = analyseOnce(image)

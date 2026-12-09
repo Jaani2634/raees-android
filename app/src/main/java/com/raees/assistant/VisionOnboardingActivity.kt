@@ -17,6 +17,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.TimeUnit
 
 /**
  * Vision v0.2.0 Step 5: Vision onboarding, 3 steps
@@ -42,12 +43,22 @@ import androidx.core.content.ContextCompat
  */
 class VisionOnboardingActivity : AppCompatActivity() {
 
+    companion object {
+        // Fix round 5: pehle test ka apna timeout. Analyse emulator
+        // par kabhi return nahi hoti (round 4), is liye test worker
+        // thread + join se bounded waqt mein mukammal hota hai.
+        private const val TEST_TIMEOUT_MS = 150_000L
+    }
+
     private lateinit var root: LinearLayout
     private lateinit var statusView: TextView
     private var step = 1
     private var cameraOk = false
     private var testOk: Boolean? = null
     private var testLine = ""
+
+    @Volatile
+    private var testRunning = false
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
@@ -200,16 +211,27 @@ class VisionOnboardingActivity : AppCompatActivity() {
             else -> ""
         }
         root.addView(bigButton(getString(R.string.vision5_onboard_test), HybridTheme.CYAN) {
+            if (testRunning) {
+                Log.d("RaeesVision", "vision onboarding test already running")
+                return@bigButton
+            }
             statusView.text = getString(R.string.vision5_onboard_test_running)
             runFirstTest()
         })
         root.addView(bigButton(getString(R.string.vision5_onboard_done), HybridTheme.GOLD) {
-            if (testOk != true) {
+            // Fix round 5: SHURU KARO test ke MUKAMMAL hone par
+            // chalta hai, pass hone par nahi — test fail (jaise
+            // emulator par analyse timeout) hone par bhi Vision
+            // khulni chahiye; test ka na-khatam hona onboarding ko
+            // hamesha ke liye rok deta tha (round 4: "Test chal raha
+            // hai..." par atka). Sirf test chal raha ho (testOk ==
+            // null) to ruko.
+            if (testOk == null) {
                 statusView.text = getString(R.string.vision5_onboard_test_running)
                 return@bigButton
             }
             VisionOnboarding.markDone(this)
-            Log.d("RaeesVision", "vision onboarding done")
+            Log.d("RaeesVision", "vision onboarding done testOk=$testOk")
             val intent = Intent(this, VisionActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -234,37 +256,71 @@ class VisionOnboardingActivity : AppCompatActivity() {
      * baghair bhi chalti hai — warna onboarding kabhi pass hi na
      * hoti. Camera ki halat line mein likhi jati hai, gate nahi
      * banti. Natija save hota hai taake process marne par bhi na khoye.
+     *
+     * Fix round 5: test ka apna timeout hai (worker thread + join
+     * TEST_TIMEOUT_MS). Analyse emulator par kabhi return nahi hoti
+     * (round 4), is liye test hamesha bounded waqt mein mukammal
+     * hota hai — timeout par testOk=false aur reason=timeout, aur
+     * SHURU KARO phir bhi kaam karta hai (test ke mukammal hone
+     * par). Camera provider ka get() bhi timeout ke sath hai
+     * (uncapped block nahi). Dobara tap par test dobara nahi chalta
+     * (testRunning guard).
      */
     private fun runFirstTest() {
+        if (testRunning) return
+        testRunning = true
         Thread {
             val providerFuture = ProcessCameraProvider.getInstance(this)
             var hasCamera = false
             try {
-                val provider = providerFuture.get()
+                val provider = providerFuture.get(10, TimeUnit.SECONDS)
                 hasCamera = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ||
                     provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
             } catch (e: Exception) {
                 Log.d("RaeesVision", "vision onboarding test camera failed reason=${e.message}")
             }
             val bitmap = VisionPhoto.syntheticTestBitmap()
-            val result = VisionPhoto.analyseBitmap(bitmap, "onboarding-test")
-            val ok = result.ran
+            var result: VisionDetector.VisionResult? = null
+            val worker = Thread {
+                try {
+                    result = VisionPhoto.analyseBitmap(bitmap, "onboarding-test")
+                } catch (e: Exception) {
+                    Log.d("RaeesVision", "vision onboarding test worker failed reason=${e.message}")
+                }
+            }.apply {
+                name = "vision-onboard-test"
+                isDaemon = true
+                start()
+            }
+            val timedOut = try {
+                worker.join(TEST_TIMEOUT_MS)
+                worker.isAlive
+            } catch (e: InterruptedException) {
+                true
+            }
+            val ok = !timedOut && result?.ran == true
             testOk = ok
             testLine = if (ok) {
                 getString(R.string.vision5_onboard_test_ok) +
                     " camera=$hasCamera"
             } else {
+                val reason = if (timedOut) {
+                    "timeout ${TEST_TIMEOUT_MS}ms"
+                } else {
+                    result?.reason ?: "unknown"
+                }
                 getString(R.string.vision5_onboard_test_fail) +
-                    "camera=$hasCamera ran=${result.ran} reason=${result.reason}"
+                    " camera=$hasCamera ran=${result?.ran} reason=$reason"
             }
             // Fix round 4: natija save karo taake process marne par
             // bhi na khoye; dobara khulne par step 3 se SHURU KARO chale.
             VisionOnboarding.saveTestResult(this, ok, testLine)
             Log.d(
                 "RaeesVision",
-                "vision onboarding test ok=$ok camera=$hasCamera ran=${result.ran} " +
-                    "objects=${result.objects.size} faces=${result.faces}"
+                "vision onboarding test ok=$ok camera=$hasCamera ran=${result?.ran} " +
+                    "objects=${result?.objects?.size ?: 0} faces=${result?.faces ?: 0} timedOut=$timedOut"
             )
+            testRunning = false
             runOnUiThread { buildStep() }
         }.start()
     }

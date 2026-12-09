@@ -9,7 +9,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * v0.1.8 Step 7: sandbox test hook — emulator mein mic nahi hota, is
@@ -224,18 +225,60 @@ class TestHookReceiver : BroadcastReceiver() {
         const val ACTION_TEST = "com.raees.assistant.TEST"
         private const val TAG = "RaeesTestHook"
 
-        // Vision fix round 3: vision hooks aik hi thread par
-        // serialize hote hain (unbounded Thread pile nahi hote —
-        // round 2 mein concurrent ML Kit analyse threads + 2 GB
-        // emulator par memory pressure se 2-min hook silence
-        // aayi thi). Receiver har broadcast par naya banta hai,
-        // is liye executor companion (static) mein hai.
-        private val visionExecutor = Executors.newSingleThreadExecutor()
+        // Vision fix round 5: har hook apne thread par chalta hai.
+        // Fix round 3 wala single-thread executor hata diya — round 4
+        // mein pehli analyse (warm-up) 300s+ atki to baad wali tamam
+        // analyse hooks us ke peeche queue mein atki rehti thin, aur
+        // frame/photo/OCR ke waits khaali guzar gaye. Ab aik stuck
+        // analyse kisi aur hook ko block nahi karta. Analyse-gated
+        // hooks phir bhi aik waqt mein sirf aik analyse chalate hain
+        // (fair semaphore — round 2 wala concurrent ML Kit + 2 GB
+        // emulator memory pressure lesson); slot na mile to "vision
+        // analyse busy" marker ke sath foran wapas, queue mein kabhi
+        // nahi atakte. Non-analyse hooks (savephoto, recall, list...)
+        // semaphore ke baghair chalte hain. Receiver har broadcast
+        // par naya banta hai, is liye semaphore companion (static)
+        // mein hai.
+        private val analyseSlot = Semaphore(1, true)
+        private const val ANALYSE_SLOT_TIMEOUT_MS = 300_000L
 
-        // Vision hook ka kaam serialize kar ke chalao; block ke
+        // Vision hook ka kaam apne thread par chalao; block ke
         // andar return@runVisionHook se foran niklo.
         private fun runVisionHook(block: () -> Unit) {
-            visionExecutor.execute(block)
+            Thread { block() }.apply {
+                name = "vision-hook"
+                isDaemon = true
+                start()
+            }
+        }
+
+        // Analyse-gated hook: pehle analyse slot lo (sirf aik
+        // analyse aik waqt mein). Slot timeout par "vision analyse
+        // busy" log kar ke foran wapas — queue mein nahi atakna.
+        // Block ke andar return@runAnalyseHook se foran niklo.
+        private fun runAnalyseHook(action: String, block: () -> Unit) {
+            Thread {
+                val acquired = try {
+                    analyseSlot.tryAcquire(
+                        ANALYSE_SLOT_TIMEOUT_MS, TimeUnit.MILLISECONDS
+                    )
+                } catch (e: InterruptedException) {
+                    false
+                }
+                if (!acquired) {
+                    Log.d(TAG, "vision analyse busy action=$action")
+                    return@Thread
+                }
+                try {
+                    block()
+                } finally {
+                    analyseSlot.release()
+                }
+            }.apply {
+                name = "vision-analyse-hook"
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -1092,7 +1135,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             VisionMode.current = mode
                             Log.d(TAG, "vision mode set mode=${mode.name}")
                         }
-                        "photo" -> runVisionHook {
+                        "photo" -> runAnalyseHook("photo") {
                             val source = kind.ifBlank { "gallery" }
                             if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, source)
@@ -1124,7 +1167,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 Log.d(TAG, "vision test photo save failed")
                             }
                         }
-                        "video" -> runVisionHook {
+                        "video" -> runAnalyseHook("video") {
                             if (path.isBlank()) {
                                 // Koi file nahi di: frame pipeline ka
                                 // saboot synthetic frame se.
@@ -1144,7 +1187,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 VisionPhoto.analyseVideoFile(path)
                             }
                         }
-                        "frame" -> runVisionHook {
+                        "frame" -> runAnalyseHook("frame") {
                             val bitmap = VisionPhoto.syntheticTestBitmap()
                             val result = VisionPhoto.analyseBitmap(bitmap, "camera")
                             if (result.ran) {
@@ -1158,7 +1201,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 Log.d(TAG, "vision frame unavailable reason=${result.reason}")
                             }
                         }
-                        "warmup" -> runVisionHook {
+                        "warmup" -> runAnalyseHook("warmup") {
                             // Fix round 4: ML Kit models pehli dafa
                             // download hote hain, is liye pehli analyse
                             // ~200s le sakti hai. Warm-up aik dafa
@@ -1180,12 +1223,12 @@ class TestHookReceiver : BroadcastReceiver() {
                         }
                         "mic" -> {
                             Log.d(TAG, "vision mic tap acknowledged=true")
-                            runVisionHook {
+                            runAnalyseHook("mic") {
                                 val bitmap = VisionPhoto.syntheticTestBitmap()
                                 val result = VisionPhoto.analyseBitmap(bitmap, "camera")
                                 if (!result.ran) {
                                     Log.d(TAG, "vision mic speak failed reason=${result.reason}")
-                                    return@runVisionHook
+                                    return@runAnalyseHook
                                 }
                                 val line = when (VisionMode.current) {
                                     VisionMode.PARHO -> VisionOcr.readText(result)
@@ -1200,7 +1243,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 }
                                 if (line.isBlank()) {
                                     Log.d(TAG, "vision mic speak skipped notext")
-                                    return@runVisionHook
+                                    return@runAnalyseHook
                                 }
                                 VisionOcr.speakText(context, line) { ok, engine ->
                                     if (ok) {
@@ -1219,7 +1262,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 VisionPhoto.savePhotoOnRequest(context, frame)
                             }
                         }
-                        "ocr" -> runVisionHook {
+                        "ocr" -> runAnalyseHook("ocr") {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "ocr")
                             } else {
@@ -1229,7 +1272,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision ocr unavailable reason=${result.reason}")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             val ocrText = VisionOcr.readText(result)
                             Log.d(
@@ -1238,7 +1281,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             )
                             if (ocrText.isBlank()) {
                                 Log.d(TAG, "vision ocr speak skipped notext")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             VisionOcr.speakText(context, ocrText) { ok, engine ->
                                 if (ok) {
@@ -1248,7 +1291,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 }
                             }
                         }
-                        "ocrsave" -> runVisionHook {
+                        "ocrsave" -> runAnalyseHook("ocrsave") {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "ocrsave")
                             } else {
@@ -1259,7 +1302,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             val ocrText = VisionOcr.readText(result)
                             if (ocrText.isBlank()) {
                                 Log.d(TAG, "vision ocr save notext")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             val userId = ServerSync.currentUserId(context)
                             val saved = VisionOcr.saveText(context, userId, ocrText, "hook")
@@ -1281,7 +1324,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 "vision ocr history count=${entries.size} latest=$latest"
                             )
                         }
-                        "scene" -> runVisionHook {
+                        "scene" -> runAnalyseHook("scene") {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "scene")
                             } else {
@@ -1291,7 +1334,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision scene unavailable reason=${result.reason}")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             val line = VisionScene.describe(result)
                             if (line == VisionRules.NOT_UNDERSTOOD) {
@@ -1303,7 +1346,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 )
                             }
                         }
-                        "pointask" -> runVisionHook {
+                        "pointask" -> runAnalyseHook("pointask") {
                             val px = intent.getIntExtra("x", -1)
                             val py = intent.getIntExtra("y", -1)
                             val question = intent.getStringExtra("question").orEmpty()
@@ -1316,7 +1359,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision pointask unavailable reason=${result.reason}")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             VisionPointAsk.ask(result, px, py, question)
                         }
@@ -1390,14 +1433,14 @@ class TestHookReceiver : BroadcastReceiver() {
                                 )
                             }
                         }
-                        "onlineask" -> runVisionHook {
+                        "onlineask" -> runAnalyseHook("onlineask") {
                             // Ijazat pehle check karo: band ho to
                             // analysis ka waqt zaya nahi karte, foran
                             // mana kar do (askOnline mein bhi wahi
                             // check hai, Activity wale raste ke liye).
                             if (!VisionOnline.isOnlineAllowed(context)) {
                                 Log.d(TAG, "vision online not allowed")
-                                return@runVisionHook
+                                return@runAnalyseHook
                             }
                             // Emulator test ke liye demo token (Step 12
                             // fix round 4 wala pattern): fresh emulator
@@ -1433,7 +1476,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 )
                             }
                         }
-                        "memorysave" -> runVisionHook {
+                        "memorysave" -> runAnalyseHook("memorysave") {
                             val userId = ServerSync.currentUserId(context)
                             val analysed = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "memorysave")
@@ -1522,7 +1565,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                     "h=${VisionActivity.lastOverlayH}"
                             )
                         }
-                        "overlaytest" -> runVisionHook {
+                        "overlaytest" -> runAnalyseHook("overlaytest") {
                             // Synthetic bitmap par detection + box
                             // scaling ka rasta verify karo (deterministic;
                             // live camera ki roshni par munhasir nahi).
