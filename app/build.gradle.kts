@@ -15,19 +15,24 @@ android {
         versionCode = 13
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // v0.1.7: Sherpa-ONNX native libs sirf phone ABIs ke liye.
-        // x86/x86_64 emulator ke liye nahi, APK 80 MB halka rehta hai.
-        // Emulator test me Piper engine load nahi hoga, fallback system TTS.
+        // v0.2.0: sirf arm64-v8a (base APK <200 MB). 32-bit ARM
+        // (armeabi-v7a) devices par app install nahi hogi, aaj ke
+        // zyada tar phones arm64 hain. x86/x86_64 emulator ke liye
+        // pehle se nahi, emulator test me Piper engine load nahi
+        // hoga, fallback system TTS.
         ndk {
             abiFilters.add("arm64-v8a")
-            abiFilters.add("armeabi-v7a")
         }
     }
 
     // v0.1.7: bade bundled files compress nahi hote (pehle se compressed
     // hain ya raw chahiye). Is se build tez aur AssetManager access seedha.
+    // v0.2.0: GitHub upload ke split ".part" files APK me package NAHI
+    // honi chahiye (v0.1.8 APK me 172 MB bekaar .part files thin).
+    // Default pattern ke sath !*.part jora hai (default badle baghair).
     aaptOptions {
         noCompress("gguf", "onnx", "zip")
+        ignoreAssetsPattern = "!*.part:!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
 
     // v0.1.8 fix round 1: libonnxruntime.so duplicate ka hal.
