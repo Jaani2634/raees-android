@@ -149,11 +149,12 @@ object VisionDetector {
         var objects: List<VisionObject>? = null
         var faces: Int? = null
         var text: String? = null
+        var start = System.currentTimeMillis()
         try {
             val found = Tasks.await(
                 objectClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
-            objects = found.map { detected: DetectedObject ->
+            val foundList = found.map { detected: DetectedObject ->
                 val best = detected.labels.maxByOrNull { it.confidence }
                 val labelEn = best?.text ?: "cheez"
                 val box = detected.boundingBox
@@ -167,23 +168,56 @@ object VisionDetector {
                     bottom = box.bottom
                 )
             }
+            objects = foundList
+            Log.d(
+                TAG,
+                "vision detect object ms=${System.currentTimeMillis() - start} " +
+                    "ok=true objects=${foundList.size}"
+            )
         } catch (e: Exception) {
+            Log.d(
+                TAG,
+                "vision detect object ms=${System.currentTimeMillis() - start} " +
+                    "ok=false reason=${e.message}"
+            )
             reasons.add("object: ${e.message}")
         }
+        start = System.currentTimeMillis()
         try {
             val foundFaces = Tasks.await(
                 faceClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
             faces = foundFaces.size
+            Log.d(
+                TAG,
+                "vision detect face ms=${System.currentTimeMillis() - start} " +
+                    "ok=true faces=${foundFaces.size}"
+            )
         } catch (e: Exception) {
+            Log.d(
+                TAG,
+                "vision detect face ms=${System.currentTimeMillis() - start} " +
+                    "ok=false reason=${e.message}"
+            )
             reasons.add("face: ${e.message}")
         }
+        start = System.currentTimeMillis()
         try {
             val foundText = Tasks.await(
                 textClient().process(image), AWAIT_SECONDS, TimeUnit.SECONDS
             )
             text = foundText.text.trim().take(MAX_TEXT_CHARS)
+            Log.d(
+                TAG,
+                "vision detect text ms=${System.currentTimeMillis() - start} " +
+                    "ok=true textLen=${foundText.text.length}"
+            )
         } catch (e: Exception) {
+            Log.d(
+                TAG,
+                "vision detect text ms=${System.currentTimeMillis() - start} " +
+                    "ok=false reason=${e.message}"
+            )
             reasons.add("text: ${e.message}")
         }
         return AttemptResult(objects, faces, text, reasons)
@@ -191,12 +225,24 @@ object VisionDetector {
 
     /**
      * Bitmap par object + face + text chalao. Background thread par
-     * hi chalana. Pehli koshish mein teeno fail hon to 8 second ruk
-     * kar aik dafa dobara koshish karta hai (model download ka waqt).
-     * Kam se kam aik detector chale to ran=true; teeno fail hon to
-     * ran=false aur reason mein wajah.
+     * hi chalana. Pehli koshish mein teeno fail hon to 10 second ruk
+     * kar dobara koshish karta hai (zyada se zyada 3 koshish; model
+     * download ka waqt). Kam se kam aik detector chale to ran=true;
+     * teeno fail hon to ran=false aur reason mein wajah.
+     *
+     * Fix round 4: shuru mein "vision analyse start", har detector
+     * ke liye alag "vision detect object/face/text ms=... ok=..." aur
+     * akhir mein "vision detect ... ms=..." — taake slow vs hang aur
+     * kaunsa detector slow hai, ye logcat se pata chale. Pehli
+     * analyse se pehle warm-up hook (TestHookReceiver "warmup")
+     * models download karwata hai.
      */
     fun analyse(bitmap: Bitmap, mode: VisionMode): VisionResult {
+        val startMs = System.currentTimeMillis()
+        Log.d(
+            TAG,
+            "vision analyse start mode=${mode.name} w=${bitmap.width} h=${bitmap.height}"
+        )
         val scaled = downscale(bitmap)
         val image = InputImage.fromBitmap(scaled, 0)
         var attempt = analyseOnce(image)
@@ -233,10 +279,11 @@ object VisionDetector {
             ran = ran,
             reason = reason
         )
+        val elapsedMs = System.currentTimeMillis() - startMs
         Log.d(
             TAG,
             "vision detect mode=${mode.name} objects=${result.objects.size} " +
-                "faces=${result.faces} textLen=${result.text.length} ran=${result.ran} reason=${result.reason}"
+                "faces=${result.faces} textLen=${result.text.length} ran=${result.ran} reason=${result.reason} ms=$elapsedMs"
         )
         return result
     }

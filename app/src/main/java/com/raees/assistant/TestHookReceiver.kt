@@ -112,7 +112,7 @@ import java.util.concurrent.Executors
  *                                 (backup), release prep dikhao
  *                                 (release). Final polish.
  *   cmd=vision, action=open|camera|mode|photo|savephoto|video|
- *     frame|rules|mic|save|ocr|ocrsave|ocrhistory|scene|pointask|
+ *     frame|warmup|rules|mic|save|ocr|ocrsave|ocrhistory|scene|pointask|
  *     faceenroll|faceverify|faceemotion|emotion|facerecognize|
  *     facedelete|facelist|online|onlineask|memorysave|
  *     memoryrecall|memorylist, kind=..., path=..., name=..., smile=...,
@@ -128,7 +128,9 @@ import java.util.concurrent.Executors
  *                                 photo save karo (savephoto), video
  *                                 file ke frames analyse karo (video,
  *                                 path=...), aik frame analyse karo
- *                                 (frame), hard rules dikhao (rules),
+ *                                 (frame), pehli analyse se pehle
+ *                                 ML Kit models warm-up karo (warmup),
+ *                                 hard rules dikhao (rules),
  *                                 mic tap acknowledge karo (mic), ya
  *                                 aakhri frame save karo (save).
  *                                 Items 91-93.
@@ -1155,6 +1157,23 @@ class TestHookReceiver : BroadcastReceiver() {
                             } else {
                                 Log.d(TAG, "vision frame unavailable reason=${result.reason}")
                             }
+                        }
+                        "warmup" -> runVisionHook {
+                            // Fix round 4: ML Kit models pehli dafa
+                            // download hote hain, is liye pehli analyse
+                            // ~200s le sakti hai. Warm-up aik dafa
+                            // analyse kar ke models download karwata
+                            // hai; baad wali calls tez hoti hain.
+                            val start = System.currentTimeMillis()
+                            val bitmap = VisionPhoto.syntheticTestBitmap()
+                            val result = VisionPhoto.analyseBitmap(bitmap, "warmup")
+                            val ms = System.currentTimeMillis() - start
+                            Log.d(
+                                TAG,
+                                "vision warmup done ran=${result.ran} ms=$ms " +
+                                    "objects=${result.objects.size} faces=${result.faces} " +
+                                    "textLen=${result.text.length} reason=${result.reason}"
+                            )
                         }
                         "rules" -> {
                             Log.d(TAG, "vision rules ok count=${VisionRules.RULES.size}")

@@ -181,6 +181,16 @@ class VisionOnboardingActivity : AppCompatActivity() {
     }
 
     private fun buildTestStep() {
+        // Fix round 4: test ka natija save hua ho (process marne ke
+        // baad activity dobara khuli) to use wapas lao, taake SHURU
+        // KARO dobara test ke baghair chale.
+        if (testOk == null) {
+            val saved = VisionOnboarding.testResult(this)
+            if (saved.first != null) {
+                testOk = saved.first
+                testLine = saved.second
+            }
+        }
         root.addView(sectionLabel(getString(R.string.vision5_onboard_test)))
         root.addView(bodyText(getString(R.string.vision5_onboard_test)))
         val done = testOk
@@ -213,11 +223,17 @@ class VisionOnboardingActivity : AppCompatActivity() {
     }
 
     /**
-     * Pehla test: camera maujood hai ya nahi (CameraX), aur
-     * synthetic bitmap par detection chalti hai ya nahi (ML Kit).
-     * Background thread par — analyse() block karta hai, main
-     * thread par kabhi nahi. Emulator par model download ki
+     * Pehla test: synthetic bitmap par detection chalti hai ya nahi
+     * (ML Kit). Background thread par — analyse() block karta hai,
+     * main thread par kabhi nahi. Emulator par model download ki
      * wajah se waqt lag sakta hai (Step 1 wala retry).
+     *
+     * Fix round 4: pass sirf detection par hai (result.ran), camera
+     * par nahi. Emulator par camera hota hi nahi (-camera-back none,
+     * "Camera nahi mila"), aur photo/gallery Vision camera ke
+     * baghair bhi chalti hai — warna onboarding kabhi pass hi na
+     * hoti. Camera ki halat line mein likhi jati hai, gate nahi
+     * banti. Natija save hota hai taake process marne par bhi na khoye.
      */
     private fun runFirstTest() {
         Thread {
@@ -232,14 +248,18 @@ class VisionOnboardingActivity : AppCompatActivity() {
             }
             val bitmap = VisionPhoto.syntheticTestBitmap()
             val result = VisionPhoto.analyseBitmap(bitmap, "onboarding-test")
-            val ok = hasCamera && result.ran
+            val ok = result.ran
             testOk = ok
             testLine = if (ok) {
-                getString(R.string.vision5_onboard_test_ok)
+                getString(R.string.vision5_onboard_test_ok) +
+                    " camera=$hasCamera"
             } else {
                 getString(R.string.vision5_onboard_test_fail) +
                     "camera=$hasCamera ran=${result.ran} reason=${result.reason}"
             }
+            // Fix round 4: natija save karo taake process marne par
+            // bhi na khoye; dobara khulne par step 3 se SHURU KARO chale.
+            VisionOnboarding.saveTestResult(this, ok, testLine)
             Log.d(
                 "RaeesVision",
                 "vision onboarding test ok=$ok camera=$hasCamera ran=${result.ran} " +

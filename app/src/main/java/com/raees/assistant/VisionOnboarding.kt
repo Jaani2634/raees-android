@@ -21,6 +21,8 @@ object VisionOnboarding {
 
     private const val PREFS = "raees_vision_onboarding"
     private const val KEY_DONE = "done"
+    private const val KEY_TEST_OK = "test_ok"
+    private const val KEY_TEST_LINE = "test_line"
 
     /** 3 steps, order wahi jo plan mein hai. */
     val STEPS = listOf("camera", "circle", "test")
@@ -52,8 +54,40 @@ object VisionOnboarding {
     fun resetForTest(context: Context) {
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_DONE, false).apply()
+                .edit().putBoolean(KEY_DONE, false)
+                .remove(KEY_TEST_OK).remove(KEY_TEST_LINE).apply()
         } catch (e: Exception) {
+        }
+    }
+
+    /**
+     * Fix round 4: pehle test ka natija save karo. 2 GB emulator
+     * par test ke dauran process mar sakta hai; natija save ho to
+     * dobara khulne par step 3 se hi SHURU KARO chalta hai.
+     */
+    fun saveTestResult(context: Context, ok: Boolean, line: String) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_TEST_OK, ok)
+                .putString(KEY_TEST_LINE, line).apply()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** Save hua test natija (ok=null matlab test abhi chala hi nahi). */
+    fun testResult(context: Context): Pair<Boolean?, String> {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!prefs.contains(KEY_TEST_OK)) {
+                Pair(null, "")
+            } else {
+                Pair(
+                    prefs.getBoolean(KEY_TEST_OK, false),
+                    prefs.getString(KEY_TEST_LINE, "") ?: ""
+                )
+            }
+        } catch (e: Exception) {
+            Pair(null, "")
         }
     }
 
