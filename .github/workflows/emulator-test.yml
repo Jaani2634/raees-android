@@ -2,7 +2,7 @@ name: Emulator Sandbox Test
 
 # GitHub sandbox: emulator GitHub ke runner par chalta hai (KVM hai),
 # is liye boot 1-2 minute mein hota hai, local VM ki tarah ghante nahi.
-# Har screen ka screenshot le kar artifacts/v0.1.7-shots branch par push
+# Har screen ka screenshot le kar artifacts/v0.2.0-shots branch par push
 # karta hai. Koi public release nahi banti. Ye branch TEMPORARY hai,
 # review ke baad delete karni hai.
 #
@@ -86,11 +86,11 @@ jobs:
           if [ ! -d emulator-shots ] || [ -z "$(ls -A emulator-shots)" ]; then echo "no screenshots, nothing to push"; exit 0; fi
           git config user.name "raees-builder"
           git config user.email "builder@raees.local"
-          git checkout --orphan artifacts/v0.1.7-shots
+          git checkout --orphan artifacts/v0.2.0-shots
           git rm -rf . --quiet || true
           mkdir -p shots
           cp emulator-shots/*.png shots/ 2>/dev/null || true
           cp emulator-shots/*.xml shots/ 2>/dev/null || true
           git add shots
-          git commit -m "Raees v0.1.7 emulator screenshots (temporary, delete after review)"
-          git push -f origin artifacts/v0.1.7-shots
+          git commit -m "Raees v0.2.0 emulator screenshots (temporary, delete after review)"
+          git push -f origin artifacts/v0.2.0-shots
