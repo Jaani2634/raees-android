@@ -104,7 +104,6 @@
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
@@ -269,12 +268,18 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- Raees Launcher: poora home screen, Jarvis wala. -->
+        <!-- Raees Launcher: poora home screen, Jarvis wala. App icon bhi
+             yahi kholta hai (MAIN + LAUNCHER), taake install ke baad
+             Raees hi home ho; default launcher RoleManager se banta hai. -->
         <activity
             android:name=".LauncherActivity"
             android:exported="true"
             android:screenOrientation="portrait"
             android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -331,6 +336,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v0.2.0 in-app update: APK download poora ho to notification. -->
+        <receiver
+            android:name=".UpdateDownloadReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
             </intent-filter>
         </receiver>
 
