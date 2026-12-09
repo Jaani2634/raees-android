@@ -9,6 +9,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * v0.1.8 Step 7: sandbox test hook — emulator mein mic nahi hota, is
@@ -220,6 +221,20 @@ class TestHookReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_TEST = "com.raees.assistant.TEST"
         private const val TAG = "RaeesTestHook"
+
+        // Vision fix round 3: vision hooks aik hi thread par
+        // serialize hote hain (unbounded Thread pile nahi hote —
+        // round 2 mein concurrent ML Kit analyse threads + 2 GB
+        // emulator par memory pressure se 2-min hook silence
+        // aayi thi). Receiver har broadcast par naya banta hai,
+        // is liye executor companion (static) mein hai.
+        private val visionExecutor = Executors.newSingleThreadExecutor()
+
+        // Vision hook ka kaam serialize kar ke chalao; block ke
+        // andar return@runVisionHook se foran niklo.
+        private fun runVisionHook(block: () -> Unit) {
+            visionExecutor.execute(block)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -1032,6 +1047,7 @@ class TestHookReceiver : BroadcastReceiver() {
                     val kind = intent.getStringExtra("kind").orEmpty()
                     val path = intent.getStringExtra("path").orEmpty()
                     Log.d(TAG, "vision hook: action=$action")
+                    Log.d(TAG, "vision hook ack action=$action")
                     when (action) {
                         "open" -> {
                             // Step 5: test mode mein onboarding pehle
@@ -1074,7 +1090,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             VisionMode.current = mode
                             Log.d(TAG, "vision mode set mode=${mode.name}")
                         }
-                        "photo" -> Thread {
+                        "photo" -> runVisionHook {
                             val source = kind.ifBlank { "gallery" }
                             if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, source)
@@ -1098,15 +1114,15 @@ class TestHookReceiver : BroadcastReceiver() {
                                 val bitmap = VisionPhoto.syntheticTestBitmap()
                                 VisionPhoto.analyseBitmap(bitmap, source)
                             }
-                        }.start()
-                        "savephoto" -> Thread {
+                        }
+                        "savephoto" -> runVisionHook {
                             val bitmap = VisionPhoto.syntheticTestBitmap()
                             val saved = VisionPhoto.saveTestPhoto(context, bitmap)
                             if (saved == null) {
                                 Log.d(TAG, "vision test photo save failed")
                             }
-                        }.start()
-                        "video" -> Thread {
+                        }
+                        "video" -> runVisionHook {
                             if (path.isBlank()) {
                                 // Koi file nahi di: frame pipeline ka
                                 // saboot synthetic frame se.
@@ -1125,8 +1141,8 @@ class TestHookReceiver : BroadcastReceiver() {
                             } else {
                                 VisionPhoto.analyseVideoFile(path)
                             }
-                        }.start()
-                        "frame" -> Thread {
+                        }
+                        "frame" -> runVisionHook {
                             val bitmap = VisionPhoto.syntheticTestBitmap()
                             val result = VisionPhoto.analyseBitmap(bitmap, "camera")
                             if (result.ran) {
@@ -1139,18 +1155,18 @@ class TestHookReceiver : BroadcastReceiver() {
                             } else {
                                 Log.d(TAG, "vision frame unavailable reason=${result.reason}")
                             }
-                        }.start()
+                        }
                         "rules" -> {
                             Log.d(TAG, "vision rules ok count=${VisionRules.RULES.size}")
                         }
                         "mic" -> {
                             Log.d(TAG, "vision mic tap acknowledged=true")
-                            Thread {
+                            runVisionHook {
                                 val bitmap = VisionPhoto.syntheticTestBitmap()
                                 val result = VisionPhoto.analyseBitmap(bitmap, "camera")
                                 if (!result.ran) {
                                     Log.d(TAG, "vision mic speak failed reason=${result.reason}")
-                                    return@Thread
+                                    return@runVisionHook
                                 }
                                 val line = when (VisionMode.current) {
                                     VisionMode.PARHO -> VisionOcr.readText(result)
@@ -1165,7 +1181,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 }
                                 if (line.isBlank()) {
                                     Log.d(TAG, "vision mic speak skipped notext")
-                                    return@Thread
+                                    return@runVisionHook
                                 }
                                 VisionOcr.speakText(context, line) { ok, engine ->
                                     if (ok) {
@@ -1174,17 +1190,17 @@ class TestHookReceiver : BroadcastReceiver() {
                                         Log.d(TAG, "vision mic speak failed")
                                     }
                                 }
-                            }.start()
+                            }
                         }
-                        "save" -> Thread {
+                        "save" -> runVisionHook {
                             val frame = VisionPhoto.lastBitmap
                             if (frame == null) {
                                 Log.d(TAG, "vision save no frame")
                             } else {
                                 VisionPhoto.savePhotoOnRequest(context, frame)
                             }
-                        }.start()
-                        "ocr" -> Thread {
+                        }
+                        "ocr" -> runVisionHook {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "ocr")
                             } else {
@@ -1194,7 +1210,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision ocr unavailable reason=${result.reason}")
-                                return@Thread
+                                return@runVisionHook
                             }
                             val ocrText = VisionOcr.readText(result)
                             Log.d(
@@ -1203,7 +1219,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             )
                             if (ocrText.isBlank()) {
                                 Log.d(TAG, "vision ocr speak skipped notext")
-                                return@Thread
+                                return@runVisionHook
                             }
                             VisionOcr.speakText(context, ocrText) { ok, engine ->
                                 if (ok) {
@@ -1212,8 +1228,8 @@ class TestHookReceiver : BroadcastReceiver() {
                                     Log.d(TAG, "vision ocr speak failed")
                                 }
                             }
-                        }.start()
-                        "ocrsave" -> Thread {
+                        }
+                        "ocrsave" -> runVisionHook {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "ocrsave")
                             } else {
@@ -1224,7 +1240,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             val ocrText = VisionOcr.readText(result)
                             if (ocrText.isBlank()) {
                                 Log.d(TAG, "vision ocr save notext")
-                                return@Thread
+                                return@runVisionHook
                             }
                             val userId = ServerSync.currentUserId(context)
                             val saved = VisionOcr.saveText(context, userId, ocrText, "hook")
@@ -1236,8 +1252,8 @@ class TestHookReceiver : BroadcastReceiver() {
                             } else {
                                 Log.d(TAG, "vision ocr save failed")
                             }
-                        }.start()
-                        "ocrhistory" -> Thread {
+                        }
+                        "ocrhistory" -> runVisionHook {
                             val userId = ServerSync.currentUserId(context)
                             val entries = VisionOcr.history(context, userId)
                             val latest = entries.firstOrNull()?.text?.take(40).orEmpty()
@@ -1245,8 +1261,8 @@ class TestHookReceiver : BroadcastReceiver() {
                                 TAG,
                                 "vision ocr history count=${entries.size} latest=$latest"
                             )
-                        }.start()
-                        "scene" -> Thread {
+                        }
+                        "scene" -> runVisionHook {
                             val result = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "scene")
                             } else {
@@ -1256,7 +1272,7 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision scene unavailable reason=${result.reason}")
-                                return@Thread
+                                return@runVisionHook
                             }
                             val line = VisionScene.describe(result)
                             if (line == VisionRules.NOT_UNDERSTOOD) {
@@ -1267,8 +1283,8 @@ class TestHookReceiver : BroadcastReceiver() {
                                     "vision scene ok line=${line.replace("\n", " | ")}"
                                 )
                             }
-                        }.start()
-                        "pointask" -> Thread {
+                        }
+                        "pointask" -> runVisionHook {
                             val px = intent.getIntExtra("x", -1)
                             val py = intent.getIntExtra("y", -1)
                             val question = intent.getStringExtra("question").orEmpty()
@@ -1281,16 +1297,16 @@ class TestHookReceiver : BroadcastReceiver() {
                             }
                             if (!result.ran) {
                                 Log.d(TAG, "vision pointask unavailable reason=${result.reason}")
-                                return@Thread
+                                return@runVisionHook
                             }
                             VisionPointAsk.ask(result, px, py, question)
-                        }.start()
+                        }
                         // Vision Step 3: face trusted circle + emotion.
                         // Enroll/verify synthetic vectors se hote hain
                         // (emulator par real face nahi hota, log mein
                         // saaf hai). Room/DB ka kaam background
                         // thread par hi (main thread par mana hai).
-                        "faceenroll" -> Thread {
+                        "faceenroll" -> runVisionHook {
                             val faceName = intent.getStringExtra("name")
                                 .orEmpty().ifBlank { "Ammi" }
                             VisionFace.ensureTrustedContact(
@@ -1302,42 +1318,42 @@ class TestHookReceiver : BroadcastReceiver() {
                                 VisionFace.syntheticVector("near2")
                             )
                             VisionFace.enroll(context, faceName, frames)
-                        }.start()
-                        "faceverify" -> Thread {
+                        }
+                        "faceverify" -> runVisionHook {
                             val kind = intent.getStringExtra("kind")
                                 .orEmpty().ifBlank { "match" }
                             val vector = VisionFace.syntheticVector(
                                 if (kind == "stranger") "stranger" else "near"
                             )
                             VisionFace.verify(context, vector)
-                        }.start()
-                        "faceemotion" -> Thread {
+                        }
+                        "faceemotion" -> runVisionHook {
                             val smileRaw = intent.getFloatExtra("smile", -1f)
                             val eyesRaw = intent.getFloatExtra("eyes", -1f)
                             val smile = if (smileRaw < 0f) null else smileRaw
                             val eyes = if (eyesRaw < 0f) null else eyesRaw
                             VisionFace.emotionLine(context, smile, eyes, eyes)
-                        }.start()
+                        }
                         "emotion" -> {
                             val on = intent.getBooleanExtra("on", false)
                             VisionFace.setEmotionAllowed(context, on)
                         }
-                        "facerecognize" -> Thread {
+                        "facerecognize" -> runVisionHook {
                             val bitmap = VisionPhoto.syntheticTestBitmap()
                             VisionFace.recognize(context, bitmap)
-                        }.start()
-                        "facedelete" -> Thread {
+                        }
+                        "facedelete" -> runVisionHook {
                             val faceName = intent.getStringExtra("name")
                                 .orEmpty().ifBlank { "Ammi" }
                             VisionFace.delete(context, faceName)
-                        }.start()
-                        "facelist" -> Thread {
+                        }
+                        "facelist" -> runVisionHook {
                             val names = VisionFace.enrolledNames(context)
                             Log.d(
                                 TAG,
                                 "face list count=${names.size} names=${names.joinToString(",")}"
                             )
-                        }.start()
+                        }
                         // Vision Step 4: online vision + Vision Memory.
                         // Online ask server ke zariye (Gemini Vision),
                         // sirf ijazat se; memory Room mein, sirf phone
@@ -1355,14 +1371,14 @@ class TestHookReceiver : BroadcastReceiver() {
                                 )
                             }
                         }
-                        "onlineask" -> Thread {
+                        "onlineask" -> runVisionHook {
                             // Ijazat pehle check karo: band ho to
                             // analysis ka waqt zaya nahi karte, foran
                             // mana kar do (askOnline mein bhi wahi
                             // check hai, Activity wale raste ke liye).
                             if (!VisionOnline.isOnlineAllowed(context)) {
                                 Log.d(TAG, "vision online not allowed")
-                                return@Thread
+                                return@runVisionHook
                             }
                             // Emulator test ke liye demo token (Step 12
                             // fix round 4 wala pattern): fresh emulator
@@ -1397,8 +1413,8 @@ class TestHookReceiver : BroadcastReceiver() {
                                         "reason=${onlineResult.reason}"
                                 )
                             }
-                        }.start()
-                        "memorysave" -> Thread {
+                        }
+                        "memorysave" -> runVisionHook {
                             val userId = ServerSync.currentUserId(context)
                             val analysed = if (path.isNotBlank()) {
                                 VisionPhoto.analyseImageFile(path, "memorysave")
@@ -1416,8 +1432,8 @@ class TestHookReceiver : BroadcastReceiver() {
                                 context, userId, analysed, line, null
                             )
                             Log.d(TAG, "vision memorysave done id=$savedId")
-                        }.start()
-                        "memoryrecall" -> Thread {
+                        }
+                        "memoryrecall" -> runVisionHook {
                             val userId = ServerSync.currentUserId(context)
                             val whenDay = intent.getStringExtra("when")
                                 .orEmpty().ifBlank { "today" }
@@ -1433,8 +1449,8 @@ class TestHookReceiver : BroadcastReceiver() {
                             val label = if (whenDay == "yesterday") "Kal" else "Aaj"
                             val line = VisionMemory.formatRecall(found, label)
                             Log.d(TAG, "vision memoryrecall when=$whenDay line=$line")
-                        }.start()
-                        "memorylist" -> Thread {
+                        }
+                        "memorylist" -> runVisionHook {
                             val userId = ServerSync.currentUserId(context)
                             val total = VisionMemory.count(context, userId)
                             val latest = VisionMemory.recent(context, userId, 3)
@@ -1443,7 +1459,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                 "vision memorylist count=$total " +
                                     "latest=${latest.firstOrNull()?.sceneLine.orEmpty()}"
                             )
-                        }.start()
+                        }
                         // Vision Step 5: polish + floating eye +
                         // onboarding + overlay + GUI audit.
                         "eye" -> {
@@ -1487,7 +1503,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                     "h=${VisionActivity.lastOverlayH}"
                             )
                         }
-                        "overlaytest" -> Thread {
+                        "overlaytest" -> runVisionHook {
                             // Synthetic bitmap par detection + box
                             // scaling ka rasta verify karo (deterministic;
                             // live camera ki roshni par munhasir nahi).
@@ -1508,7 +1524,7 @@ class TestHookReceiver : BroadcastReceiver() {
                                     "faces=${result.faces} ran=${result.ran} " +
                                     "scaled=${scaled?.toString().orEmpty()}"
                             )
-                        }.start()
+                        }
                         "gui" -> {
                             // Locked GUI rule audit (merged plan item
                             // 127): 8 words, defaults VisionActivity
