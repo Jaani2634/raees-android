@@ -12,8 +12,8 @@ android {
         applicationId = "com.raees.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.9"
+        versionCode = 13
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // v0.1.7: Sherpa-ONNX native libs sirf phone ABIs ke liye.
         // x86/x86_64 emulator ke liye nahi, APK 80 MB halka rehta hai.
@@ -148,6 +148,23 @@ dependencies {
     // startSmsUserConsent(String?), SMS_RETRIEVED_ACTION,
     // EXTRA_STATUS, EXTRA_CONSENT_INTENT, EXTRA_SMS_MESSAGE.
     implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
+    // Vision v0.2.0 Step 1: CameraX (preview + 1 fps analysis) —
+    // back camera pehle, na mile to front (emulator -camera-back
+    // none par chalta hai). Camera sirf VisionActivity mein on.
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    // Vision v0.2.0 Step 1: ML Kit on-device detection (object,
+    // face, text). Models aur native libs Play Services se aate
+    // hain, har ABI ke liye sahi wale — x86_64 emulator par
+    // Houdini/SIGILL khatra nahi (Vosk lesson). Model pehli dafa
+    // download hota hai, us ke baad poora offline; photo phone se
+    // bahar nahi jati. MediaPipe nahi liya: us ke AAR native libs
+    // abiFilters (arm-only) se emulator par unavailable hote.
+    implementation("com.google.mlkit:object-detection:17.0.1")
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
