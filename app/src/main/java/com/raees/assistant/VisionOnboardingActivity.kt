@@ -218,6 +218,24 @@ class VisionOnboardingActivity : AppCompatActivity() {
             statusView.text = getString(R.string.vision5_onboard_test_running)
             runFirstTest()
         })
+        root.addView(bigButton(getString(R.string.vision5_onboard_test_skip), HybridTheme.CYAN) {
+            // Fix round 6: test skip ka rasta — test kabhi khatam
+            // na ho (jaise process crash par round 5 mein hua) to
+            // bhi SHURU KARO chale. Test chal raha ho to ruko;
+            // warna testOk=false (skip) save kar ke dobara banao,
+            // SHURU KARO enabled ho jata hai (testOk != null).
+            if (testRunning) {
+                statusView.text = getString(R.string.vision5_onboard_test_running)
+                return@bigButton
+            }
+            if (testOk != null) return@bigButton
+            testOk = false
+            testLine = getString(R.string.vision5_onboard_test_fail) +
+                "test skip kiya gaya"
+            VisionOnboarding.saveTestResult(this, false, testLine)
+            Log.d("RaeesVision", "vision onboarding test skipped by user")
+            buildStep()
+        })
         root.addView(bigButton(getString(R.string.vision5_onboard_done), HybridTheme.GOLD) {
             // Fix round 5: SHURU KARO test ke MUKAMMAL hone par
             // chalta hai, pass hone par nahi — test fail (jaise

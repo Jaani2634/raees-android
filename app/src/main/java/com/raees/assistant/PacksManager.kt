@@ -12,16 +12,16 @@ import java.util.concurrent.TimeUnit
 /**
  * Raees v7.1 "Additional Functions Download" (Android).
  *
- * v0.1.7 se recommended packs BUNDLED hain (APK ke sath aate hain):
- * Vosk STT model, Piper Urdu voices (Fasih male + Aegis female),
- * Qwen 1.5B brain model (sirf FULL build me, build waqt download
- * hota hai, test build me nahi). Bundled pack ho to download button
- * ki jagah "Installed" dikhta hai. Asset na ho to purana download
- * rasta chalta hai (pause/resume, Wi-Fi-only).
+ * v0.2.0 se Qwen 1.5B brain aur Vosk English model BUNDLED NAHI hain
+ * (base APK halka rahe, target <200 MB). Dono on-demand download
+ * hote hain (pause/resume, Wi-Fi-only). Piper Urdu voices (Fasih male
+ * + Aegis female) abhi bhi APK me bundled hain, taake pehli dafa
+ * khulte hi bolna kaam kare. Bundled pack ho to download button
+ * ki jagah "Installed" dikhta hai.
  *
  * Do hisse hain:
  * 1. Bundled packs: knowledge packs (Pakistan GK, Islamic, health, tech)
- *    + Vosk + Piper + Qwen. Install ke sath assets me aate hain.
+ *    + Piper Urdu voices (Fasih + Aegis). Install ke sath assets me aate hain.
  * 2. Download packs: baaki bade models (Whisper, Qwen 3B, Gemma, Phi-3,
  *    Kokoro, Piper EN/ES, Vosk Farsi). Wi-Fi par seedha, mobile data
  *    par confirm karke, pause/resume hota hai, aur load karne se pehle
@@ -57,9 +57,9 @@ object PacksManager {
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
             "whisper/ggml-tiny.bin", minRamMb = 256),
         Pack("qwen-1.5b", "llm", "Qwen 2.5 1.5B (LLM)",
-            "Main offline brain: chat, reasoning, tool calling - FULL build me bundled hai, test build me download hota hai", 1117,
+            "Main offline brain: chat, reasoning, tool calling - on-demand download, WiFi par (APK me bundled nahi hai)", 1117,
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "llama/qwen2.5-1.5b-instruct-q4_k_m.gguf", minRamMb = 2048, bundled = true, wifiOnly = false),
+            "llama/qwen2.5-1.5b-instruct-q4_k_m.gguf", minRamMb = 2048, bundled = false, wifiOnly = true),
         Pack("qwen-3b", "llm", "Qwen 2.5 3B (LLM)",
             "Heavy offline brain: zyada smart jawab, 6 GB RAM phone ya server", 2100,
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
@@ -85,9 +85,9 @@ object PacksManager {
             "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx",
             "tts/kokoro-v1.0.onnx", minRamMb = 1024),
         Pack("vosk-en", "stt", "Vosk English small (STT)",
-            "Offline sunna: wake word aur chhote English commands, sab se halka - APK me bundled hai", 40,
+            "Offline sunna: wake word aur chhote English commands, sab se halka - on-demand download, WiFi par (APK me bundled nahi hai)", 40,
             "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
-            "vosk/vosk-model-small-en-us-0.15.zip", minRamMb = 256, bundled = true, wifiOnly = false),
+            "vosk/vosk-model-small-en-us-0.15.zip", minRamMb = 256, bundled = false, wifiOnly = true),
         Pack("piper-fasih", "tts", "Piper voice Fasih male (TTS)",
             "Offline bolna: Urdu male voice, APK me bundled hai (Sherpa-ONNX)", 64,
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ur_PK-fasih-medium.tar.bz2",

@@ -120,9 +120,50 @@ object VoiceLanguages {
     private const val KEY_ONLINE = "online_lang"
     private const val KEY_OFFLINE = "offline_lang"
 
+    /**
+     * Smart Router / settings backend (v0.2.0): model aur language ka
+     * faisla ab backend mein auto hota hai, frontend settings se
+     * model/language select hata diya gaya hai. Aik hi source hai:
+     * onboarding mein chuni gayi speech language (SettingsStore).
+     * - Online language: speech lang se milti hai (ur -> Urdu, en ->
+     *   English, pa -> Punjabi, skr -> Saraiki, waghera).
+     * - Offline Vosk model: speech lang ka model — lekin Urdu /
+     *   Punjabi / Saraiki ke liye auto English bundled model hai, Farsi
+     *   fallback nahi. Wajah: APK mein bundled Vosk sirf en-us hai;
+     *   Farsi auto karne se fresh install par Vosk bilkul na chalta
+     *   (fa model download karna parta). English model se Roman Urdu
+     *   commands keyword se chalte hain, aur poori baat online Whisper
+     *   se sunni jati hai. Farsi model OFFLINE_MODELS mein ab bhi hai,
+     *   sirf auto nahi chuna jata.
+     * Purani saved choice (agar kabhi set hui ho) wese hi rehti hai,
+     * taake pehle se chalta hua phone na toote; sirf nayi install /
+     * kabhi na chuni gayi setting par auto faisla lagta hai.
+     * setOnlineLanguage/setOfflineModel sirf compat ke liye hain
+     * (VoskHelper.switchOfflineLanguage ab bhi setOfflineModel use
+     * karta hai); UI se in ko koi nahi bulata.
+     */
+    fun autoOnlineTagForSpeechLang(tag: String): String {
+        return if (ONLINE_LANGUAGES.any { it.tag == tag }) tag else "ur"
+    }
+
+    fun autoOfflineCodeForSpeechLang(tag: String): String {
+        return when (tag) {
+            "hi", "es", "pt", "fr", "de", "tr", "fa", "ar" -> tag
+            // ur/pa/skr/bn/baqi: bundled en-us model (dekho upar).
+            else -> "en"
+        }
+    }
+
     fun getOnlineLanguage(context: Context): OnlineLanguage {
-        val tag = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_ONLINE, "ur") ?: "ur"
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_ONLINE, null)
+        val tag = saved ?: autoOnlineTagForSpeechLang(
+            try {
+                SettingsStore.getSpeechLang(context)
+            } catch (e: Exception) {
+                "ur"
+            }
+        )
         return ONLINE_LANGUAGES.firstOrNull { it.tag == tag } ?: ONLINE_LANGUAGES[0]
     }
 
@@ -132,8 +173,15 @@ object VoiceLanguages {
     }
 
     fun getOfflineModel(context: Context): OfflineModel {
-        val code = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_OFFLINE, "en") ?: "en"
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_OFFLINE, null)
+        val code = saved ?: autoOfflineCodeForSpeechLang(
+            try {
+                SettingsStore.getSpeechLang(context)
+            } catch (e: Exception) {
+                "ur"
+            }
+        )
         return OFFLINE_MODELS.firstOrNull { it.code == code } ?: OFFLINE_MODELS[0]
     }
 

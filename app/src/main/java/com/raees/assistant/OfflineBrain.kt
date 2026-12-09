@@ -6,11 +6,8 @@ import android.util.Log
 import net.ladenthin.llama.parameters.InferenceParameters
 import net.ladenthin.llama.LlamaModel
 import net.ladenthin.llama.parameters.ModelParameters
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 
 /**
  * Offline smart brain: phone par hi chhota LLM.
@@ -18,11 +15,12 @@ import java.util.concurrent.TimeUnit
  * Model: Qwen2.5-1.5B-Instruct Q4_K_M GGUF, lagbhag 1.1 GB, llama.cpp
  * Android (net.ladenthin:llama-android) se chalta hai.
  *
- * v0.1.7 bundle: FULL build me model APK me hota hai (GitHub Actions
- * build waqt HuggingFace se download karke assets/llama me daalta hai,
- * repo me commit nahi hota). Pehli dafa filesDir me copy hota hai,
- * phir load hota hai. TEST build (emulator) me model nahi hota,
- * wahan LiteBrain chalta hai aur in-app download fallback hai.
+ * v0.2.0 on-demand: model APK me NAHI hota (base APK halka rahe,
+ * target <200 MB). User ModelLab/Packs screen se WiFi par download
+ * karta hai (PacksManager, resumable + pause), ya MainActivity se.
+ * Download external packs dir me aata hai; purana filesDir copy bhi
+ * chalta hai. Model na ho to LiteBrain chalta hai, koi crash nahi.
+ * TEST build (emulator) me model nahi hota, wahan LiteBrain chalta hai.
  *
  * REAL LIMITS, chhupaye nahi:
  * - Model ~1.1 GB, install ke liye phone me ~3 GB khali jagah chahiye.
@@ -35,10 +33,8 @@ import java.util.concurrent.TimeUnit
  */
 object OfflineBrain {
 
-    const val MODEL_URL =
-        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
     const val MODEL_FILE_NAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-    const val MODEL_SIZE_MB = 988
+    const val MODEL_SIZE_MB = 1066 // naapa hua: 1,117,320,736 bytes (v0.1.8 APK)
     private const val TAG = "RaeesBrain"
 
     private var llamaModel: LlamaModel? = null
@@ -48,9 +44,33 @@ object OfflineBrain {
 
     fun modelFile(context: Context): File = File(modelDir(context), MODEL_FILE_NAME)
 
+    /**
+     * On-demand download ki jagah: PacksManager qwen-1.5b pack ko
+     * external files dir me download karta hai (packs/llama/...).
+     * ModelLab/Packs screen se download yahin aata hai.
+     */
+    fun downloadedModelFile(context: Context): File {
+        val pack = PacksManager.PACKS.firstOrNull { it.id == "qwen-1.5b" }
+        if (pack != null) return PacksManager.packFile(context, pack)
+        val ext = context.getExternalFilesDir(null)
+        return File(ext, "packs/llama/$MODEL_FILE_NAME")
+    }
+
+    /**
+     * Model kahan hai: pehle filesDir/llm (purana bundled copy ya
+     * seedha download), phir PacksManager download. Koi aik jagah
+     * poori file (>500 MB) ho to model maujood hai.
+     */
+    fun resolveModelFile(context: Context): File? {
+        val local = modelFile(context)
+        if (local.exists() && local.length() > 500_000_000L) return local
+        val downloaded = downloadedModelFile(context)
+        if (downloaded.exists() && downloaded.length() > 500_000_000L) return downloaded
+        return null
+    }
+
     fun modelExists(context: Context): Boolean {
-        val file = modelFile(context)
-        return file.exists() && file.length() > 500_000_000L
+        return resolveModelFile(context) != null
     }
 
     fun isLiteMode(context: Context): Boolean {
@@ -116,52 +136,6 @@ object OfflineBrain {
                 onDone(modelExists(context))
             } catch (e: Exception) {
                 Log.e(TAG, "Bundled brain copy failed: ${e.message}")
-                onDone(false)
-            }
-        }.start()
-    }
-
-    /** Model download karta hai, progress 0..100. WiFi par karein. */
-    fun downloadModel(context: Context, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
-        Thread {
-            try {
-                if (!hasEnoughSpace(context)) {
-                    onDone(false)
-                    return@Thread
-                }
-                val dir = modelDir(context)
-                if (!dir.exists()) dir.mkdirs()
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(300, TimeUnit.SECONDS)
-                    .build()
-                val req = Request.Builder().url(MODEL_URL).build()
-                client.newCall(req).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        onDone(false)
-                        return@Thread
-                    }
-                    val body = response.body ?: run { onDone(false); return@Thread }
-                    val total = body.contentLength()
-                    val tmpFile = File(dir, "$MODEL_FILE_NAME.tmp")
-                    var readSoFar = 0L
-                    FileOutputStream(tmpFile).use { out ->
-                        body.byteStream().use { input ->
-                            val buf = ByteArray(32768)
-                            var n: Int
-                            while (input.read(buf).also { n = it } != -1) {
-                                out.write(buf, 0, n)
-                                readSoFar += n
-                                if (total > 0) onProgress(((readSoFar * 100) / total).toInt())
-                            }
-                        }
-                    }
-                    tmpFile.renameTo(modelFile(context))
-                    onProgress(100)
-                    onDone(modelExists(context))
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "LLM download failed: ${e.message}")
                 onDone(false)
             }
         }.start()
@@ -362,8 +336,9 @@ object OfflineBrain {
         }
         loading = true
         return try {
+            val file = resolveModelFile(context) ?: return null
             val params = ModelParameters()
-                .setModel(modelFile(context).absolutePath)
+                .setModel(file.absolutePath)
                 .setGpuLayers(0)
             val model = LlamaModel(params)
             llamaModel = model

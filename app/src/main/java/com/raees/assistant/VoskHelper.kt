@@ -20,11 +20,11 @@ import java.util.zip.ZipInputStream
  *
  * Sach ye hai: offline Urdu ka chhota model Vosk par maujood nahi hai.
  * Is liye offline mode me chhota English model (vosk-model-small-en-us-0.15,
- * lagbhag 40 MB) use hota hai. v0.1.7 se ye model APK me BUNDLED hai
- * (assets/vosk/...zip), pehli dafa khulte hi bina download ke nikal
- * aata hai. Asset na ho (purana build) to purana download rasta chalta hai.
- * Roman Urdu commands keyword se pehchane jate hain, jaise call, sms,
- * gaana, kholo, search.
+ * lagbhag 40 MB) use hota hai. v0.2.0 se ye model APK me BUNDLED NAHI
+ * hai (base APK halka rahe): pehli dafa PacksManager se WiFi par
+ * download hota hai, ya seedha URL se (downloadFromUrl). Asset ho
+ * (purana build) to asset se nikal aata hai. Roman Urdu commands
+ * keyword se pehchane jate hain, jaise call, sms, gaana, kholo, search.
  *
  * Wake word: keyword spotting grammar ["raees", "[unk]"] se hota hai,
  * sirf tab jab model tayyar ho. Bina model ke hamesha sunna
@@ -143,18 +143,19 @@ class VoskHelper(private val context: Context) {
     }
 
     /** Model download karta hai, progress 0..100 callback me deta hai.
-     *  v0.1.7: bundled asset ho to download ki jagah asset se nikaalta hai. */
+     *  v0.2.0 on-demand: pehle asset ya PacksManager download se nikalo
+     *  (ensureVosk dono dekhta hai), warna URL se download karo. */
     fun downloadModel(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
-        if (BundledPacks.assetExists(context, BundledPacks.VOSK_ASSET)) {
-            Thread {
-                onProgress(50)
-                val ok = BundledPacks.ensureVosk(context)
-                onProgress(100)
-                onDone(ok && modelExists())
-            }.start()
-            return
-        }
-        downloadFromUrl(VoiceLanguages.getOfflineModel(context).url, onProgress, onDone)
+        Thread {
+            onProgress(50)
+            val ok = BundledPacks.ensureVosk(context)
+            onProgress(100)
+            if (ok && modelExists()) {
+                onDone(true)
+                return@Thread
+            }
+            downloadFromUrl(VoiceLanguages.getOfflineModel(context).url, onProgress, onDone)
+        }.start()
     }
 
     private fun downloadFromUrl(url: String, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {

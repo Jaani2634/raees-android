@@ -1,8 +1,6 @@
 package com.raees.assistant
 
-import android.content.Intent
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Button
@@ -14,7 +12,8 @@ import androidx.appcompat.app.AppCompatActivity
 /**
  * Step 7 (v0.1.9, Section 11.4 aur 11.8): KeyStatus screen.
  *
- * Server dashboard Key Manager ki status app mein dikhati hai:
+ * Server Key Manager ki status app mein dikhati hai (keys sirf
+ * website dashboard se paste hoti hain, app mein dashboard nahi hai):
  * har key green ya red, masked value (pehle 4 + aakhri 2), test
  * ka aakhri natija, aur har configured key ke sath Test aur Reset
  * button. Key ki poori value kahin nahi dikhti, kabhi log mein
@@ -79,38 +78,6 @@ class KeyStatusActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
         column.addView(rowsContainer)
-
-        // Nayi key sirf dashboard se paste hoti hai (app mein key
-        // paste karne ki jagah nahi). Button dashboard kholta hai.
-        val dashBtn = Button(this).apply {
-            text = getString(R.string.keystatus_dashboard)
-            // Step 7 fix round 1 (cosmetic, run #138): 16sp par all-caps
-            // text pill se bahar nikal raha tha. 14sp + poori chaudi
-            // button par text andar rehta hai.
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            background = HybridTheme.glassPanel(this@KeyStatusActivity, HybridTheme.CYAN)
-            setTextColor(HybridTheme.CYAN)
-            minWidth = 0
-            setOnClickListener {
-                HapticHelper.confirm(this)
-                val i = Intent(Intent.ACTION_VIEW, Uri.parse(TokenStore.DEFAULT_SERVER))
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    startActivity(i)
-                } catch (e: Exception) {
-                    Log.d("RaeesKeyStatus", "dashboard open failed: ${e.message}")
-                }
-            }
-        }
-        FontHelper.applyTo(dashBtn)
-        // Step 7 fix round 1 (cosmetic): WRAP_CONTENT par lamba all-caps
-        // text pill se bahar nikal raha tha, is liye ye button poori
-        // chaudi hai (TEST/RESET wale chhote buttons wese hi hain).
-        column.addView(dashBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8) })
 
         loadRows()
     }

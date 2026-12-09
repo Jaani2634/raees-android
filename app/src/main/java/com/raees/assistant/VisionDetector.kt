@@ -47,6 +47,24 @@ import java.util.concurrent.TimeUnit
  * marker kabhi nahi. Emulator par camera-back none hai, is liye
  * live frame test front camera se hota hai (VisionActivity).
  *
+ * Fix round 6 (10 Dec 2026, round 5 saboot): upar wala "ML Kit
+ * ke models Play Services se per-ABI aate hain, is liye Houdini /
+ * SIGILL khatra nahi" wala dawa object detection ke liye GALAT
+ * nikla — ML Kit object-detection 17.0.1 ka native MediaPipe code
+ * (vkp-mediapipe thread) x86_64 emulator par pehli inference par
+ * deterministic SIGSEGV deta hai (round 5: 16 analyse starts, 16
+ * SIGSEGV, fault addr 0x1ffffffff8, 0 completions). Ye hang nahi,
+ * crash hai — in-process watchdog is se nahi bach sakta (process
+ * ke sath mar jata hai). Is liye analyseOnce() x86_64 par object
+ * detector chalata hi nahi (NativeSupport.isX86, marker "vision
+ * object skipped x86_64") aur face + text se aage barhta hai, taake
+ * OCR/scene/PointAsk/online ask ki plumbing emulator par verify ho
+ * sake. Asal arm64 phone par object detection wese hi chalta hai.
+ * enableClassification() band nahi kiya — round 5 log mein
+ * classifier init kaamyab hua ("Succeeded in initializing
+ * classifier"), crash us ke baad pehli inference par aaya, aur
+ * labels ke baghair asal phone par sab kuch "cheez" ho jata.
+ *
  * analyse() kabhi main thread par nahi chalana: Tasks.await
  * block karta hai. Hook aur VisionActivity dono background
  * thread par chalate hain.
@@ -119,6 +137,15 @@ object VisionDetector {
         Log.d(TAG, "vision analyse phase=$name")
     }
 
+    // Fix round 6: x86_64 emulator par ML Kit object detection
+    // deterministic SIGSEGV deta hai (round 5: 16/16, pehli
+    // inference par, vkp-mediapipe thread). Wahan object detector
+    // chalana hi nahi — face + text se aage barho. Asal arm64
+    // phone par isX86 false hai, wahan object detection wese hi
+    // chalta hai (NativeSupport ka primary-ABI guard, Vosk/Sherpa
+    // wala hi pattern).
+    private fun skipObjectDetection(): Boolean = NativeSupport.isX86
+
     @Synchronized
     private fun objectClient(): ObjectDetector {
         return objectDetector ?: ObjectDetection.getClient(
@@ -171,40 +198,54 @@ object VisionDetector {
         var faces: Int? = null
         var text: String? = null
         var start = System.currentTimeMillis()
-        try {
-            phase("client-object")
-            val objectClientInstance = objectClient()
-            phase("object")
-            val found = Tasks.await(
-                objectClientInstance.process(image), AWAIT_SECONDS, TimeUnit.SECONDS
+        if (skipObjectDetection()) {
+            // Fix round 6: x86_64 emulator par ML Kit object
+            // detection pehli inference par SIGSEGV se poora
+            // process maar deta hai (round 5: 16/16) — chalao hi
+            // nahi. Face + text se aage barho. objects null rehta
+            // hai (retry sirf face/text ke liye hota hai), reason
+            // mein skip likha jata hai taake log mein saaf ho.
+            Log.d(
+                TAG,
+                "vision object skipped x86_64 abi=${NativeSupport.primaryAbi}"
             )
-            val foundList = found.map { detected: DetectedObject ->
-                val best = detected.labels.maxByOrNull { it.confidence }
-                val labelEn = best?.text ?: "cheez"
-                val box = detected.boundingBox
-                VisionObject(
-                    labelUrdu = urduLabel(labelEn),
-                    labelEn = labelEn,
-                    confidence = best?.confidence ?: 0f,
-                    left = box.left,
-                    top = box.top,
-                    right = box.right,
-                    bottom = box.bottom
+            reasons.add("object: skipped x86_64 (ML Kit object detection SIGSEGV)")
+        } else {
+            try {
+                phase("client-object")
+                val objectClientInstance = objectClient()
+                phase("object")
+                val found = Tasks.await(
+                    objectClientInstance.process(image), AWAIT_SECONDS, TimeUnit.SECONDS
                 )
+                val foundList = found.map { detected: DetectedObject ->
+                    val best = detected.labels.maxByOrNull { it.confidence }
+                    val labelEn = best?.text ?: "cheez"
+                    val box = detected.boundingBox
+                    VisionObject(
+                        labelUrdu = urduLabel(labelEn),
+                        labelEn = labelEn,
+                        confidence = best?.confidence ?: 0f,
+                        left = box.left,
+                        top = box.top,
+                        right = box.right,
+                        bottom = box.bottom
+                    )
+                }
+                objects = foundList
+                Log.d(
+                    TAG,
+                    "vision detect object ms=${System.currentTimeMillis() - start} " +
+                        "ok=true objects=${foundList.size}"
+                )
+            } catch (e: Exception) {
+                Log.d(
+                    TAG,
+                    "vision detect object ms=${System.currentTimeMillis() - start} " +
+                        "ok=false reason=${e.message}"
+                )
+                reasons.add("object: ${e.message}")
             }
-            objects = foundList
-            Log.d(
-                TAG,
-                "vision detect object ms=${System.currentTimeMillis() - start} " +
-                    "ok=true objects=${foundList.size}"
-            )
-        } catch (e: Exception) {
-            Log.d(
-                TAG,
-                "vision detect object ms=${System.currentTimeMillis() - start} " +
-                    "ok=false reason=${e.message}"
-            )
-            reasons.add("object: ${e.message}")
         }
         start = System.currentTimeMillis()
         try {

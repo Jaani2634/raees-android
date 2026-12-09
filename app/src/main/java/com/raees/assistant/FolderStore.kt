@@ -13,6 +13,9 @@ object FolderStore {
     private const val KEY_FOLDERS = "folders"
     private const val KEY_RECENT = "recent_apps"
     private const val KEY_SEARCH_HISTORY = "search_history"
+    // v0.2.0 home redesign: Recommended apps — har app kitni dafa khuli.
+    private const val KEY_LAUNCH_COUNTS = "launch_counts"
+    private const val MAX_LAUNCH_TRACKED = 100
     private const val MAX_RECENT = 8
     private const val MAX_HISTORY = 20
 
@@ -93,6 +96,41 @@ object FolderStore {
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) out.add(arr.getString(i))
+        } catch (e: Exception) {
+        }
+        return out
+    }
+
+    /** App khuli to us ka count barhao (Recommended apps ke liye). */
+    fun recordLaunch(context: Context, packageName: String) {
+        val counts = getLaunchCounts(context).toMutableMap()
+        counts[packageName] = (counts[packageName] ?: 0) + 1
+        // Sirf sab se zyada khulne wali 100 apps rakho, storage na bhare.
+        val trimmed = counts.entries.sortedByDescending { it.value }
+            .take(MAX_LAUNCH_TRACKED)
+        val obj = JSONObject()
+        for ((pkg, count) in trimmed) obj.put(pkg, count)
+        prefs(context).edit().putString(KEY_LAUNCH_COUNTS, obj.toString()).apply()
+    }
+
+    /** Sab se zyada khulne wali apps, count ke hisab se. */
+    fun getTopLaunched(context: Context, limit: Int = 8): List<String> {
+        return getLaunchCounts(context).entries
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { it.key }
+    }
+
+    private fun getLaunchCounts(context: Context): Map<String, Int> {
+        val raw = prefs(context).getString(KEY_LAUNCH_COUNTS, "{}") ?: "{}"
+        val out = mutableMapOf<String, Int>()
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                out[key] = obj.optInt(key, 0)
+            }
         } catch (e: Exception) {
         }
         return out

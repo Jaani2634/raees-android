@@ -74,8 +74,14 @@ object FontHelper {
      *  branding). Rajdhani ya Exo 2 chuna ho to brand bhi usi font mein,
      *  taake font picker ka asar dikhe (Run #44: Orbitron chunne par
      *  brand pixel-identical raha, kyun ke brand pehle se Orbitron tha
-     *  aur kisi aur jagah font lagta hi nahi tha). */
+     *  aur kisi aur jagah font lagta hi nahi tha).
+     *  Royal theme (v0.2.0 home redesign): aik hi font family — brand
+     *  bhi serif hi hota hai (Branding.kt Royal branch jesa). */
     fun applyBrand(textView: TextView) {
+        if (RoyalTheme.isRoyal(textView.context)) {
+            textView.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            return
+        }
         val fontId = getFontId(textView.context)
         val tf = when (fontId) {
             FONT_RAJDHANI, FONT_EXO2 -> typeface(textView.context, fontId, true)
@@ -85,8 +91,16 @@ object FontHelper {
     }
 
     /** Aam label par chuna hua font lagao. System ho to DEFAULT (bold
-     *  ke sath) taake recycled view par purana font na reh jaye. */
+     *  ke sath) taake recycled view par purana font na reh jaye.
+     *  Royal theme (v0.2.0 home redesign): aik hi font family — saare
+     *  labels bhi serif hote hain, brand jese. */
     fun applyTo(textView: TextView, bold: Boolean = false) {
+        if (RoyalTheme.isRoyal(textView.context)) {
+            textView.typeface = Typeface.create(
+                Typeface.SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL
+            )
+            return
+        }
         val fontId = getFontId(textView.context)
         val tf = typeface(textView.context, fontId, bold)
         textView.typeface = tf

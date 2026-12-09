@@ -134,7 +134,11 @@ object AgentLoop {
         }
 
         // 3. LLM loop, sirf jab Qwen model ho.
-        val hasModel = OfflineBrain.modelExists(context) && !OfflineBrain.isLiteMode(context)
+        // Smart Router (v0.2.0, settings backend): brain mode ab auto
+        // hai — manual Lite switch frontend se hata diya gaya hai.
+        // Qwen model maujood ho to FULL_LLM, warna LiteBrain.
+        // OfflineBrain.isLiteMode ki manual setting ab yahan nahi aati.
+        val hasModel = SmartRouter.useFullBrain(context)
         if (!hasModel) {
             val reply = askBrainSync(context, userText, history, null)
             val text = reply?.text ?: "Samajh nahi aaya, dobara bolein"

@@ -10,8 +10,7 @@ import java.util.zip.ZipInputStream
  * Bundled packs (v0.1.7, item K): recommended packs APK ke sath aate
  * hain, app pehli dafa khulte hi bina download ke istemal karti hai.
  *
- * Assets me kya hai:
- * - vosk/vosk-model-small-en-us-0.15.zip (~40 MB): Vosk offline STT.
+ * Assets me kya hai (v0.2.0):
  * - tts/vits-piper-ur_PK-fasih-medium.zip (~64 MB): Fasih .onnx +
  *   tokens.txt + espeak-ng-data (dono voices ke liye shared).
  * - tts/ur_PK-aegis_female-medium.onnx (~62 MB): Aegis female voice.
@@ -25,14 +24,16 @@ import java.util.zip.ZipInputStream
  *   symbol leta hai, aur Urdu espeak voice ye diphthongs kabhi nahi deta.
  * - transliteration/transliteration-dict.json (738 entries).
  *
- * Brain model (Qwen 1.5B, ~1.1 GB) assets me NAHI hai: repo me commit
- * nahi hota (GitHub web upload 100 MB/file). Build waqt GitHub Actions
- * use HuggingFace se download karke assets/llama me daalta hai
- * (build-apk.yml dekho). Test build (emulator-test.yml) me wo download
- * nahi hota, is liye test APK halka rehta hai.
+ * v0.2.0 on-demand (APK me NAHI hain):
+ * - Vosk English model (~40 MB): pehle assets/vosk me bundled tha,
+ *   ab PacksManager/VoskHelper se WiFi par download hota hai.
+ * - Brain model (Qwen 1.5B, ~1.1 GB): kabhi repo me commit nahi hua;
+ *   pehle build waqt GitHub Actions use download karke assets/llama
+ *   me daalta tha (build-apk.yml). Ab wo download bhi band hai, model
+ *   sirf on-demand aata hai (PacksManager, ModelLab screen se).
  *
  * Fallback: asset na ho to purana download rasta chalta hai
- * (VoskHelper.downloadModel, OfflineBrain.downloadModel, PacksManager).
+ * (VoskHelper.downloadModel, PacksManager).
  * Kabhi crash nahi, sirf false wapas.
  */
 object BundledPacks {
@@ -74,18 +75,42 @@ object BundledPacks {
 
     // ---------- Vosk ----------
 
-    /** Vosk model tayyar hai: pehle se extracted ho ya asset se nikle. */
+    /** Vosk model tayyar hai: pehle se extracted ho, asset se nikle, ya PacksManager download se. */
     fun ensureVosk(context: Context): Boolean {
         return try {
             val helper = VoskHelper(context)
             if (helper.modelExists()) return true
-            if (!assetExists(context, VOSK_ASSET)) return false
-            context.assets.open(VOSK_ASSET).use { input ->
+            if (assetExists(context, VOSK_ASSET)) {
+                context.assets.open(VOSK_ASSET).use { input ->
+                    unzipStream(input, context.filesDir)
+                }
+                return helper.modelExists()
+            }
+            ensureVoskFromDownload(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "Bundled Vosk extract failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * v0.2.0 on-demand: Vosk zip PacksManager se download ho to use
+     * filesDir me nikalo (VoskHelper wahin dhoondta hai). Packs screen
+     * se download ke baad agle start par khud nikal aata hai.
+     */
+    fun ensureVoskFromDownload(context: Context): Boolean {
+        return try {
+            val helper = VoskHelper(context)
+            if (helper.modelExists()) return true
+            val pack = PacksManager.PACKS.firstOrNull { it.id == "vosk-en" } ?: return false
+            val zip = PacksManager.packFile(context, pack)
+            if (!zip.exists() || zip.length() <= 0) return false
+            java.io.FileInputStream(zip).use { input ->
                 unzipStream(input, context.filesDir)
             }
             helper.modelExists()
         } catch (e: Exception) {
-            Log.e(TAG, "Bundled Vosk extract failed: ${e.message}")
+            Log.e(TAG, "Vosk download extract failed: ${e.message}")
             false
         }
     }
