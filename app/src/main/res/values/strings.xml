@@ -428,7 +428,7 @@
     <string name="vision_mode_parho">Parho</string>
     <string name="vision_mode_pehchano">Pehchano</string>
     <string name="vision_mic">Bolo</string>
-    <string name="vision_mic_hint">Bolo, main dekh raha hun. (Voice jawab Step 2 mein aayega.)</string>
+    <string name="vision_mic_hint">Suna raha hun...</string>
     <string name="vision_save">Photo save karo</string>
     <string name="vision_close">Band karo</string>
     <string name="vision_running">Dekh raha hun...</string>
@@ -437,6 +437,61 @@
     <string name="vision_no_frame">Abhi koi frame nahi hai.</string>
     <string name="vision_photo_saved">Photo save ho gayi.</string>
     <string name="vision_photo_not_saved">Photo save nahi hui.</string>
+    <!-- Vision v0.2.0 Step 2: OCR + scene + Point and Ask. -->
+    <string name="vision2_ocr_title">Parha hua text</string>
+    <string name="vision2_ocr_saved">Text save ho gaya.</string>
+    <string name="vision2_ocr_history">Parhi hui history</string>
+    <string name="vision2_no_text">Is mein koi text nahi likha.</string>
+    <string name="vision2_speaking">Suna raha hun...</string>
+    <string name="vision2_speak_failed">Bolna nahi ho saka.</string>
+    <string name="vision2_scene_title">Scene</string>
+    <string name="vision2_pointask_hint">Kisi cheez par tap karo aur poocho.</string>
+    <string name="vision2_pointask_notfound">Is jagah par kuch pehchana nahi gaya, dobara dikhao.</string>
+    <string name="vision2_ocr_empty">Parhne ke liye koi text nahi mila.</string>
+    <!-- Vision v0.2.0 Step 3: face trusted circle + emotion. -->
+    <string name="vision3_face_title">Chehra pehchan</string>
+    <string name="vision3_face_enroll">Chehra enroll karo</string>
+    <string name="vision3_face_verify">Chehra check karo</string>
+    <string name="vision3_face_trusted">Trusted circle ka hai</string>
+    <string name="vision3_face_stranger">Insan hai, naam nahi pata</string>
+    <string name="vision3_face_not_trusted">Ye trusted circle mein nahi hai</string>
+    <string name="vision3_emotion_title">Mood</string>
+    <string name="vision3_emotion_on">Mood parhna on karo</string>
+    <string name="vision3_emotion_off">Mood parhna band karo</string>
+    <string name="vision3_emotion_khush">khush</string>
+    <string name="vision3_emotion_thaka">thaka hua</string>
+    <string name="vision3_emotion_pareshan">pareshan</string>
+    <string name="vision3_emotion_unknown">pata nahi</string>
+    <!-- Vision v0.2.0 Step 4: online vision + Vision Memory. -->
+    <string name="vision4_online_on">Online: On</string>
+    <string name="vision4_online_off">Online: Band</string>
+    <string name="vision4_online_on_hint">Online vision on hai.</string>
+    <string name="vision4_online_off_hint">Online vision band hai.</string>
+    <string name="vision4_online_ask">Online poocho</string>
+    <string name="vision4_online_asking">Server se pooch raha hun...</string>
+    <string name="vision4_recall">Kal kya dekha</string>
+    <string name="vision4_recall_running">Yaad dekh raha hun...</string>
+    <!-- Vision v0.2.0 Step 5: polish + floating eye + onboarding. -->
+    <string name="vision5_eye_title">Vision aankh</string>
+    <string name="vision5_eye_open">Vision kholo</string>
+    <string name="vision5_eye_hint">Aankh par tap karo, Vision khul jayega.</string>
+    <string name="vision5_onboard_title">Vision shuru karo</string>
+    <string name="vision5_onboard_camera">Camera ki ijazat</string>
+    <string name="vision5_onboard_camera_text">Vision dekhne ke liye camera chahiye. Ijazat do to camera khulega, warna Vision nahi chalega.</string>
+    <string name="vision5_onboard_camera_ask">Camera ijazat do</string>
+    <string name="vision5_onboard_camera_ok">Camera tayyar hai.</string>
+    <string name="vision5_onboard_camera_no">Camera ki ijazat nahi mili, Vision nahi chalega.</string>
+    <string name="vision5_onboard_circle">Trusted circle</string>
+    <string name="vision5_onboard_circle_text">Sirf trusted logon ke naam bataye jayenge, baqi ko sirf insan kaha jayega.</string>
+    <string name="vision5_onboard_test">Pehla test</string>
+    <string name="vision5_onboard_test_running">Test chal raha hai...</string>
+    <string name="vision5_onboard_test_ok">Test theek hai, Vision tayyar hai.</string>
+    <string name="vision5_onboard_test_fail">Test nahi ho saka: </string>
+    <string name="vision5_onboard_next">Aage</string>
+    <string name="vision5_onboard_back">Wapas</string>
+    <string name="vision5_onboard_done">Shuru karo</string>
+    <string name="vision5_drawer">Vision dekho</string>
+    <string name="vision5_gui_ok">Vision screen 6 words par poori hai.</string>
     <!-- Step 4 (v0.1.9): routine miner + suggest + modes. -->
     <string name="tile_routines">Routines</string>
     <string name="routines_title">Routines</string>
