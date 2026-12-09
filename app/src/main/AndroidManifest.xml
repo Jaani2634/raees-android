@@ -252,6 +252,15 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Vision v0.2.0 Step 5: Vision onboarding, 3 steps
+             (camera permission, trusted circle, pehla test).
+             Pehli dafa Vision kholo to dikhti hai; sirf test hook
+             se aur VisionActivity ke gate se khulti hai. -->
+        <activity
+            android:name=".VisionOnboardingActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Step 6 (v0.1.9): floating overlay assistant, kisi bhi screen par.
              Type microphone hai (chhota assistant Bolo se sunna shuru karta
              hai); FOREGROUND_SERVICE_MICROPHONE permission pehle se declared hai. -->
