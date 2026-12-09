@@ -28,6 +28,7 @@ object SettingsStore {
     private const val KEY_HA_TOKEN = "ha_token"
     private const val KEY_ROUTINE10_PENDING = "routine10_pending"
     private const val KEY_MACRO_RECORDING_ID = "macro_recording_id"
+    private const val KEY_SPEAK_ALERTS = "speak_alerts"
 
     const val DEFAULT_SPEECH_LANG = "ur"
     const val DEFAULT_VOICE_GENDER = "auto"
@@ -62,6 +63,20 @@ object SettingsStore {
             .edit().putString(KEY_VOICE_GENDER, safe).apply()
     }
 
+    /**
+     * Silent notification fix (9 Dec 2026, real-phone bug): routine aur
+     * proactive notifications post hote hi Raees bol kar bhi bataye ya
+     * nahi. Default ON hai; band karne ka option settings se hoga.
+     */
+    fun isSpeakAlerts(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SPEAK_ALERTS, true)
+
+    fun setSpeakAlerts(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SPEAK_ALERTS, on).apply()
+    }
+
     fun getAssistantName(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_ASSISTANT_NAME, DEFAULT_ASSISTANT_NAME) ?: DEFAULT_ASSISTANT_NAME
@@ -90,7 +105,13 @@ object SettingsStore {
             .edit().putBoolean(KEY_CAR_MODE, on).apply()
     }
 
-    /** Lite mode: waveform, particles aur frequent polling band. */
+    /**
+     * Lite mode: waveform, particles aur frequent polling band.
+     * Smart Router (v0.2.0): is ka manual switch settings dialog se
+     * hata diya gaya hai — brain Lite/Full ab SmartRouter.useFullBrain()
+     * se auto hai. Ye getter/setter sirf purani compat (CarMode) ke
+     * liye rakhe hain, UI se in ko koi nahi bulata.
+     */
     fun isLiteMode(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_LITE_MODE, false)

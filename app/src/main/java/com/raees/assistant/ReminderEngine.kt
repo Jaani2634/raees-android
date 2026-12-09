@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.provider.CalendarContract
 import androidx.core.app.NotificationCompat
 import java.util.Calendar
@@ -94,9 +96,20 @@ class ReminderReceiver : BroadcastReceiver() {
         val text = intent.getStringExtra("text") ?: ""
         val channelId = "raees_reminders"
         val manager = context.getSystemService(NotificationManager::class.java)
+        // Silent audit (9 Dec 2026): channel pehle se HIGH hai (theek
+        // hai, id nahi badla — importance frozen HIGH hi rehti hai),
+        // lekin na channel par explicit sound tha na builder par
+        // sound/vibration/priority. Naye install par bhi awaz pakki
+        // ho, is liye explicit sound + vibration + builder defaults.
+        val sound: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val channel = NotificationChannel(
             channelId, "Raees Reminders", NotificationManager.IMPORTANCE_HIGH
-        )
+        ).apply {
+            description = "Raees reminders — awaz aur vibration ke sath"
+            setSound(sound, null)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 250, 250)
+        }
         manager.createNotificationChannel(channel)
         val openIntent = Intent(context, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
@@ -109,6 +122,10 @@ class ReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(R.drawable.ic_raees_notif)
             .setContentIntent(pending)
             .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(sound)
+            .setVibrate(longArrayOf(0, 250, 250, 250))
             .build()
         manager.notify((System.currentTimeMillis() % 10000).toInt(), notification)
     }

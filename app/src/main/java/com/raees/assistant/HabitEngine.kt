@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.provider.Telephony
 import androidx.core.app.NotificationCompat
 import java.util.Calendar
@@ -107,11 +109,24 @@ class HabitReceiver : BroadcastReceiver() {
         if (!SafetyPolicy.isCategoryOn(context, SafetyPolicy.CAT_LEARN)) return
         val type = intent.getStringExtra("type") ?: return
         val key = intent.getStringExtra("key") ?: return
-        val channelId = "raees_habits"
+        // Silent audit (9 Dec 2026): aadat reminder aik alert hai, phir
+        // bhi IMPORTANCE_DEFAULT channel par bina explicit sound /
+        // vibration ke post hoti thi — kuch phone par khamosh aati thi.
+        // Aik dafa bana channel ki importance code se badli nahi ja
+        // sakti, is liye naya versioned channel (raees_alerts_v2 wala
+        // pattern): HIGH + default sound + vibration. Purana delete.
+        val channelId = "raees_habits_v2"
         val manager = context.getSystemService(NotificationManager::class.java)
+        try { manager.deleteNotificationChannel("raees_habits") } catch (e: Exception) { }
+        val sound: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val channel = NotificationChannel(
-            channelId, "Raees Habits", NotificationManager.IMPORTANCE_DEFAULT
-        )
+            channelId, "Raees Habits", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Raees aadat reminders — awaz aur vibration ke sath"
+            setSound(sound, null)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 250, 250)
+        }
         manager.createNotificationChannel(channel)
         when (type) {
             "song" -> {
@@ -133,6 +148,10 @@ class HabitReceiver : BroadcastReceiver() {
                         .setSmallIcon(R.drawable.ic_raees_notif)
                         .setContentIntent(pending)
                         .setAutoCancel(true)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setDefaults(NotificationCompat.DEFAULT_ALL)
+                        .setSound(sound)
+                        .setVibrate(longArrayOf(0, 250, 250, 250))
                         .build()
                     manager.notify(7201, notification)
                 }
@@ -158,6 +177,10 @@ class HabitReceiver : BroadcastReceiver() {
                         .setSmallIcon(R.drawable.ic_raees_notif)
                         .setContentIntent(pending)
                         .setAutoCancel(true)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setDefaults(NotificationCompat.DEFAULT_ALL)
+                        .setSound(sound)
+                        .setVibrate(longArrayOf(0, 250, 250, 250))
                         .build()
                     manager.notify(7202, notification)
                 } catch (e: Exception) {

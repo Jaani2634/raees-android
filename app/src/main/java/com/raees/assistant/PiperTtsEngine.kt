@@ -148,35 +148,61 @@ object PiperTtsEngine {
             onDone()
             return
         }
+        // Aik awaaz lock: bolne se pehle purani awaaz cancel karo.
+        // Lock ke baghair do speak() calls ke alag AudioTrack aik
+        // sath bajte the (2-3 awazein). Generation token neeche
+        // prepare, generate aur playback — teeno jagah check hota hai.
+        val gen = VoiceManager.acquire("piper") { stop() }
         if (!isReady(voice)) {
             prepare(context, voice) { ok ->
+                if (!VoiceManager.isCurrent(gen)) {
+                    // Beech mein naya speak aa gaya: fallback (system
+                    // TTS) mat chalao, warna do awazein aik sath bolengi.
+                    onDone()
+                    return@prepare
+                }
                 if (ok) speak(context, urduText, voice, onAmplitude, onStart, onDone, onError)
-                else onError()
+                else {
+                    VoiceManager.release(gen)
+                    onError()
+                }
             }
             return
         }
         stopRequested = false
         Thread {
             try {
-                val engine = tts ?: run { onError(); return@Thread }
+                val engine = tts ?: run {
+                    VoiceManager.release(gen)
+                    onError()
+                    return@Thread
+                }
                 val audio = engine.generate(urduText, 0, 1.0f)
+                if (!VoiceManager.isCurrent(gen)) {
+                    // Generate karte waqt naya speak aa gaya: mat bajao.
+                    onDone()
+                    return@Thread
+                }
                 val samples = audio.samples
                 val rate = audio.sampleRate
                 if (samples.isEmpty() || rate <= 0) {
+                    VoiceManager.release(gen)
                     onError()
                     return@Thread
                 }
                 onStart()
-                playPcm16(samples, rate, onAmplitude)
+                playPcm16(samples, rate, onAmplitude, gen)
+                VoiceManager.release(gen)
                 onDone()
             } catch (e: Exception) {
                 Log.e(TAG, "Piper speak failed: ${e.message}")
+                VoiceManager.release(gen)
                 onError()
             }
         }.start()
     }
 
-    private fun playPcm16(samples: FloatArray, rate: Int, onAmplitude: (Float) -> Unit) {
+    private fun playPcm16(samples: FloatArray, rate: Int, onAmplitude: (Float) -> Unit, gen: Long) {
         val minBuf = AudioTrack.getMinBufferSize(
             rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
@@ -202,7 +228,10 @@ object PiperTtsEngine {
             track.play()
             val chunk = ShortArray(4096)
             var i = 0
-            while (i < samples.size && !stopRequested) {
+            // Generation check: sirf stopRequested kaafi nahi — naya
+            // speak() stopRequested dobara false kar deta hai, is liye
+            // purani generation ka loop yahan bhi rukna chahiye.
+            while (i < samples.size && !stopRequested && VoiceManager.isCurrent(gen)) {
                 val n = minOf(chunk.size, samples.size - i)
                 var sumSq = 0.0
                 for (j in 0 until n) {

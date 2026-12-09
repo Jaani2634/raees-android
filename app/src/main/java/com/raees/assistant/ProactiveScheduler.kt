@@ -1,13 +1,10 @@
 package com.raees.assistant
 
 import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
 import java.util.Calendar
 
 /**
@@ -80,31 +77,27 @@ class ProactiveReceiver : BroadcastReceiver() {
         if (!SafetyPolicy.isCategoryOn(context, SafetyPolicy.CAT_PROACTIVE)) return
         val title = intent.getStringExtra("title") ?: "Raees"
         val text = intent.getStringExtra("text") ?: "Main yahan hun."
-        val channelId = "raees_proactive"
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            channelId, "Raees Proactive", NotificationManager.IMPORTANCE_DEFAULT
-        )
-        manager.createNotificationChannel(channel)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             putExtra("auto_listen", true)
             putExtra("proactive_text", text)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val pending = PendingIntent.getActivity(
-            context, 0, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_raees_notif)
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .build()
         // Fixed id: aik hi reminder ho to purani notification replace hoti
         // hai, shade me kabhi pile up nahi hota (pehle random id tha).
         val notifyId = intent.getIntExtra("req", 7102)
-        manager.notify(notifyId, notification)
+        // Silent notification fix (9 Dec 2026): HIGH channel (awaz +
+        // vibration) se post karo, aur bol kar bhi batao.
+        NotificationHelper.showAlert(context, title, text, notifyId, openIntent)
+        if (SettingsStore.isSpeakAlerts(context)) {
+            try {
+                val service = Intent(context, MorningBriefingService::class.java).apply {
+                    putExtra(MorningBriefingService.EXTRA_SPEAK_TITLE, title)
+                    putExtra(MorningBriefingService.EXTRA_SPEAK_TEXT, text)
+                }
+                androidx.core.content.ContextCompat.startForegroundService(context, service)
+            } catch (e: Exception) {
+            }
+        }
         ProactiveScheduler.scheduleAll(context)
     }
 }

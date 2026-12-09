@@ -1,14 +1,12 @@
 package com.raees.assistant
 
 import android.app.AlarmManager
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.core.app.NotificationCompat
 import java.util.Calendar
 
 /**
@@ -113,17 +111,6 @@ class RoutineReceiver : BroadcastReceiver() {
                 return
             }
         }
-        val channelId = "raees_routines"
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            channelId, "Raees Routines", NotificationManager.IMPORTANCE_DEFAULT
-        )
-        manager.createNotificationChannel(channel)
-        val openIntent = Intent(context, MainActivity::class.java)
-        val pending = PendingIntent.getActivity(
-            context, 0, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         val (title, text, id) = when (intent.action) {
             RoutineScheduler.ACTION_MORNING -> Triple(
                 "Subah briefing",
@@ -137,14 +124,20 @@ class RoutineReceiver : BroadcastReceiver() {
             )
             else -> return
         }
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_raees_notif)
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .build()
-        manager.notify(id, notification)
+        // Silent notification fix (9 Dec 2026, real-phone bug): "Raat
+        // plan" bina awaz ke aayi thi — ab HIGH channel (awaz +
+        // vibration) se post karo, aur bol kar bhi batao.
+        NotificationHelper.showAlert(context, title, text, id)
+        if (SettingsStore.isSpeakAlerts(context)) {
+            try {
+                val service = Intent(context, MorningBriefingService::class.java).apply {
+                    putExtra(MorningBriefingService.EXTRA_SPEAK_TITLE, title)
+                    putExtra(MorningBriefingService.EXTRA_SPEAK_TEXT, text)
+                }
+                androidx.core.content.ContextCompat.startForegroundService(context, service)
+            } catch (e: Exception) {
+            }
+        }
         // Agle din ke liye dobara schedule.
         RoutineScheduler.scheduleAll(context)
     }

@@ -88,14 +88,28 @@ object VisionOcr {
     ) {
         try {
             var engine: TextToSpeech? = null
+            // Aik awaaz lock: naya speak aaye to ye system TTS bhi band ho.
+            val gen = VoiceManager.acquire("vision-system") {
+                try { engine?.stop() } catch (ignored: Exception) {}
+            }
             engine = TextToSpeech(context) { status ->
                 if (status != TextToSpeech.SUCCESS) {
                     Log.d(TAG, "vision ocr speak failed engine=system init")
+                    VoiceManager.release(gen)
                     try { engine?.shutdown() } catch (ignored: Exception) {}
                     onResult(false, "system-init")
                     return@TextToSpeech
                 }
+                if (!VoiceManager.isCurrent(gen)) {
+                    // Init karte waqt naya speak aa gaya: mat bolo.
+                    Log.d(TAG, "vision ocr speak skipped preempted")
+                    VoiceManager.release(gen)
+                    try { engine?.shutdown() } catch (ignored: Exception) {}
+                    onResult(false, "system-preempted")
+                    return@TextToSpeech
+                }
                 val tts = engine ?: run {
+                    VoiceManager.release(gen)
                     onResult(false, "system-null")
                     return@TextToSpeech
                 }
@@ -110,12 +124,14 @@ object VisionOcr {
                         override fun onStart(utteranceId: String?) {}
                         override fun onDone(utteranceId: String?) {
                             Log.d(TAG, "vision ocr speak ok engine=system")
+                            VoiceManager.release(gen)
                             try { tts.shutdown() } catch (ignored: Exception) {}
                             onResult(true, "system")
                         }
 
                         override fun onError(utteranceId: String?) {
                             Log.d(TAG, "vision ocr speak failed engine=system")
+                            VoiceManager.release(gen)
                             try { tts.shutdown() } catch (ignored: Exception) {}
                             onResult(false, "system-error")
                         }

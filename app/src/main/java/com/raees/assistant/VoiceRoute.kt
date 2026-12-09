@@ -23,16 +23,14 @@ import java.util.concurrent.TimeUnit
  * Step 7 (v0.1.9, Section 11.3): voice ka aik saaf rasta.
  *
  * Teen hisse, aik jagah se faisla hota hai (chooseRoute):
- * 1. Offline Vosk simple commands ke liye: chhota English model
+ * 1. Online Groq Whisper poori baat ke liye (default, Realtime
+ *    Phase 1): server par Groq key ho to poori baat Whisper se
+ *    transcribe ho (server route /api/transcribe, key na ho to
+ *    503 aur saaf message). Urdu sunne ka asal rasta yehi hai.
+ * 2. Offline Vosk simple commands ke liye: chhota English model
  *    pehle se APK mein bundled hai, Roman Urdu commands keyword se
  *    pehchane jate hain (call, sms, gaana, kholo, search). Internet
  *    na ho to yehi rasta chale.
- * 2. Online Groq Whisper poori baat ke liye: server par Groq key ho
- *    to poori baat Whisper se transcribe ho (server route
- *    /api/transcribe, key na ho to 503 aur saaf message). Is ke liye
- *    pehle awaz record hoti hai (recordWav), phir server ko jati hai.
- *    Audio kahin save nahi rehti, transcribe ke baad file delete
- *    ho jati hai.
  * 3. Internet na ho to offline fallback: Vosk aur offline brain se
  *    jawab aaye, app kabhi crash nahi kare, error loop mein na phanse.
  *
@@ -72,10 +70,11 @@ object VoiceRoute {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Rasta chuno, aik jagah se. Tarjeeh: Vosk (offline, simple),
-     * phir offline fallback (internet nahi), phir Whisper (online,
-     * poori baat, sirf Groq key ho to), phir Google STT, warna
-     * likh kar bhejo. Pure function hai, koi side effect nahi.
+     * Rasta chuno, aik jagah se. Tarjeeh (Realtime Phase 1): online
+     * ho aur Groq key ho to Whisper (Urdu STT default), phir Vosk
+     * (offline, simple commands), phir offline fallback (internet
+     * nahi), phir Google STT, warna likh kar bhejo. Pure function
+     * hai, koi side effect nahi.
      */
     fun chooseRoute(
         isOnline: Boolean,
@@ -84,9 +83,9 @@ object VoiceRoute {
         groqConfigured: Boolean
     ): Route {
         return when {
+            isOnline && groqConfigured -> Route.WHISPER_SERVER
             voskUsable -> Route.VOSK
             !isOnline -> Route.OFFLINE_TEXT
-            groqConfigured -> Route.WHISPER_SERVER
             googleAvailable -> Route.GOOGLE
             else -> Route.OFFLINE_TEXT
         }
@@ -279,16 +278,26 @@ object VoiceRoute {
      * Groq Whisper se suno: awaz record karo, server ko bhejo,
      * text mile to onFinal, warna onError. Callbacks main thread
      * par. Koi bhi ghalti par crash nahi, saaf message aata hai.
+     * Interim rasta: record karte waqt onLevel har chunk par mic
+     * level (0..1) deta hai, taake waveform zinda rahe. Asal
+     * partial TEXT Groq record-then-send mein mumkin nahi (poori
+     * file bhejne ke baad hi text aata hai); lafz-ba-lafz partials
+     * streaming agent ka kaam hai, us ka interface yahan nahi
+     * tootta, sirf ye level rasta joda gaya hai. Offline Vosk
+     * ke onPartial text wese hi chalte hain.
      */
     fun listenWhisperServer(
         context: Context,
         onFinal: (String) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onLevel: (Float) -> Unit = {}
     ) {
         publish(HudState.LISTENING)
         Thread {
             try {
-                val wav = recordWav(context)
+                val wav = recordWav(context) { level ->
+                    mainHandler.post { onLevel(level) }
+                }
                 if (wav == null) {
                     mainHandler.post { onError("Mic se awaz record nahi ho saki") }
                     return@Thread
@@ -321,8 +330,9 @@ object VoiceRoute {
      * Mic se wav record karo: 16kHz mono PCM16. Bolna shuru ho to
      * suno, 1.5 second khamoshi par ruko, zyada se zyada 15 second.
      * Kuch na bola gaya to null. Kabhi exception nahi phenkta.
+     * onLevel: har chunk par mic level (0..1) deta hai (interim).
      */
-    private fun recordWav(context: Context): File? {
+    private fun recordWav(context: Context, onLevel: (Float) -> Unit = {}): File? {
         var recorder: AudioRecord? = null
         return try {
             val bufferSize = AudioRecord.getMinBufferSize(
@@ -355,6 +365,10 @@ object VoiceRoute {
                     val v = kotlin.math.abs(buf[i].toInt())
                     if (v > peak) peak = v
                     samples.add(buf[i])
+                }
+                try {
+                    onLevel((peak / 32768f).coerceIn(0f, 1f))
+                } catch (e: Exception) {
                 }
                 if (peak > SPEECH_AMPLITUDE) {
                     speechSeen = true

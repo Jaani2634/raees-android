@@ -1,5 +1,6 @@
 package com.raees.assistant
 
+import android.animation.ValueAnimator
 import android.app.role.RoleManager
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
@@ -16,8 +17,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
 import android.util.Log
 import android.view.GestureDetector
 import android.view.LayoutInflater
@@ -27,7 +26,6 @@ import android.view.ViewGroup
 import android.graphics.Typeface
 import android.widget.Button
 import android.widget.EditText
-import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -63,9 +61,15 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLauncherBinding
     private lateinit var widgetHelper: WidgetHelper
     private var allApps: List<AppInfo> = emptyList()
-    private lateinit var appAdapter: AppAdapter
-    private lateinit var recentAdapter: RecentAdapter
+    // v0.2.0 home redesign: Recommended apps adapter + side drawer state.
+    // (Purana appAdapter/recentAdapter khatam — A-Z list ab AppDrawerActivity
+    // mein hai, Recent ki jagah Recommended hai.)
+    private var recommendedAdapter: RecommendedAdapter? = null
+    private var drawerOpen = false
+    private var drawerFoldersBox: android.widget.LinearLayout? = null
     private var weatherLoaded = false
+    // Royal theme (v0.2.0): mic pulse animation ka animator.
+    private var micPulseAnimator: ValueAnimator? = null
     // Stage 3 Step 1: aakhri mosam ka text, detail dialog ke liye.
     private var lastWeatherText: String? = null
     // v0.1.7: icon pack cache + double-tap lock detector.
@@ -123,6 +127,9 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Royal theme (v0.2.0): theme pehle lagao, taake inflate hone
+        // wale views (HomeStripView waghera) sahi rangon se banein.
+        ThemeEngine.applyDefaultIfNeeded(this)
         binding = ActivityLauncherBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -132,9 +139,7 @@ class LauncherActivity : AppCompatActivity() {
         // taake font picker ka asar dikhe (pehle sirf brand par Orbitron
         // tha, aur applyTo kahin call hi nahi hota tha).
         FontHelper.applyTo(binding.homeAppsTitle)
-        FontHelper.applyTo(binding.recentTitle)
-        FontHelper.applyTo(binding.foldersTitle)
-        FontHelper.applyTo(binding.drawerTitle)
+        FontHelper.applyTo(binding.recommendedTitle)
         FontHelper.applyTo(binding.launcherVoiceState)
         // Homepage paged grid: swipe transition + dots indicator.
         binding.homePager.setPageTransformer(ZoomOutPageTransformer())
@@ -156,38 +161,61 @@ class LauncherActivity : AppCompatActivity() {
         applyLauncherBackground()
 
         widgetHelper = WidgetHelper(this)
-        setupTiles()
-        setupDrawer()
-        setupFolders()
-        setupWidgets()
+        setupSideDrawer()
+        setupRecommended()
+        // Lightweight (v0.2.0): widgets pehli frame ke baad lagao, taake
+        // home fori khule — AppWidgetHostView banana bhaari ho sakta hai.
+        binding.root.post { setupWidgets() }
         // Step 2 (v0.1.9): Hybrid redesign + NEWS hub wiring.
         setupStep2()
-        // Step 6 (v0.1.9, Section 11.5): simple home — 3 bare button.
-        setupStep6()
+        // Royal theme (v0.2.0): home ka chrome gold + black.
+        applyRoyalHomeStyling()
+        // Royal enter animation: halka fade + scale-in (220ms, light).
+        if (RoyalTheme.isRoyal(this)) {
+            binding.launcherRoot.alpha = 0f
+            binding.launcherRoot.scaleX = 0.98f
+            binding.launcherRoot.scaleY = 0.98f
+            binding.launcherRoot.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(220).start()
+        }
         // v0.1.7: bundled packs (Vosk + Piper) background mein tayyar karo,
         // launcher home screen hai, is liye yahan bhi.
         BundledPacks.prepareAllInBackground(this)
 
-        binding.btnOpenRaees.setOnClickListener {
-            startActivity(Intent(this, MainActivity::class.java))
-        }
-        binding.btnSetDefaultLauncher.setOnClickListener { requestDefaultLauncher() }
+        // v0.2.0 home redesign: hamburger se side drawer, dim par tap
+        // ya back par drawer band. Home par aur koi button nahi.
+        binding.btnHamburger.setOnClickListener { openDrawer() }
+        binding.drawerDim.setOnClickListener { closeDrawer() }
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (drawerOpen) closeDrawer() else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        )
         // Stage 3 Step 1: orbital ring — core tap par assistant, app tap par app.
         binding.orbitalRing.onCoreTap = {
             Log.d("RaeesCoreTap", "core tap: MainActivity auto_listen=true khol raha hun")
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
         }
         binding.orbitalRing.onAppTap = { app -> launchApp(app) }
+        // Royal feature ring (v0.2.0): ring par apps ki jagah 8 feature
+        // buttons (Chat, Tools, Vision, Media, Code, Memory, Search,
+        // Tasks) — Royal mockup jesa. Baaki themes mein app ring rehta hai.
+        if (RoyalTheme.isRoyal(this)) {
+            binding.orbitalRing.useFeatures = true
+            binding.orbitalRing.setFeatures(royalFeatures())
+            binding.orbitalRing.onFeatureTap = { handleRoyalFeature(it) }
+        }
         // Stage 3 Step 1: strip — mosam par tap par detail, battery par tap par setting.
         binding.homeStrip.onWeatherClick = { showWeatherDetailDialog() }
         binding.homeStrip.onBatteryClick = {
             startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
         }
-        binding.btnLauncherSettings.setOnClickListener { showLauncherSettingsDialog() }
-        binding.btnAddWidget.setOnClickListener {
-            widgetPickLauncher.launch(widgetHelper.pickWidget())
-        }
-        binding.btnNewFolder.setOnClickListener { showNewFolderDialog() }
         binding.launcherMic.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
         }
@@ -203,6 +231,8 @@ class LauncherActivity : AppCompatActivity() {
             false
         }
         maybeAskDefaultLauncher()
+        // v0.2.0: update notification par tap — download poora ho to install prompt.
+        maybePromptInstall()
     }
 
     override fun onStart() {
@@ -217,19 +247,22 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Royal theme (v0.2.0): mic pulse animation shuru karo.
+        startMicPulse()
         // v0.1.7 fix round 2: notification aate hi badge dikhe, onResume
         // ka wait na karna pare (pehle grid sirf onResume par banta tha).
         NotificationStore.addChangeListener(badgeRefreshListener)
         applyLauncherBackground()
         loadApps()
-        loadRecent()
-        loadFolders()
+        refreshDrawerFolders()
         updateStatusLine()
         loadWeather()
     }
 
     override fun onPause() {
         super.onPause()
+        // Royal mic pulse band karo (battery: sirf dikhe to chale).
+        stopMicPulse()
         NotificationStore.removeChangeListener(badgeRefreshListener)
     }
 
@@ -323,8 +356,13 @@ class LauncherActivity : AppCompatActivity() {
 
     // ---------------- Tiles ----------------
 
-    private fun setupTiles() {
-        val tiles = listOf(
+    /**
+     * v0.2.0 home redesign: tile grid home se hata diya gaya — quick
+     * actions ab side drawer mein hain. Actions wahi hain, sirf jagah
+     * badli hai; koi function remove nahi hua.
+     */
+    private fun quickActions(): List<Pair<String, () -> Unit>> {
+        return listOf(
             // Step 3 (v0.1.9): gol dialer khule, system dialer nahi.
             getString(R.string.tile_call) to {
                 startActivity(Intent(this, DialerActivity::class.java))
@@ -364,23 +402,6 @@ class LauncherActivity : AppCompatActivity() {
                 startActivity(Intent(this, CopilotActivity::class.java))
             }
         )
-        val inflater = LayoutInflater.from(this)
-        tiles.forEachIndexed { index, (label, action) ->
-            val tv = inflater.inflate(R.layout.item_tile, binding.tileGrid, false) as TextView
-            tv.text = label
-            FontHelper.applyTo(tv)
-            tv.setOnClickListener {
-                HapticHelper.tap(tv)
-                action()
-            }
-            val row = index / 3
-            val col = index % 3
-            val params = GridLayout.LayoutParams(
-                GridLayout.spec(row), GridLayout.spec(col, 1f)
-            ).apply { width = 0 }
-            tv.layoutParams = params
-            binding.tileGrid.addView(tv)
-        }
     }
 
     // ---------------- Step 2 (v0.1.9): Hybrid redesign + NEWS hub ----------------
@@ -402,17 +423,107 @@ class LauncherActivity : AppCompatActivity() {
         setupCategoryChips()
     }
 
-    /** Step 6 (v0.1.9, Section 11.5): simple home — mic ke neeche
-     * sirf 3 bare button: Mic (bolo), Chat (likh kar poochho),
-     * Settings (aik tap theme aur keys). */
-    private fun setupStep6() {
-        binding.btnHomeMic.setOnClickListener {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+    /**
+     * Royal theme (v0.2.0): home screen ka chrome gold + black.
+     * Sirf Royal mein chalta hai; baaki themes mein XML wale rang
+     * (cyan) wese hi rehte hain. Tagline, mic, 3 buttons, search
+     * pill, section titles, tiles aur folder buttons gold hote hain.
+     */
+    private fun applyRoyalHomeStyling() {
+        if (!RoyalTheme.isRoyal(this)) return
+        val palette = RoyalTheme.palette(this)
+        binding.root.setBackgroundColor(palette.bg)
+        binding.brandText.setTextColor(palette.accent)
+        binding.brandText.textSize = 36f
+        binding.brandTagline.text = getString(R.string.royal_tagline)
+        binding.brandTagline.setTextColor(RoyalTheme.RED_BRIGHT)
+        binding.launcherMic.setBackgroundResource(R.drawable.mic_bg_royal)
+        binding.launcherMic.setColorFilter(palette.accent)
+        binding.launcherVoiceState.text = getString(R.string.royal_mic_hint)
+        binding.launcherVoiceState.setTextColor(palette.textDim)
+        binding.launcherWaveform.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
+        binding.searchPill.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
+        binding.searchPill.setTextColor(palette.accent2)
+        binding.homeAppsTitle.setTextColor(palette.accent2)
+        binding.recommendedTitle.setTextColor(palette.accent2)
+        binding.launcherStatusLine.setTextColor(palette.textDim)
+        addPressScale(binding.launcherMic)
+    }
+
+    /** Royal feature ring ke 8 buttons (Royal mockup jese). */
+    private fun royalFeatures(): List<OrbitalRingView.FeatureItem> {
+        return listOf(
+            OrbitalRingView.FeatureItem("chat", getString(R.string.royal_feat_chat), R.drawable.ic_feat_chat),
+            OrbitalRingView.FeatureItem("tools", getString(R.string.royal_feat_tools), R.drawable.ic_feat_tools),
+            OrbitalRingView.FeatureItem("vision", getString(R.string.royal_feat_vision), R.drawable.ic_feat_vision),
+            OrbitalRingView.FeatureItem("media", getString(R.string.royal_feat_media), R.drawable.ic_feat_media),
+            OrbitalRingView.FeatureItem("code", getString(R.string.royal_feat_code), R.drawable.ic_feat_code),
+            OrbitalRingView.FeatureItem("memory", getString(R.string.royal_feat_memory), R.drawable.ic_feat_memory),
+            OrbitalRingView.FeatureItem("search", getString(R.string.royal_feat_search), R.drawable.ic_feat_search),
+            OrbitalRingView.FeatureItem("tasks", getString(R.string.royal_feat_tasks), R.drawable.ic_feat_tasks)
+        )
+    }
+
+    /** Royal feature ring tap: har button kaam karta hai, koi dead
+     *  button nahi. Code = Copilot (agent workbench), Memory = chat
+     *  (Memory card MainActivity HUD mein hai). */
+    private fun handleRoyalFeature(feature: OrbitalRingView.FeatureItem) {
+        HapticHelper.tap(binding.orbitalRing)
+        when (feature.id) {
+            "chat" -> startActivity(Intent(this, MainActivity::class.java))
+            "tools" -> showLauncherSettingsDialog()
+            "vision" -> startActivity(Intent(this, VisionOnboardingActivity::class.java))
+            "media" -> {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+                startActivity(intent)
+            }
+            "code" -> startActivity(Intent(this, CopilotActivity::class.java))
+            "memory" -> startActivity(Intent(this, MainActivity::class.java))
+            "search" -> startActivity(Intent(this, MainActivity::class.java).putExtra("auto_listen", true))
+            "tasks" -> startActivity(Intent(this, RoutinesActivity::class.java))
         }
-        binding.btnHomeChat.setOnClickListener {
-            startActivity(Intent(this, MainActivity::class.java))
+    }
+
+    /** Button dabane par halki press animation (Royal): 0.94 scale,
+     *  phir wapas. 90ms down + 120ms up — halki aur tez, locked GUI
+     *  rule (fast, responsive, light animation) barkarar. */
+    private fun addPressScale(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }
+            false
         }
-        binding.btnHomeSettings.setOnClickListener { showLauncherSettingsDialog() }
+    }
+
+    /** Mic pulse animation (Royal): halka scale 1.0 se 1.07, 1.4s
+     *  reverse loop. Sirf dikhe to chalta hai (onResume/onPause). */
+    private fun startMicPulse() {
+        if (!RoyalTheme.isRoyal(this)) return
+        stopMicPulse()
+        micPulseAnimator = ValueAnimator.ofFloat(1f, 1.07f).apply {
+            duration = 1400L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener {
+                val s = it.animatedValue as Float
+                binding.launcherMic.scaleX = s
+                binding.launcherMic.scaleY = s
+            }
+            start()
+        }
+    }
+
+    private fun stopMicPulse() {
+        micPulseAnimator?.cancel()
+        micPulseAnimator = null
+        if (::binding.isInitialized) {
+            binding.launcherMic.scaleX = 1f
+            binding.launcherMic.scaleY = 1f
+        }
     }
 
     /** Category chips: Sab / Social / Music / Shopping / Baaki + user categories. */
@@ -427,12 +538,21 @@ class LauncherActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(8), dp(16), dp(8))
                 FontHelper.applyTo(this)
                 val selected = cat == selectedCategory
+                val royal = RoyalTheme.isRoyal(this@LauncherActivity)
                 background = if (selected) {
-                    HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.GOLD)
+                    if (royal) RoyalTheme.glassPanel(this@LauncherActivity, RoyalTheme.GOLD)
+                    else HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.GOLD)
                 } else {
-                    HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.CYAN)
+                    if (royal) RoyalTheme.glassPanel(this@LauncherActivity, RoyalTheme.GOLD_DEEP)
+                    else HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.CYAN)
                 }
-                setTextColor(if (selected) HybridTheme.GOLD else HybridTheme.CYAN)
+                setTextColor(
+                    if (selected) {
+                        if (royal) RoyalTheme.GOLD_BRIGHT else HybridTheme.GOLD
+                    } else {
+                        if (royal) RoyalTheme.TEXT_DIM else HybridTheme.CYAN
+                    }
+                )
                 setOnClickListener {
                     if (selectedCategory != cat) {
                         selectedCategory = cat
@@ -492,21 +612,17 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     /**
-     * Pehli dafa launcher khule aur default na ho to aik dafa clear dialog:
-     * steps batao aur button se requestDefaultLauncher chalao.
+     * v0.2.0 home redesign: pehli run par seedha RoleManager ka system
+     * dialog (default launcher bane). Home par "Make default launcher"
+     * button nahi hai — install ke baad Raees hi home bane, yahi maqsad hai.
+     * Aik dafa poochha to dobara nahi (flag); user baad mein system
+     * Home settings se bhi badal sakta hai.
      */
     private fun maybeAskDefaultLauncher() {
         if (isDefaultLauncher()) return
         if (widgetPrefs().getBoolean("default_launcher_asked", false)) return
         widgetPrefs().edit().putBoolean("default_launcher_asked", true).apply()
-        DialogHelper.builder(this)
-            .setTitle(getString(R.string.default_launcher_title))
-            .setMessage(getString(R.string.default_launcher_steps))
-            .setPositiveButton(getString(R.string.btn_set_default_launcher)) { _, _ ->
-                requestDefaultLauncher()
-            }
-            .setNegativeButton("Baad mein", null)
-            .show()
+        requestDefaultLauncher()
     }
 
     private fun requestDefaultLauncher() {
@@ -524,24 +640,288 @@ class LauncherActivity : AppCompatActivity() {
 
     // ---------------- App drawer + search ----------------
 
-    private fun setupDrawer() {
-        appAdapter = AppAdapter(emptyList())
-        binding.appList.layoutManager = LinearLayoutManager(this)
-        binding.appList.adapter = appAdapter
+    // ---------------- v0.2.0 home redesign: side drawer ----------------
 
-        recentAdapter = RecentAdapter(emptyList())
-        binding.recentList.layoutManager =
-            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        binding.recentList.adapter = recentAdapter
+    /** Side drawer: hamburger se khulta hai. Sections — Settings,
+     *  Apps, Quick actions, Folders, Update. Dashboard yahan
+     *  BILKUL NAHI hai — dashboard sirf website par hai
+     *  (https://raees.pheonixshop.store), app mein kahin nahi.
+     *  Items code se bante hain, taake Royal gold styling aik jagah se lage. */
+    private fun setupSideDrawer() {
+        val content = binding.drawerContent
+        val palette = RoyalTheme.palette(this)
+        val header = TextView(this).apply {
+            text = "Raees"
+            textSize = 24f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(palette.accent)
+            FontHelper.applyTo(this, true)
+        }
+        content.addView(header)
+        val sub = TextView(this).apply {
+            text = getString(R.string.royal_tagline)
+            textSize = 12f
+            setTextColor(palette.textDim)
+        }
+        content.addView(sub)
 
-        binding.searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                appAdapter.filter(s?.toString().orEmpty())
+        drawerSection(getString(R.string.drawer_settings_section))
+        drawerItem(getString(R.string.launcher_settings_title)) { showLauncherSettingsDialog() }
+        drawerItem(getString(R.string.theme_title)) { showThemeDialog() }
+        drawerItem(getString(R.string.font_title)) { showFontDialog() }
+        drawerItem(getString(R.string.icon_pack_title)) { showIconPackDialog() }
+        drawerItem(getString(R.string.wallpaper_title)) { showWallpaperDialog() }
+        drawerItem(getString(R.string.live_wallpaper_title)) { openLiveWallpaperPicker() }
+        drawerItem(getString(R.string.reactor_settings_title)) { showReactorSettingsDialog() }
+
+        drawerSection(getString(R.string.drawer_apps_section))
+        drawerItem(getString(R.string.drawer_all_apps)) {
+            startActivity(Intent(this, AppDrawerActivity::class.java))
+        }
+        drawerItem(getString(R.string.drawer_add_widget)) {
+            widgetPickLauncher.launch(widgetHelper.pickWidget())
+        }
+
+        drawerSection(getString(R.string.drawer_quick_section))
+        for ((label, action) in quickActions()) {
+            drawerItem(label) { action() }
+        }
+
+        drawerSection(getString(R.string.drawer_folders_section))
+        drawerFoldersBox = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        content.addView(drawerFoldersBox)
+        drawerItem(getString(R.string.drawer_new_folder)) { showNewFolderDialog() }
+
+        // Update: naya version ho to us ka tag dikhao, warna sirf "Update".
+        val pendingTag = UpdateChecker.pendingUpdateTag(this)
+        val updateLabel = if (pendingTag != null) {
+            "${getString(R.string.drawer_update)} — $pendingTag"
+        } else {
+            getString(R.string.drawer_update)
+        }
+        drawerItem(updateLabel) { checkUpdateFromDrawer() }
+    }
+
+    private fun drawerSection(title: String) {
+        val palette = RoyalTheme.palette(this)
+        val tv = TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(palette.accent)
+            setPadding(0, dp(18), 0, dp(6))
+            FontHelper.applyTo(this, true)
+        }
+        binding.drawerContent.addView(tv)
+    }
+
+    private fun drawerItem(text: String, onClick: () -> Unit) {
+        val palette = RoyalTheme.palette(this)
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 16f
+            setTextColor(palette.text)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            FontHelper.applyTo(this)
+            setOnClickListener {
+                HapticHelper.tap(this)
+                closeDrawer()
+                onClick()
             }
+        }
+        if (RoyalTheme.isRoyal(this)) addPressScale(tv)
+        binding.drawerContent.addView(tv)
+    }
 
-            override fun afterTextChanged(s: Editable?) {}
-        })
+    private fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        refreshDrawerFolders()
+        binding.drawerDim.visibility = View.VISIBLE
+        binding.drawerDim.alpha = 0f
+        binding.drawerDim.animate().alpha(1f).setDuration(180).start()
+        binding.sideDrawer.animate().translationX(0f).setDuration(220).start()
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        binding.drawerDim.animate().alpha(0f).setDuration(180)
+            .withEndAction { binding.drawerDim.visibility = View.GONE }.start()
+        val offPx = -320f * resources.displayMetrics.density
+        binding.sideDrawer.animate().translationX(offPx).setDuration(220).start()
+    }
+
+    /** Drawer mein folders ki list: har folder aik row, tap par us ki
+     *  apps; long-press par delete. Home par folders ki row nahi hai. */
+    private fun refreshDrawerFolders() {
+        val box = drawerFoldersBox ?: return
+        box.removeAllViews()
+        for (folder in FolderStore.getFolders(this)) {
+            val btn = Button(this).apply {
+                text = "${folder.name} (${folder.apps.size})"
+                FontHelper.applyTo(this)
+                if (RoyalTheme.isRoyal(this@LauncherActivity)) {
+                    background = RoyalTheme.goldButton(this@LauncherActivity)
+                    setTextColor(RoyalTheme.GOLD_BRIGHT)
+                    addPressScale(this)
+                }
+                setOnClickListener { showFolderContents(folder) }
+                setOnLongClickListener {
+                    DialogHelper.builder(this@LauncherActivity)
+                        .setTitle(getString(R.string.action_delete_folder))
+                        .setMessage(folder.name)
+                        .setPositiveButton("Delete karein") { _, _ ->
+                            FolderStore.deleteFolder(this@LauncherActivity, folder.name)
+                            refreshDrawerFolders()
+                        }
+                        .setNegativeButton("Radd karein", null)
+                        .show()
+                    true
+                }
+            }
+            box.addView(btn)
+        }
+    }
+
+    // ---------------- v0.2.0 home redesign: Recommended apps ----------------
+
+    /** Recommended apps: sab se zyada khulne wali apps, horizontal row.
+     *  Khaali ho (fresh install) to section chhupa rehta hai. */
+    private fun setupRecommended() {
+        recommendedAdapter = RecommendedAdapter(emptyList())
+        binding.recommendedList.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.recommendedList.adapter = recommendedAdapter
+    }
+
+    private fun loadRecommended(apps: List<AppInfo>) {
+        val top = FolderStore.getTopLaunched(this, 8)
+        val pm = packageManager
+        val recommended = top.mapNotNull { pkg ->
+            try {
+                val info = pm.getApplicationInfo(pkg, 0)
+                apps.firstOrNull { it.packageName == pkg }
+                    ?: AppInfo(
+                        pm.getApplicationLabel(info).toString(),
+                        pkg,
+                        pm.getApplicationIcon(info)
+                    )
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val show = recommended.isNotEmpty()
+        binding.recommendedTitle.visibility = if (show) View.VISIBLE else View.GONE
+        binding.recommendedList.visibility = if (show) View.VISIBLE else View.GONE
+        recommendedAdapter?.update(recommended)
+    }
+
+    inner class RecommendedAdapter(private var apps: List<AppInfo>) :
+        RecyclerView.Adapter<RecommendedAdapter.Holder>() {
+
+        fun update(newApps: List<AppInfo>) {
+            apps = newApps
+            notifyDataSetChanged()
+        }
+
+        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val icon: ImageView = view.findViewById(R.id.appIcon)
+            val name: TextView = view.findViewById(R.id.appName)
+            val badge: TextView = view.findViewById(R.id.badgeCount)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_app, parent, false)
+            view.layoutParams = RecyclerView.LayoutParams(
+                (120 * view.resources.displayMetrics.density).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            return Holder(view)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            bindAppCell(holder.icon, holder.name, holder.badge, holder.itemView, apps[position])
+        }
+
+        override fun getItemCount(): Int = apps.size
+    }
+
+    // ---------------- v0.2.0: drawer se in-app update ----------------
+
+    /** Drawer se update check: pehle GitHub releases, naya mile to
+     *  download dialog; nahi mile to "latest version" toast.
+     *  Download poora ho gaya ho to pehle install karwao. */
+    private fun checkUpdateFromDrawer() {
+        val pendingFile = UpdateChecker.pendingApkPath(this)?.let { java.io.File(it) }
+        if (pendingFile != null && pendingFile.exists()) {
+            showInstallPrompt(pendingFile)
+            return
+        }
+        Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+        Thread {
+            val info = UpdateChecker.checkGitHubRelease()
+                ?: UpdateChecker.checkForUpdate(
+                    TokenStore.getServer(this), TokenStore.getToken(this)
+                )
+            runOnUiThread {
+                if (info == null) {
+                    Toast.makeText(this, getString(R.string.update_check_failed), Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                if (!UpdateChecker.isUpdateAvailable(this, info)) {
+                    Toast.makeText(this, getString(R.string.update_no_update), Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                UpdateChecker.savePendingUpdate(this, info.versionName, info.apkUrl)
+                DialogHelper.builder(this)
+                    .setTitle(getString(R.string.update_available) + " " + info.versionName)
+                    .setMessage(
+                        if (info.changelog.isNotBlank()) info.changelog
+                        else getString(R.string.update_available_msg)
+                    )
+                    .setPositiveButton(getString(R.string.update_download)) { _, _ ->
+                        val id = UpdateChecker.downloadApk(this, info)
+                        UpdateChecker.saveDownloadId(this, id)
+                        Toast.makeText(this, getString(R.string.update_downloading), Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton(getString(R.string.update_later), null)
+                    .show()
+            }
+        }.start()
+    }
+
+    /** Install prompt: system install dialog aik tap mangta hai —
+     *  Play Store ke baghair zero-tap update nahi hota — lekin
+     *  uninstall nahi hota aur data mehfooz rehta hai. */
+    private fun showInstallPrompt(file: java.io.File) {
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.update_downloaded))
+            .setMessage(getString(R.string.update_install_msg))
+            .setPositiveButton(getString(R.string.update_install_now)) { _, _ ->
+                if (!UpdateChecker.canInstall(this)) {
+                    UpdateChecker.openInstallPermissionSettings(this)
+                    Toast.makeText(this, getString(R.string.update_need_permission), Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (UpdateChecker.installDownloadedApk(this, file)) {
+                    UpdateChecker.clearPendingApk(this)
+                } else {
+                    Toast.makeText(this, getString(R.string.update_install_failed), Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(getString(R.string.update_later), null)
+            .show()
+    }
+
+    /** Update notification par tap: download poora ho to install prompt. */
+    private fun maybePromptInstall() {
+        if (intent?.getBooleanExtra("update_install", false) != true) return
+        val file = UpdateChecker.pendingApkPath(this)?.let { java.io.File(it) }
+        if (file != null && file.exists()) showInstallPrompt(file)
     }
 
     private fun loadApps() {
@@ -579,8 +959,8 @@ class LauncherActivity : AppCompatActivity() {
             }.sortedBy { it.label.lowercase() }
             runOnUiThread {
                 allApps = apps
-                appAdapter.update(apps)
                 setupHomePages(apps)
+                loadRecommended(apps)
                 // Stage 3 Step 1: ring par pehli 12 apps.
                 binding.orbitalRing.setApps(apps)
             }
@@ -591,7 +971,7 @@ class LauncherActivity : AppCompatActivity() {
      *  Har page par cols x 3 apps (grid setting se), swipe se page
      *  badlo, neeche dots, page badalte waqt zoom+fade transition.
      *  "Quick apps" (sirf pehli 12) khatam — baqi apps bhi home par hain.
-     *  Drawer (neeche appList + search) wesa hi hai. */
+     *  A-Z list aur search ab AppDrawerActivity mein hai. */
     private fun setupHomePages(apps: List<AppInfo>) {
         // Step 2: category chip chuni ho to sirf us category ki apps.
         // Ring ko hamesha saari apps milti hain (loadApps mein setApps).
@@ -748,24 +1128,6 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadRecent() {
-        val pkgs = FolderStore.getRecent(this)
-        val pm = packageManager
-        val recent = pkgs.mapNotNull { pkg ->
-            try {
-                val info = pm.getApplicationInfo(pkg, 0)
-                AppInfo(
-                    pm.getApplicationLabel(info).toString(),
-                    pkg,
-                    pm.getApplicationIcon(info)
-                )
-            } catch (e: Exception) {
-                null
-            }
-        }
-        recentAdapter.update(recent)
-    }
-
     fun launchApp(app: AppInfo) {
         val intent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -776,7 +1138,8 @@ class LauncherActivity : AppCompatActivity() {
         // App khul gayi to us ka badge clear.
         NotificationStore.clearCount(app.packageName)
         FolderStore.recordRecent(this, app.packageName)
-        loadRecent()
+        // v0.2.0 home redesign: Recommended apps ke liye launch count.
+        FolderStore.recordLaunch(this, app.packageName)
     }
 
     private fun showAppActions(app: AppInfo) {
@@ -900,35 +1263,6 @@ class LauncherActivity : AppCompatActivity() {
 
     // ---------------- Folders ----------------
 
-    private fun setupFolders() {
-        binding.btnNewFolder.setOnClickListener { showNewFolderDialog() }
-    }
-
-    private fun loadFolders() {
-        binding.folderRow.removeAllViews()
-        val folders = FolderStore.getFolders(this)
-        for (folder in folders) {
-            val btn = Button(this).apply {
-                text = "${folder.name} (${folder.apps.size})"
-                FontHelper.applyTo(this)
-                setOnClickListener { showFolderContents(folder) }
-                setOnLongClickListener {
-                    DialogHelper.builder(this@LauncherActivity)
-                        .setTitle(getString(R.string.action_delete_folder))
-                        .setMessage(folder.name)
-                        .setPositiveButton("Delete karein") { _, _ ->
-                            FolderStore.deleteFolder(this@LauncherActivity, folder.name)
-                            loadFolders()
-                        }
-                        .setNegativeButton("Radd karein", null)
-                        .show()
-                    true
-                }
-            }
-            binding.folderRow.addView(btn)
-        }
-    }
-
     private fun showNewFolderDialog() {
         val input = EditText(this).apply { hint = getString(R.string.folder_name_hint) }
         DialogHelper.builder(this)
@@ -938,7 +1272,7 @@ class LauncherActivity : AppCompatActivity() {
                 val name = input.text.toString().trim()
                 if (name.isNotEmpty()) {
                     FolderStore.createFolder(this, name)
-                    loadFolders()
+                    refreshDrawerFolders()
                 }
             }
             .setNegativeButton("Radd karein", null)
@@ -956,7 +1290,7 @@ class LauncherActivity : AppCompatActivity() {
             .setTitle(getString(R.string.action_folder))
             .setItems(names) { _, which ->
                 FolderStore.addToFolder(this, names[which], app.packageName)
-                loadFolders()
+                refreshDrawerFolders()
                 Toast.makeText(this, "${app.label} folder me daal diya", Toast.LENGTH_SHORT).show()
             }
             .show()
@@ -984,7 +1318,7 @@ class LauncherActivity : AppCompatActivity() {
             }
             .setNeutralButton("Folder delete karein") { _, _ ->
                 FolderStore.deleteFolder(this, folder.name)
-                loadFolders()
+                refreshDrawerFolders()
             }
             .show()
     }
@@ -1068,80 +1402,6 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- Adapters ----------------
-
-    inner class AppAdapter(private var apps: List<AppInfo>) :
-        RecyclerView.Adapter<AppAdapter.Holder>() {
-
-        private var filtered: List<AppInfo> = apps
-
-        fun update(newApps: List<AppInfo>) {
-            apps = newApps
-            filtered = newApps
-            notifyDataSetChanged()
-        }
-
-        fun filter(query: String) {
-            filtered = if (query.isBlank()) apps
-            else apps.filter { it.label.lowercase().contains(query.lowercase()) }
-            notifyDataSetChanged()
-        }
-
-        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
-            val icon: ImageView = view.findViewById(R.id.appIcon)
-            val name: TextView = view.findViewById(R.id.appName)
-            val badge: TextView = view.findViewById(R.id.badgeCount)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_app, parent, false)
-            return Holder(view)
-        }
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val app = filtered[position]
-            bindAppCell(holder.icon, holder.name, holder.badge, holder.itemView, app)
-        }
-
-        override fun getItemCount(): Int = filtered.size
-    }
-
-    inner class RecentAdapter(private var apps: List<AppInfo>) :
-        RecyclerView.Adapter<RecentAdapter.Holder>() {
-
-        fun update(newApps: List<AppInfo>) {
-            apps = newApps
-            notifyDataSetChanged()
-        }
-
-        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
-            val icon: ImageView = view.findViewById(R.id.appIcon)
-            val name: TextView = view.findViewById(R.id.appName)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_app, parent, false)
-            view.layoutParams = RecyclerView.LayoutParams(
-                (120 * view.resources.displayMetrics.density).toInt(),
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            return Holder(view)
-        }
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val app = apps[position]
-            val sizePx = (48 * holder.itemView.resources.displayMetrics.density).toInt()
-            holder.icon.setImageDrawable(IconHelper.processIcon(holder.itemView.context, app.icon, sizePx))
-            holder.name.text = app.label
-            FontHelper.applyTo(holder.name)
-            holder.itemView.setOnClickListener { launchApp(app) }
-        }
-
-        override fun getItemCount(): Int = apps.size
-    }
-
     // ---------------- v0.1.7 launcher settings ----------------
 
     /** One-tap theme dialog (Step 2): aik tap mein icons, rang, font, wallpaper. */
@@ -1155,6 +1415,22 @@ class LauncherActivity : AppCompatActivity() {
             .setSingleChoiceItems(names, current) { dialog, which ->
                 ThemeEngine.applyTheme(this, ThemeEngine.THEMES[which].id)
                 Toast.makeText(this, R.string.theme_applied, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                recreate()
+            }
+            .show()
+    }
+
+    /** Font picker: Orbitron, Rajdhani, Exo 2, System. Royal theme mein
+     *  aik hi family (serif) lagti hai, baaki themes mein chuna hua font. */
+    private fun showFontDialog() {
+        val fonts = FontHelper.FONTS.map { it.second }.toTypedArray()
+        val current = FontHelper.FONTS.indexOfFirst { it.first == FontHelper.getFontId(this) }
+            .coerceAtLeast(0)
+        DialogHelper.builder(this)
+            .setTitle(getString(R.string.font_title))
+            .setSingleChoiceItems(fonts, current) { dialog, which ->
+                FontHelper.setFontId(this, FontHelper.FONTS[which].first)
                 dialog.dismiss()
                 recreate()
             }
@@ -1212,19 +1488,7 @@ class LauncherActivity : AppCompatActivity() {
                 }
                 .show()
         }
-        actionButton(getString(R.string.font_title)) {
-            val fonts = FontHelper.FONTS.map { it.second }.toTypedArray()
-            val current = FontHelper.FONTS.indexOfFirst { it.first == FontHelper.getFontId(this) }
-                .coerceAtLeast(0)
-            DialogHelper.builder(this)
-                .setTitle(getString(R.string.font_title))
-                .setSingleChoiceItems(fonts, current) { dialog, which ->
-                    FontHelper.setFontId(this, FontHelper.FONTS[which].first)
-                    dialog.dismiss()
-                    recreate()
-                }
-                .show()
-        }
+        actionButton(getString(R.string.font_title)) { showFontDialog() }
         actionButton(getString(R.string.grid_title)) {
             val cols = arrayOf(getString(R.string.grid_4), getString(R.string.grid_5))
             val current = if (LauncherPrefs.getGridCols(this) == 5) 1 else 0
