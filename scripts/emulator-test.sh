@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.50 (v2.49 content + Vision v0.2.0 Step 5: polish + floating eye + onboarding, steps 131-133; v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.51 (v2.50 content + Vision v0.2.0 fix round 3: log_wait poll + update-dialog dismiss + hook serialize; v2.50 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,22 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.51 changes (Vision v0.2.0 fix round 3 — harness + app + workflow):
+# - log_wait helper naya: fixed sleep ki jagah marker poll-until-timeout
+#   (ML Kit analyse worst-case ~110s leta hai, is liye steps 119-133
+#   mein frame/photo/ocr/scene/pointask/memorysave/onlineask/overlaytest/
+#   onboard-test par 120-180s poll; mile to foran wapas).
+# - dismiss_update_dialog helper naya: Play Store "Update your app"
+#   dialog nazar aaye to "Not now"/"Later" par tap karo (step 123,
+#   round 2 mein dialog ne Vision screen dhak li thi); har Vision
+#   screen shot se pehle chalao.
+# - App fix (TestHookReceiver): vision hooks aik hi thread par
+#   serialize (visionExecutor) + har hook par foran ack marker
+#   ("vision hook ack action=X") — round 2 ki 2-min hook silence
+#   ki wajah concurrent threads + memory pressure thi.
+# - Workflow fix (emulator-test.yml): shots branch artifacts/v0.2.0-shots.
+# - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
 #
 # v2.50 changes (Vision v0.2.0 Step 5 — polish + floating eye + onboarding):
 # - Steps 131-133 naye: Vision ke items 103-105 + merged plan item 127.
@@ -1161,6 +1177,21 @@ dismiss_anr() {
     fi
   done
   echo "WARN: ANR still present after 3 tries"
+}
+
+dismiss_update_dialog() {
+  # Play Store ka "Update your app" full-screen dialog Vision
+  # screen dhak sakta hai (step 123, round 2: scene screen check
+  # fail hua tha, app ki wajah se nahi). Nazar aaye to "Not now"
+  # ya "Later" par tap karo; na mile to kuch nahi karo.
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 0
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 0
+  if ! grep -qi "Update your app" /tmp/dump.xml 2>/dev/null; then
+    return 0
+  fi
+  echo "UPDATE-DIALOG: Play Store update dialog mila, dismiss kar raha hoon"
+  tap_contains_text "Not now" || tap_contains_text "Later" || adb shell input keyevent 4
+  sleep 1
 }
 
 grant_all() {
@@ -2117,6 +2148,30 @@ log_has() {
     echo "LOG-MISSING: $2 ($1)"
     return 1
   fi
+}
+
+log_wait() {
+  # $1 = logcat pattern (fixed string), $2 = timeout seconds,
+  # $3 = label. ML Kit analyse worst-case ~110s leta hai (3 tries
+  # x 10s await + 10s waits), is liye fixed sleep ki jagah marker
+  # ka poll: har 5s logcat check karo, mile to foran wapas, warna
+  # timeout tak. LOG-HAS / LOG-MISSING wahi format hai jo log_has
+  # ka hai, taake checker ko grep karna wesa hi rahe.
+  local pattern="$1" timeout_s="$2" label="$3" waited=0
+  while [ "$waited" -lt "$timeout_s" ]; do
+    if adb logcat -d 2>/dev/null | grep -F -q "$pattern"; then
+      echo "LOG-HAS: $label ($pattern)"
+      return 0
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  if adb logcat -d 2>/dev/null | grep -F -q "$pattern"; then
+    echo "LOG-HAS: $label ($pattern)"
+    return 0
+  fi
+  echo "LOG-MISSING: $label ($pattern)"
+  return 1
 }
 
 tap_contains_text() {
@@ -5371,6 +5426,7 @@ fi
 hook_broadcast "--es cmd vision --es action open"
 sleep 4
 dismiss_anr
+dismiss_update_dialog
 shot 119-vision
 dump_ui 119-vision
 if grep -qi "Vision" "$SHOTS/119-vision.xml" && grep -qi "Dekho" "$SHOTS/119-vision.xml"; then
@@ -5379,9 +5435,8 @@ else
   echo "VISION-SCREEN-FAIL: Vision screen par hisse nahi dikhe"
 fi
 hook_broadcast "--es cmd vision --es action frame"
-sleep 35
 dismiss_anr
-if log_has "vision frame ok" "aik frame analyse hua"; then
+if log_wait "vision frame ok" 150 "aik frame analyse hua"; then
   echo "VISION-FRAME-OK: frame analyse hua, objects/faces/text mile (119)"
   if log_has "text=RAEES 123" "OCR ne RAEES 123 parha"; then
     echo "VISION-OCR-OK: synthetic bitmap par OCR chala (119)"
@@ -5414,25 +5469,22 @@ else
   echo "VISION-TESTPHOTO-FAIL: test photo save ka marker nahi mila"
 fi
 hook_broadcast "--es cmd vision --es action photo --es kind downloaded"
-sleep 35
 dismiss_anr
-if log_has "vision photo ok source=downloaded" "downloaded photo analyse hui"; then
+if log_wait "vision photo ok source=downloaded" 150 "downloaded photo analyse hui"; then
   echo "VISION-PHOTO-OK: downloaded photo analyse hui (120)"
 else
   echo "VISION-PHOTO-FAIL: downloaded photo ka marker nahi mila"
 fi
 hook_broadcast "--es cmd vision --es action photo --es kind gallery"
-sleep 12
 dismiss_anr
-if log_has "vision photo ok source=gallery" "gallery photo analyse hui"; then
+if log_wait "vision photo ok source=gallery" 150 "gallery photo analyse hui"; then
   echo "VISION-PHOTO-GALLERY-OK: gallery photo analyse hui (120)"
 else
   echo "VISION-PHOTO-GALLERY-FAIL: gallery photo ka marker nahi mila"
 fi
 hook_broadcast "--es cmd vision --es action photo --es kind shared"
-sleep 12
 dismiss_anr
-if log_has "vision photo ok source=shared" "shared photo analyse hui"; then
+if log_wait "vision photo ok source=shared" 150 "shared photo analyse hui"; then
   echo "VISION-PHOTO-SHARED-OK: shared photo analyse hui (120)"
 else
   echo "VISION-PHOTO-SHARED-FAIL: shared photo ka marker nahi mila"
@@ -5448,9 +5500,8 @@ fi
 # Video: pehle file ke baghair (frame pipeline ka saboot), phir asal
 # video file (screenrecord 3s) se.
 hook_broadcast "--es cmd vision --es action video"
-sleep 12
 dismiss_anr
-if log_has "vision video frame ok" "video frame pipeline chala"; then
+if log_wait "vision video frame ok" 150 "video frame pipeline chala"; then
   echo "VISION-VIDEO-FRAME-OK: video frame pipeline chala (120)"
 else
   echo "VISION-VIDEO-FRAME-FAIL: video frame ka marker nahi mila"
@@ -5460,9 +5511,8 @@ sleep 5
 dismiss_anr
 if adb shell test -f /sdcard/Download/vision-test.mp4; then
   hook_broadcast "--es cmd vision --es action video --es path /sdcard/Download/vision-test.mp4"
-  sleep 12
   dismiss_anr
-  if log_has "vision video ok path=/sdcard/Download/vision-test.mp4" "asal video file ke frames analyse hue"; then
+  if log_wait "vision video ok path=/sdcard/Download/vision-test.mp4" 150 "asal video file ke frames analyse hue"; then
     echo "VISION-VIDEO-OK: asal video file ke frames analyse hue (120)"
   else
     echo "VISION-VIDEO-FAIL: video ka marker nahi mila"
@@ -5533,9 +5583,8 @@ echo "== 122 Vision OCR parhna + sunana + save (Vision Step 2, item 94) =="
 # fail emulator limit hai, FAIL nahi). ocrsave history file mein
 # likhta hai, ocrhistory gin ta hai.
 hook_broadcast "--es cmd vision --es action ocr"
-sleep 35
 dismiss_anr
-if log_has "vision ocr ok textLen=9 text=RAEES 123" "OCR ne RAEES 123 parha"; then
+if log_wait "vision ocr ok textLen=9 text=RAEES 123" 150 "OCR ne RAEES 123 parha"; then
   echo "VISION-OCR-OK: OCR chala, RAEES 123 parha gaya (122)"
 else
   if log_has "vision ocr unavailable" "detection unavailable (emulator limit)"; then
@@ -5544,7 +5593,7 @@ else
     echo "VISION-OCR-FAIL: OCR ka marker nahi mila"
   fi
 fi
-if log_has "vision ocr speak ok" "OCR sunaya gaya"; then
+if log_wait "vision ocr speak ok" 30 "OCR sunaya gaya"; then
   echo "VISION-OCR-SPEAK-OK: OCR text sunaya gaya (122)"
 else
   if log_has "vision ocr speak failed" "bolna emulator par nahi chala (x86_64 Piper skip)"; then
@@ -5554,9 +5603,8 @@ else
   fi
 fi
 hook_broadcast "--es cmd vision --es action ocrsave"
-sleep 15
 dismiss_anr
-if log_has "vision ocr save ok" "OCR text history mein save hua"; then
+if log_wait "vision ocr save ok" 30 "OCR text history mein save hua"; then
   echo "VISION-OCR-SAVE-OK: OCR text save hua (122)"
 else
   echo "VISION-OCR-SAVE-FAIL: OCR save ka marker nahi mila"
@@ -5575,9 +5623,8 @@ echo "== 123 Vision scene samajhna (Vision Step 2, item 95) =="
 # bitmap par text hai, is liye scene line mein "Likha hai" aana
 # chahiye. Kuch na dikhe to notunderstood (guess nahi).
 hook_broadcast "--es cmd vision --es action scene"
-sleep 35
 dismiss_anr
-if log_has "vision scene ok" "scene line bani"; then
+if log_wait "vision scene ok" 150 "scene line bani"; then
   echo "VISION-SCENE-OK: scene line bani (123)"
   if log_has "Likha hai: RAEES 123" "scene mein OCR text aaya"; then
     echo "VISION-SCENE-TEXT-OK: scene line mein text aaya (123)"
@@ -5596,6 +5643,7 @@ fi
 hook_broadcast "--es cmd vision --es action open"
 sleep 4
 dismiss_anr
+dismiss_update_dialog
 shot 123-vision-scene
 dump_ui 123-vision-scene
 if grep -qi "Vision" "$SHOTS/123-vision-scene.xml"; then
@@ -5616,9 +5664,8 @@ echo "== 124 Vision Point and Ask (Vision Step 2, item 96) =="
 # "kya" sawal ka jawab notfound hona chahiye (guess nahi).
 # Model ab garam hai (steps 122-123), is liye 20s/15s kaafi hai.
 hook_broadcast "--es cmd vision --es action pointask --ei x 180 --ei y 250 --es question likha"
-sleep 20
 dismiss_anr
-if log_has "vision pointask ok" "Point and Ask ka jawab mila"; then
+if log_wait "vision pointask ok" 150 "Point and Ask ka jawab mila"; then
   echo "VISION-POINTASK-OK: Point and Ask chala (124)"
   if log_has "answer=Is par likha hai: RAEES 123" "likha sawal par OCR text jawab mein aaya"; then
     echo "VISION-POINTASK-TEXT-OK: likha sawal ka jawab text ke sath aaya (124)"
@@ -5631,9 +5678,8 @@ else
   fi
 fi
 hook_broadcast "--es cmd vision --es action pointask --ei x 10 --ei y 10 --es question kya"
-sleep 15
 dismiss_anr
-if log_has "vision pointask notfound" "khaali jagah par honest notfound"; then
+if log_wait "vision pointask notfound" 150 "khaali jagah par honest notfound"; then
   echo "VISION-POINTASK-NOTFOUND-OK: khaali jagah par guess nahi kiya (124)"
 else
   echo "VISION-POINTASK-NOTFOUND-FAIL: notfound ka marker nahi mila"
@@ -5753,9 +5799,8 @@ echo "== 127 Vision face privacy + rules (Vision Step 3, item 99) =="
 # (koi real face nahi, honest); faceprint delete; delete ke baad
 # verify par no templates. Face data sirf phone par, koi upload nahi.
 hook_broadcast "--es cmd vision --es action facerecognize"
-sleep 35
 dismiss_anr
-if log_has "face recognize faces=0" "synthetic photo mein koi face nahi (honest)"; then
+if log_wait "face recognize faces=0" 150 "synthetic photo mein koi face nahi (honest)"; then
   echo "VISION-FACE-RECOGNIZE-OK: recognize chala, 0 faces (127)"
 else
   if log_has "face recognize unavailable" "detection unavailable (emulator limit)"; then
@@ -5796,6 +5841,7 @@ fi
 hook_broadcast "--es cmd vision --es action open"
 sleep 4
 dismiss_anr
+dismiss_update_dialog
 shot 128-vision4
 dump_ui 128-vision4
 if grep -qi "Online: Band" "$SHOTS/128-vision4.xml"; then
@@ -5830,9 +5876,8 @@ hook_broadcast "--es cmd vision --es action online --ez on false"
 sleep 3
 dismiss_anr
 hook_broadcast "--es cmd vision --es action onlineask --es question 'Ye kya hai?'"
-sleep 15
 dismiss_anr
-if log_has "vision online not allowed" "ijazat band ho to ask mana hua"; then
+if log_wait "vision online not allowed" 30 "ijazat band ho to ask mana hua"; then
   echo "VISION-ONLINE-NOTALLOWED-OK: ijazat band par ask mana hua (129)"
 else
   echo "VISION-ONLINE-NOTALLOWED-FAIL: not allowed ka marker nahi mila"
@@ -5841,9 +5886,8 @@ hook_broadcast "--es cmd vision --es action online --ez on true"
 sleep 3
 dismiss_anr
 hook_broadcast "--es cmd vision --es action onlineask --es question 'Ye kya hai?'"
-sleep 60
 dismiss_anr
-if log_has "vision online server code=" "server ne code diya (honest fail)"; then
+if log_wait "vision online server code=" 180 "server ne code diya (honest fail)"; then
   echo "VISION-ONLINE-HONESTFAIL-OK: server code aaya, honest fail (129)"
 else
   if log_has "vision online ok" "server ne jawab diya"; then
@@ -5861,9 +5905,8 @@ echo "== 130 Vision Memory save + recall (Vision Step 4, item 102) =="
 # aaj ki recall mein mile, kal ki recall khaali ho (honest),
 # list mein count dikhe.
 hook_broadcast "--es cmd vision --es action memorysave"
-sleep 45
 dismiss_anr
-if log_has "vision memory saved id=" "memory save hui"; then
+if log_wait "vision memory saved id=" 180 "memory save hui"; then
   echo "VISION-MEMORY-SAVE-OK: memory save hui (130)"
 else
   echo "VISION-MEMORY-SAVE-FAIL: memory save ka marker nahi mila"
@@ -5936,6 +5979,7 @@ if log_has "vision eye opened" "eye tap par Vision khula"; then
 else
   echo "VISION-EYE-OPEN-FAIL: eye tap ka marker nahi mila"
 fi
+dismiss_update_dialog
 shot 131-vision-eye
 dump_ui 131-vision-eye
 if grep -qi "Vision" "$SHOTS/131-vision-eye.xml" && grep -qi "Dekho" "$SHOTS/131-vision-eye.xml"; then
@@ -5969,6 +6013,7 @@ dismiss_anr
 hook_broadcast "--es cmd vision --es action onboard"
 sleep 3
 dismiss_anr
+dismiss_update_dialog
 shot 132-vision-onboard
 dump_ui 132-vision-onboard
 if grep -qi "Vision shuru karo" "$SHOTS/132-vision-onboard.xml"; then
@@ -5999,9 +6044,8 @@ else
   echo "VISION-ONBOARD-TEST-SHOWN-FAIL: step 3 nahi dikhi"
 fi
 tap_text "PEHLA TEST" || echo "VISION-ONBOARD-TAP: PEHLA TEST nahi mila"
-sleep 40
 dismiss_anr
-if log_has "vision onboarding test ok=" "pehla test chala"; then
+if log_wait "vision onboarding test ok=" 150 "pehla test chala"; then
   echo "VISION-ONBOARD-TEST-OK: pehla test chala (132)"
 else
   echo "VISION-ONBOARD-TEST-FAIL: pehle test ka marker nahi mila"
@@ -6009,6 +6053,7 @@ fi
 tap_text "SHURU KARO" || echo "VISION-ONBOARD-TAP: SHURU KARO nahi mila"
 sleep 3
 dismiss_anr
+dismiss_update_dialog
 shot 132-vision-onboard-done
 dump_ui 132-vision-onboard-done
 if grep -qi "Vision" "$SHOTS/132-vision-onboard-done.xml" && grep -qi "Dekho" "$SHOTS/132-vision-onboard-done.xml"; then
@@ -6031,6 +6076,7 @@ echo "== 133 Vision overlay + design polish + GUI audit (Vision Step 5, items 10
 hook_broadcast "--es cmd vision --es action open"
 sleep 4
 dismiss_anr
+dismiss_update_dialog
 shot 133-vision-overlay
 dump_ui 133-vision-overlay
 if grep -qi "Vision" "$SHOTS/133-vision-overlay.xml" && grep -qi "Dekho" "$SHOTS/133-vision-overlay.xml"; then
@@ -6048,15 +6094,14 @@ dismiss_anr
 hook_broadcast "--es cmd vision --es action overlay"
 sleep 2
 dismiss_anr
-if log_has "vision overlay boxes=" "live overlay marker mila"; then
+if log_wait "vision overlay boxes=" 60 "live overlay marker mila"; then
   echo "VISION-OVERLAY-OK: live overlay state mili (133)"
 else
   echo "VISION-OVERLAY-FAIL: overlay marker nahi mila"
 fi
 hook_broadcast "--es cmd vision --es action overlaytest"
-sleep 35
 dismiss_anr
-if log_has "vision overlay test boxes=" "overlay test chala"; then
+if log_wait "vision overlay test boxes=" 150 "overlay test chala"; then
   echo "VISION-OVERLAY-TEST-OK: overlay scaling test chala (133)"
 else
   echo "VISION-OVERLAY-TEST-FAIL: overlay test ka marker nahi mila"
