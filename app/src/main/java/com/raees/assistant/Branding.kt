@@ -41,6 +41,14 @@ object Branding {
 
     fun applyTo(textView: TextView) {
         textView.text = brandText(textView.context)
+        // Royal theme: gold serif title (professional look), gold glow.
+        // Baaki themes: pehle jesa Orbitron brand.
+        if (RoyalTheme.isRoyal(textView.context)) {
+            textView.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textView.setTextColor(RoyalTheme.GOLD)
+            startGlow(textView, RoyalTheme.GOLD)
+            return
+        }
         // v0.1.7: brand text hamesha Orbitron (heading font).
         FontHelper.applyBrand(textView)
         startGlow(textView)
@@ -48,7 +56,7 @@ object Branding {
 
     private var glowAnimator: ValueAnimator? = null
 
-    private fun startGlow(textView: TextView) {
+    private fun startGlow(textView: TextView, glowColor: Int = Color.parseColor("#00E5FF")) {
         glowAnimator?.cancel()
         glowAnimator = ValueAnimator.ofFloat(8f, 26f).apply {
             duration = 1600L
@@ -57,7 +65,7 @@ object Branding {
             interpolator = LinearInterpolator()
             addUpdateListener {
                 val radius = it.animatedValue as Float
-                textView.setShadowLayer(radius, 0f, 0f, Color.parseColor("#00E5FF"))
+                textView.setShadowLayer(radius, 0f, 0f, glowColor)
                 textView.invalidate()
             }
             start()

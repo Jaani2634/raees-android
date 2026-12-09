@@ -22,6 +22,7 @@ object WallpaperStore {
 
     val OPTIONS = listOf(
         WallpaperOption("hud", "Raees HUD (default)", R.drawable.launcher_bg),
+        WallpaperOption("royal", "Royal Gold", R.drawable.wallpaper_royal),
         WallpaperOption("cyan", "Reactor Cyan", R.drawable.wallpaper_reactor_cyan),
         WallpaperOption("amber", "Amber Gold", R.drawable.wallpaper_amber),
         WallpaperOption("emerald", "Emerald Green", R.drawable.wallpaper_emerald),

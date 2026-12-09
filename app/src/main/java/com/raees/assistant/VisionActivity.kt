@@ -66,6 +66,8 @@ import java.util.concurrent.Executors
  * launcher/home button Step 5 polish mein.
  */
 class VisionActivity : AppCompatActivity() {
+    /** Royal-aware palette: Royal mein gold/black, warna Hybrid cyan/gold. */
+    private val palette get() = RoyalTheme.palette(this)
 
     private lateinit var previewView: PreviewView
     private lateinit var eyeView: VisionEyeView
@@ -115,7 +117,7 @@ class VisionActivity : AppCompatActivity() {
     private fun sectionLabel(label: String): TextView {
         val view = TextView(this).apply {
             text = label
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
         }
@@ -142,7 +144,7 @@ class VisionActivity : AppCompatActivity() {
         Log.d("RaeesVision", "vision screen khuli")
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(HybridTheme.BG)
+            setBackgroundColor(palette.bg)
         }
 
         previewView = PreviewView(this).apply {
@@ -189,7 +191,7 @@ class VisionActivity : AppCompatActivity() {
         topRow.addView(eyeView)
         val headingView = TextView(this).apply {
             text = getString(R.string.vision_title)
-            setTextColor(HybridTheme.GOLD)
+            setTextColor(palette.accent2)
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(12), dp(16), 0, 0)
@@ -214,7 +216,7 @@ class VisionActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         for (mode in VisionMode.values()) {
-            val modeButton = bigButton(mode.urduName, HybridTheme.CYAN) {
+            val modeButton = bigButton(mode.urduName, palette.accent) {
                 setMode(mode)
             }
             val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -256,7 +258,7 @@ class VisionActivity : AppCompatActivity() {
         onlineButton = bigButton(
             if (onlineOnAtStart) getString(R.string.vision4_online_on)
             else getString(R.string.vision4_online_off),
-            HybridTheme.CYAN
+            palette.accent
         ) {
             val nowOn = !VisionOnline.isOnlineAllowed(this)
             VisionOnline.setOnlineAllowed(this, nowOn)
@@ -275,7 +277,7 @@ class VisionActivity : AppCompatActivity() {
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         )
         onlineRow.addView(onlineButton)
-        val onlineAskButton = bigButton(getString(R.string.vision4_online_ask), HybridTheme.CYAN) {
+        val onlineAskButton = bigButton(getString(R.string.vision4_online_ask), palette.accent) {
             val frame = VisionPhoto.lastBitmap
             if (frame == null) {
                 resultView.text = getString(R.string.vision_no_frame)
@@ -323,7 +325,7 @@ class VisionActivity : AppCompatActivity() {
         }
         resultView = TextView(this).apply {
             text = getString(R.string.vision_running)
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 16f
         }
         FontHelper.applyTo(resultView)
@@ -333,7 +335,7 @@ class VisionActivity : AppCompatActivity() {
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val saveButton = bigButton(getString(R.string.vision_save), HybridTheme.CYAN) {
+        val saveButton = bigButton(getString(R.string.vision_save), palette.accent) {
             if (currentMode == VisionMode.PARHO) {
                 val ocrText = lastResult?.let { VisionOcr.readText(it) }.orEmpty()
                 if (ocrText.isBlank()) {

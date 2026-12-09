@@ -38,18 +38,30 @@ object HybridTheme {
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
     /**
+     * Aik panel banao: rang wali border, diya hua fill, gol kone.
+     * glassPanel/solidPanel aur RoyalTheme dono yahi istemal karte
+     * hain, taake panel ka code aik jagah rahe (duplicate nahi).
+     * Fill Royal theme mein garam hota hai, warna Hybrid wala.
+     */
+    fun panel(context: Context, borderColor: Int, fillHex: String): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 16f).toFloat()
+            setColor(Color.parseColor(fillHex))
+            setStroke(dp(context, 2f), borderColor)
+        }
+    }
+
+    /**
      * Sheeshe jesa panel: halka dark fill, rang wali border, gol kone.
      * Lock mockup ke notification cards aur chat mockup ke bubbles
      * isi pattern par hain (cyan ya gold border).
      */
-    fun glassPanel(context: Context, borderColor: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 16f).toFloat()
-            setColor(Color.parseColor("#CC0A1A26"))
-            setStroke(dp(context, 2f), borderColor)
-        }
-    }
+    fun glassPanel(context: Context, borderColor: Int): GradientDrawable =
+        panel(
+            context, borderColor,
+            if (RoyalTheme.isRoyal(context)) "#CC1A0F08" else "#CC0A1A26"
+        )
 
     /**
      * Opaque panel: glassPanel jesa, lekin poora solid fill. Overlay
@@ -57,14 +69,11 @@ object HybridTheme {
      * text jhalakna nahi chahiye (Step 3 check run #113: call overlay
      * ke peeche home strip ka TIME/DATE/WEATHER dikh raha tha).
      */
-    fun solidPanel(context: Context, borderColor: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 16f).toFloat()
-            setColor(Color.parseColor("#FF0A1A26"))
-            setStroke(dp(context, 2f), borderColor)
-        }
-    }
+    fun solidPanel(context: Context, borderColor: Int): GradientDrawable =
+        panel(
+            context, borderColor,
+            if (RoyalTheme.isRoyal(context)) "#FF1A0F08" else "#FF0A1A26"
+        )
 
     /** User ka bubble: cyan border (chat mockup, daayein taraf). */
     fun userBubble(context: Context): GradientDrawable = glassPanel(context, CYAN)

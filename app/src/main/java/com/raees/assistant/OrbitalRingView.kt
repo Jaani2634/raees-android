@@ -40,6 +40,37 @@ class OrbitalRingView @JvmOverloads constructor(
     var onAppTap: ((LauncherActivity.AppInfo) -> Unit)? = null
 
     /**
+     * Royal feature ring (v0.2.0): ring par apps ki jagah 8 feature
+     * buttons (Chat, Tools, Vision, Media, Code, Memory, Search,
+     * Tasks) — Royal mockup jesa. Sirf Royal theme mein chalta hai;
+     * baaki themes mein pehle jesa app ring rehta hai. Feature ka
+     * kaam LauncherActivity mein hota hai (onFeatureTap), yahan sirf
+     * draw + hit test hai — koi logic change nahi.
+     */
+    data class FeatureItem(val id: String, val label: String, val iconRes: Int)
+
+    var onFeatureTap: ((FeatureItem) -> Unit)? = null
+
+    private var features: List<FeatureItem> = emptyList()
+    private var featureDrawables: Map<String, Drawable> = emptyMap()
+
+    /** Ring par features dikhao (Royal). Apps wese hi set rehte hain. */
+    var useFeatures: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    fun setFeatures(items: List<FeatureItem>) {
+        features = items
+        featureDrawables = items.mapNotNull { item ->
+            val d = androidx.core.content.ContextCompat.getDrawable(context, item.iconRes)
+            if (d != null) item.id to d else null
+        }.toMap()
+        invalidate()
+    }
+
+    /**
      * Step 2 (v0.1.9): true ho to beech wala canvas core NAHI banta,
      * us ki jagah peeche ReactorCoreView (3D shader) dikhta hai.
      * Ring, drag, core tap aur app tap wese hi rehte hain.
@@ -162,13 +193,21 @@ class OrbitalRingView @JvmOverloads constructor(
             )
         }
 
-        if (apps.isEmpty()) return
+        if (apps.isEmpty() && !useFeatures) return
 
         // Ring ka halka rasta dikhao.
         val ringR = half * 0.86f
         ringPaint.color = accent
         ringPaint.alpha = 50
         canvas.drawCircle(cx, cy, ringR, ringPaint)
+
+        // Royal feature ring: gold circle + gold icon + gold label.
+        // Ring dheere ghoomta hai (spinAngle, pehle jesa) — halki slow
+        // rotation, Royal animation ka hissa.
+        if (useFeatures && features.isNotEmpty()) {
+            drawFeatures(canvas, cx, cy, ringR)
+            return
+        }
 
         // Apps ring par: har app ka icon aur naam.
         val iconPx = (56 * resources.displayMetrics.density).toInt()
@@ -186,6 +225,52 @@ class OrbitalRingView @JvmOverloads constructor(
             spots.add(Triple(x, y, apps[i]))
         }
         iconSpots = spots
+    }
+
+    /** Hit test ke liye feature button ki jagah (x, y, feature). */
+    private var featureSpots: List<Triple<Float, Float, FeatureItem>> = emptyList()
+
+    private val featureLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = RoyalTheme.TEXT
+        textAlign = Paint.Align.CENTER
+        textSize = 11f * resources.displayMetrics.density
+    }
+    private val featureFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = RoyalTheme.PANEL_GLASS
+    }
+    private val featureRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * resources.displayMetrics.density
+        color = RoyalTheme.GOLD
+    }
+
+    /** Royal feature buttons draw karo: gold ring, icon, label. */
+    private fun drawFeatures(canvas: Canvas, cx: Float, cy: Float, ringR: Float) {
+        val iconPx = (56 * resources.displayMetrics.density).toInt()
+        val halfIcon = iconPx / 2f
+        val innerPx = (28 * resources.displayMetrics.density).toInt()
+        val halfInner = innerPx / 2f
+        val spots = mutableListOf<Triple<Float, Float, FeatureItem>>()
+        val step = 360f / features.size
+        for (i in features.indices) {
+            val angle = Math.toRadians((baseAngle + spinAngle + i * step).toDouble())
+            val x = cx + cos(angle).toFloat() * ringR
+            val y = cy + sin(angle).toFloat() * ringR
+            canvas.drawCircle(x, y, halfIcon, featureFillPaint)
+            canvas.drawCircle(x, y, halfIcon, featureRingPaint)
+            val drawable = featureDrawables[features[i].id]
+            drawable?.let {
+                it.setBounds(
+                    (x - halfInner).toInt(), (y - halfInner).toInt(),
+                    (x + halfInner).toInt(), (y + halfInner).toInt()
+                )
+                it.draw(canvas)
+            }
+            canvas.drawText(features[i].label, x, y + halfIcon + featureLabelPaint.textSize + 4f, featureLabelPaint)
+            spots.add(Triple(x, y, features[i]))
+        }
+        featureSpots = spots
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -249,6 +334,22 @@ class OrbitalRingView @JvmOverloads constructor(
                 bestDist = d
                 best = app
             }
+        }
+        // Royal feature ring: feature button tap par us ka kaam.
+        if (useFeatures) {
+            var bestFeature: FeatureItem? = null
+            var bestFeatureDist = Float.MAX_VALUE
+            for ((fx, fy, feature) in featureSpots) {
+                val d = kotlin.math.hypot(x - fx, y - fy)
+                if (d < bestFeatureDist) {
+                    bestFeatureDist = d
+                    bestFeature = feature
+                }
+            }
+            if (bestFeature != null && bestFeatureDist <= iconPx * 0.9f) {
+                onFeatureTap?.invoke(bestFeature)
+            }
+            return
         }
         if (best != null && bestDist <= iconPx * 0.9f) {
             onAppTap?.invoke(best)

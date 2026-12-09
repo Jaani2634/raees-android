@@ -39,6 +39,7 @@ uniform float u_time;
 uniform vec3 u_gold;
 uniform vec3 u_cyan;
 uniform vec3 u_red;
+uniform vec3 u_bg;
 uniform float u_pulse;
 uniform float u_listen;
 
@@ -79,7 +80,7 @@ void main() {
     vec2 uv = (gl_FragCoord.xy * 2.0 - u_res) / u_res.y;
     vec3 ro = vec3(0.0, 0.0, 3.4);
     vec3 rd = normalize(vec3(uv, -1.6));
-    vec3 bg = vec3(0.008, 0.031, 0.059);
+    vec3 bg = u_bg;
     float t = 0.0;
     float hit = -1.0;
     for (int i = 0; i < 48; i++) {
@@ -137,7 +138,7 @@ void main() {
 
     /** Uniforms ke naam, renderer aur port test dono yahi parhte hain. */
     val UNIFORMS = listOf(
-        "u_res", "u_time", "u_gold", "u_cyan", "u_red", "u_pulse", "u_listen"
+        "u_res", "u_time", "u_gold", "u_cyan", "u_red", "u_bg", "u_pulse", "u_listen"
     )
 
     /**

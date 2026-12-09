@@ -129,22 +129,37 @@ class ReactorCoreEgl {
         }
     }
 
-    /** Aik frame draw karo. timeSec seconds mein, accentRgb 0..1 float array. */
-    fun draw(timeSec: Float, width: Int, height: Int, accentRgb: FloatArray, listening: Boolean): Boolean {
+    /** Aik frame draw karo. timeSec seconds mein, accentRgb 0..1 float array.
+     *  Royal ho to plasma core bhi gold hota hai (u_cyan = accent) aur
+     *  background garam kaala hota hai; warna pehle jesa cyan core. */
+    fun draw(
+        timeSec: Float, width: Int, height: Int, accentRgb: FloatArray,
+        listening: Boolean, royal: Boolean = false
+    ): Boolean {
         val disp = display
         val surf = eglSurface
         if (!isReady || disp == null || surf == null || program == 0) return false
         if (width <= 0 || height <= 0) return false
         try {
             GLES20.glViewport(0, 0, width, height)
-            GLES20.glClearColor(0.008f, 0.031f, 0.059f, 1.0f)
+            if (royal) {
+                GLES20.glClearColor(0.043f, 0.020f, 0.020f, 1.0f)
+            } else {
+                GLES20.glClearColor(0.008f, 0.031f, 0.059f, 1.0f)
+            }
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             GLES20.glUseProgram(program)
             val pulse = 0.5f + 0.5f * kotlin.math.sin(timeSec * 1.2f)
             setFloat2("u_res", width.toFloat(), height.toFloat())
             setFloat1("u_time", timeSec)
             setFloat3("u_gold", accentRgb.getOrElse(0) { 0.831f }, accentRgb.getOrElse(1) { 0.686f }, accentRgb.getOrElse(2) { 0.216f })
-            setFloat3("u_cyan", 0.0f, 0.898f, 1.0f)
+            if (royal) {
+                setFloat3("u_cyan", accentRgb.getOrElse(0) { 0.831f }, accentRgb.getOrElse(1) { 0.686f }, accentRgb.getOrElse(2) { 0.216f })
+                setFloat3("u_bg", 0.043f, 0.020f, 0.020f)
+            } else {
+                setFloat3("u_cyan", 0.0f, 0.898f, 1.0f)
+                setFloat3("u_bg", 0.008f, 0.031f, 0.059f)
+            }
             setFloat3("u_red", 1.0f, 0.271f, 0.227f)
             setFloat1("u_pulse", pulse)
             setFloat1("u_listen", if (listening) 1.0f else 0.0f)

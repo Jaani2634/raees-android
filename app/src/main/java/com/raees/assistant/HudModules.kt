@@ -154,7 +154,10 @@ object HudModules {
             val col = index % 3
             val cardView = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = HybridTheme.glassPanel(context, HybridTheme.CYAN)
+                background = HybridTheme.glassPanel(
+                    context,
+                    if (RoyalTheme.isRoyal(context)) RoyalTheme.GOLD else HybridTheme.CYAN
+                )
                 setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
                 isClickable = true
                 isFocusable = true

@@ -37,6 +37,8 @@ import androidx.core.content.ContextCompat
  * Koi naya layout XML nahi, UI code se banta hai.
  */
 class AppDrawerActivity : AppCompatActivity() {
+    /** Royal-aware palette: Royal mein gold/black, warna Hybrid cyan/gold. */
+    private val palette get() = RoyalTheme.palette(this)
 
     private lateinit var searchBox: EditText
     private lateinit var appScroll: ScrollView
@@ -58,7 +60,7 @@ class AppDrawerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(HybridTheme.BG)
+            setBackgroundColor(palette.bg)
         }
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,10 +79,10 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         searchBox = EditText(this).apply {
             hint = getString(R.string.search_pill_hint)
-            setTextColor(HybridTheme.TEXT)
-            setHintTextColor(HybridTheme.TEXT_DIM)
+            setTextColor(palette.text)
+            setHintTextColor(palette.textDim)
             textSize = 16f
-            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.CYAN)
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, palette.accent)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         FontHelper.applyTo(searchBox)
@@ -95,10 +97,10 @@ class AppDrawerActivity : AppCompatActivity() {
         })
         val micBtn = Button(this).apply {
             text = "Mic"
-            setTextColor(HybridTheme.GOLD)
+            setTextColor(palette.accent2)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.GOLD)
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, palette.accent2)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { startVoiceSearch() }
         }
@@ -113,7 +115,7 @@ class AppDrawerActivity : AppCompatActivity() {
 
         contactHeader = TextView(this).apply {
             text = getString(R.string.drawer_contacts)
-            setTextColor(HybridTheme.GOLD)
+            setTextColor(palette.accent2)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(4))
@@ -146,7 +148,7 @@ class AppDrawerActivity : AppCompatActivity() {
     private fun buildSettingsRows(main: LinearLayout) {
         val header = TextView(this).apply {
             text = getString(R.string.drawer_settings)
-            setTextColor(HybridTheme.GOLD)
+            setTextColor(palette.accent2)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(4))
@@ -156,9 +158,9 @@ class AppDrawerActivity : AppCompatActivity() {
 
         themeRow = TextView(this).apply {
             text = themeRowText()
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 16f
-            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.GOLD)
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, palette.accent2)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { showThemePicker() }
         }
@@ -167,9 +169,9 @@ class AppDrawerActivity : AppCompatActivity() {
 
         themedRow = TextView(this).apply {
             text = themedRowText()
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 16f
-            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.GOLD)
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, palette.accent2)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener {
                 WidgetPolish.setThemedIconsOn(
@@ -189,9 +191,9 @@ class AppDrawerActivity : AppCompatActivity() {
         // floating eye button se kisi bhi screen se.
         val visionRow = TextView(this).apply {
             text = getString(R.string.vision5_drawer)
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 16f
-            background = HybridTheme.glassPanel(this@AppDrawerActivity, HybridTheme.CYAN)
+            background = HybridTheme.glassPanel(this@AppDrawerActivity, palette.accent)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener {
                 startActivity(Intent(this@AppDrawerActivity, VisionActivity::class.java))
@@ -268,7 +270,7 @@ class AppDrawerActivity : AppCompatActivity() {
         if (shown.isEmpty()) {
             val empty = TextView(this).apply {
                 text = getString(R.string.drawer_no_results)
-                setTextColor(HybridTheme.TEXT_DIM)
+                setTextColor(palette.textDim)
                 textSize = 16f
                 setPadding(0, dp(16), 0, 0)
             }
@@ -297,7 +299,7 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         val name = TextView(this).apply {
             text = WidgetPolish.displayLabel(this@AppDrawerActivity, app.packageName, app.label)
-            setTextColor(HybridTheme.TEXT)
+            setTextColor(palette.text)
             textSize = 16f
             setPadding(dp(12), 0, 0, 0)
             gravity = Gravity.CENTER_VERTICAL
@@ -319,6 +321,8 @@ class AppDrawerActivity : AppCompatActivity() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
         FolderStore.recordRecent(this, app.packageName)
+        // v0.2.0 home redesign: Recommended apps ke liye launch count.
+        FolderStore.recordLaunch(this, app.packageName)
         finish()
     }
 
@@ -331,7 +335,7 @@ class AppDrawerActivity : AppCompatActivity() {
         for (letter in letters) {
             val tv = TextView(this).apply {
                 text = letter
-                setTextColor(HybridTheme.CYAN)
+                setTextColor(palette.accent)
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, dp(2), 0, dp(2))
@@ -383,7 +387,7 @@ class AppDrawerActivity : AppCompatActivity() {
             contactHeader.visibility = View.VISIBLE
             val row = TextView(this).apply {
                 text = getString(R.string.drawer_contacts_permission)
-                setTextColor(HybridTheme.CYAN)
+                setTextColor(palette.accent)
                 textSize = 15f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnClickListener {
@@ -407,7 +411,7 @@ class AppDrawerActivity : AppCompatActivity() {
         for ((name, number) in results) {
             val row = TextView(this).apply {
                 text = "$name  •  $number"
-                setTextColor(HybridTheme.TEXT)
+                setTextColor(palette.text)
                 textSize = 15f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnClickListener { dial(number) }

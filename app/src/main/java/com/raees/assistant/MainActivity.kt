@@ -23,17 +23,12 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -46,17 +41,17 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.raees.assistant.databinding.ActivityMainBinding
+import okhttp3.Call
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Raees Assistant ki pehli screen: Jarvis HUD, voice, chat aur dashboard.
+ * Raees Assistant ki pehli screen: Jarvis HUD, voice aur chat.
  *
  * Android 10 se 15 tak kaam karta hai:
  * - Edge-to-edge: Android 15 par insets handle hote hain, purane par bhi safe.
- * - Predictive back: WebView khula ho to pehle wo band hota hai.
  * - Notification permission: Android 13+ par runtime me mangi jati hai.
  * - Storage permission: Android 13+ par READ_MEDIA_AUDIO, us se pehle
  *   READ_EXTERNAL_STORAGE. Music MediaStore se chalta hai (scoped storage).
@@ -67,13 +62,27 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var piperSpeaking = false
+    private var neuralSpeaking = false
+
+    /** Aik Awaaz lock (v0.2.0 follow-up): system TTS ka VoiceManager
+     * generation. Field is liye hai ke speakSystem() sync hai —
+     * tts.speak() fori wapas aata hai, awaz baad mein bajti hai. Local
+     * val hota to stopVoiceSession tak na pahunchta, aur speakSystem
+     * ke end par fori release lock ko bekar kar deta (TTS abhi bol
+     * raha hota, agla Piper acquire us ko rok na pata). */
+    private var systemTtsGen = 0L
+
+    /** Realtime Phase 1 (v0.2.0): chalu SSE stream, us ka TTS queue,
+     *  aur stream generation (purana stream cancel ho to us ke late
+     *  callback naye stream me dakhal na dein). */
+    private var activeStreamCall: Call? = null
+    private var streamingTts: StreamingSpeaker? = null
+    private var streamGeneration = 0
     private var speechRecognizer: SpeechRecognizer? = null
     private var vosk: VoskHelper? = null
     private var networkMonitor: NetworkMonitor? = null
     private var isOnline = false
     private var listening = false
-    private var webTriedFallback = false
-    private var webTokenInjected = false
     private lateinit var narrator: TaskNarrator
 
     /** Step 6 (v0.1.9): boot animation view, aik waqt mein aik hi. */
@@ -234,6 +243,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         // v7 branding: config se aati hai (naam + byline), hardcode nahi.
         Branding.applyTo(binding.brandText)
+        // Royal theme (v0.2.0): chat screen ka chrome gold + black.
+        applyRoyalChatStyling()
         syncBrandingFromServer()
         scheduleUpdateCheck()
 
@@ -271,6 +282,13 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 if (rows != null) {
                     VoiceRoute.groqConfiguredCached = rows.any { it.kind == "groq" && it.configured }
                     Log.d("RaeesVoiceRoute", "groq configured=${VoiceRoute.groqConfiguredCached}")
+                    // Realtime Phase 1: neural TTS key (Google Cloud
+                    // TTS ya ElevenLabs) hai ya nahi, taake bolne
+                    // se pehle pata ho ke neural awaz try karni
+                    // hai ya seedha Piper fallback lena hai.
+                    NeuralTtsEngine.setConfigured(
+                        rows.any { (it.kind == "google_tts" || it.kind == "elevenlabs") && it.configured }
+                    )
                 }
             }
         }
@@ -319,26 +337,30 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         // pehli dafa khulte hi, bina download ke.
         BundledPacks.prepareAllInBackground(this)
         safeRun("tts") { setupTts() }
-        safeRun("webview") { setupWebView() }
         setupButtons()
         // Step 6 (v0.1.9): HUD modules — 6 cards (Voice, Memory, Web,
         // Images, Email, Phone).
         safeRun("hudmodules") { HudModules.refresh(this, binding.hudModules) }
-        setupBackHandling()
         checkServerHealth()
 
         safeRun("monitor") {
+            // Smart Router (v0.2.0): network validated hona = server
+            // reachable hona nahi. Online aate hi fori "online" na
+            // dikhao — SmartRouter probe (health) se faisla hoga.
+            // Network toote to fori offline + probe cache saaf.
             networkMonitor = NetworkMonitor(this) { online ->
                 runOnUiThread {
-                    isOnline = online
-                    binding.serverText.text =
-                        if (online) getString(R.string.status_online) else getString(R.string.status_offline)
-                    binding.serverText.setTextColor(
-                        ContextCompat.getColor(
-                            this,
-                            if (online) R.color.jarvis_green else R.color.jarvis_amber
+                    if (!online) {
+                        SmartRouter.noteNetworkLost()
+                        isOnline = false
+                        binding.serverText.text = getString(R.string.status_offline)
+                        binding.serverText.setTextColor(
+                            ContextCompat.getColor(this, R.color.jarvis_amber)
                         )
-                    )
+                    } else {
+                        SmartRouter.noteNetworkAvailable()
+                        checkServerHealth()
+                    }
                 }
             }
             networkMonitor?.start()
@@ -457,15 +479,23 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         checkUpdateNow()
     }
 
-    /** Abhi version check karo, naya version ho to prompt dikhao. */
+    /** Abhi version check karo, naya version ho to prompt dikhao.
+     *  Pehle GitHub releases (koi token nahi chahiye), nahi mile to
+     *  server /api/version fallback. Download id save hoti hai, taake
+     *  download poora hone par install prompt aa sake. */
     private fun checkUpdateNow() {
-        val server = TokenStore.getServer(this)
-        val token = TokenStore.getToken(this)
-        if (server.isBlank() || token.isBlank()) return
         Thread {
-            val info = UpdateChecker.checkForUpdate(server, token) ?: return@Thread
+            val info = UpdateChecker.checkGitHubRelease()
+                ?: run {
+                    val server = TokenStore.getServer(this)
+                    val token = TokenStore.getToken(this)
+                    if (server.isBlank() || token.isBlank()) return@run null
+                    UpdateChecker.checkForUpdate(server, token)
+                }
+                ?: return@Thread
             UpdateChecker.markChecked(this)
             if (!UpdateChecker.isUpdateAvailable(this, info)) return@Thread
+            UpdateChecker.savePendingUpdate(this, info.versionName, info.apkUrl)
             runOnUiThread {
                 DialogHelper.builder(this)
                     .setTitle(getString(R.string.update_available) + " " + info.versionName)
@@ -474,7 +504,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                         else "A new version of Raees is available. Your data stays safe, no uninstall needed."
                     )
                     .setPositiveButton(getString(R.string.update_download)) { _, _ ->
-                        UpdateChecker.downloadApk(this, info)
+                        val id = UpdateChecker.downloadApk(this, info)
+                        UpdateChecker.saveDownloadId(this, id)
                         Toast.makeText(this, "Downloading update...", Toast.LENGTH_SHORT).show()
                     }
                     .setNegativeButton(getString(R.string.update_later), null)
@@ -674,51 +705,113 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
     /** Emotion ke hisab se TTS pitch/rate aur reactor color badalta hai.
      *  v0.1.7: Urdu/Roman Urdu ho to Piper offline voice (Fasih/Aegis)
-     *  pehle, English ho to system TTS. Piper na chale to system fallback. */
+     *  pehle, English ho to system TTS. Piper na chale to system fallback.
+     *  Realtime Phase 1: online ho aur neural key ho (ya abhi maloom
+     *  na ho) to pehle neural awaz (Google Cloud TTS, phir ElevenLabs,
+     *  server /api/tts se) try karo. Neural fail ho ya key na ho to
+     *  Piper offline fallback, phir bhi na chale to system TTS. */
     fun speakWithEmotion(text: String, emotion: EmotionEngine.Emotion) {
         binding.reactor.setEmotion(emotion)
         val choice = PiperTtsEngine.getVoiceChoice(this)
+        // Urdu (v0.2.0): isRomanUrdu() sirf dict coverage dekhta tha —
+        // dict gap wale Roman Urdu jumle English awaz mein bole jate
+        // the. isProbablyRomanUrdu() aam lafz bhi dekhta hai, aur
+        // toUrduScriptIfRoman() Urdu script ho to wese hi chhor deta hai.
+        // Neural/Piper call sites wese hi hain, sirf input badla hai.
         if (choice != PiperTtsEngine.VOICE_SYSTEM &&
-            (Transliteration.hasUrduScript(text) || Transliteration.isRomanUrdu(this, text))
+            (Transliteration.hasUrduScript(text) || Transliteration.isProbablyRomanUrdu(this, text))
         ) {
             val voice = if (choice == PiperTtsEngine.VOICE_AEGIS) {
                 PiperTtsEngine.VOICE_AEGIS
             } else {
                 PiperTtsEngine.VOICE_FASIH
             }
-            val urduText = if (Transliteration.hasUrduScript(text)) {
-                text
-            } else {
-                Transliteration.romanToUrdu(this, text)
+            val urduText = Transliteration.toUrduScriptIfRoman(this, text)
+            if (isOnline && NeuralTtsEngine.mayBeConfigured()) {
+                neuralSpeaking = true
+                NeuralTtsEngine.speak(
+                    this, urduText, SettingsStore.getVoiceGender(this),
+                    onAmplitude = { level ->
+                        runOnUiThread { binding.waveform.setAmplitude(level) }
+                    },
+                    onStart = {
+                        runOnUiThread {
+                            binding.statusText.text = getString(R.string.status_speaking)
+                            binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                            binding.waveform.setActive(true)
+                        }
+                    },
+                    onDone = {
+                        neuralSpeaking = false
+                        runOnUiThread {
+                            binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                            binding.waveform.setActive(false)
+                        }
+                    },
+                    onError = { reason ->
+                        neuralSpeaking = false
+                        runOnUiThread {
+                            if (reason == NeuralTtsEngine.Reason.NO_KEY) {
+                                showNeuralKeyMissingOnce()
+                            }
+                            speakPiper(text, urduText, voice, emotion)
+                        }
+                    }
+                )
+                return
             }
-            piperSpeaking = true
-            PiperTtsEngine.speak(
-                this, urduText, voice,
-                onAmplitude = { level ->
-                    runOnUiThread { binding.waveform.setAmplitude(level) }
-                },
-                onStart = {
-                    runOnUiThread {
-                        binding.statusText.text = getString(R.string.status_speaking)
-                        binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
-                        binding.waveform.setActive(true)
-                    }
-                },
-                onDone = {
-                    piperSpeaking = false
-                    runOnUiThread {
-                        binding.reactor.setState(ReactorView.ReactorState.IDLE)
-                        binding.waveform.setActive(false)
-                    }
-                },
-                onError = {
-                    piperSpeaking = false
-                    runOnUiThread { speakSystem(text, emotion) }
-                }
-            )
+            speakPiper(text, urduText, voice, emotion)
             return
         }
         speakSystem(text, emotion)
+    }
+
+    /**
+     * Neural key nahi hai to aik dafa session mein Toast se batao ke
+     * neural awaz ke liye key chahiye aur Piper se bol raha hun.
+     * Har jawab par dobara nahi, warna har baat par Toast aayega
+     * (error loop jesi feeling). KeyStatus screen par hamesha
+     * status dikhta rehta hai.
+     */
+    private var neuralKeyMissingTold = false
+
+    private fun showNeuralKeyMissingOnce() {
+        if (neuralKeyMissingTold) return
+        neuralKeyMissingTold = true
+        Toast.makeText(
+            this,
+            "Neural awaz ke liye Google Cloud TTS ya ElevenLabs key nahi hai, Piper se bol raha hun",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    /** Piper offline rasta (Fasih/Aegis). Na chale to system TTS. */
+    private fun speakPiper(text: String, urduText: String, voice: String, emotion: EmotionEngine.Emotion) {
+        piperSpeaking = true
+        PiperTtsEngine.speak(
+            this, urduText, voice,
+            onAmplitude = { level ->
+                runOnUiThread { binding.waveform.setAmplitude(level) }
+            },
+            onStart = {
+                runOnUiThread {
+                    binding.statusText.text = getString(R.string.status_speaking)
+                    binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                    binding.waveform.setActive(true)
+                }
+            },
+            onDone = {
+                piperSpeaking = false
+                runOnUiThread {
+                    binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                    binding.waveform.setActive(false)
+                }
+            },
+            onError = {
+                piperSpeaking = false
+                runOnUiThread { speakSystem(text, emotion) }
+            }
+        )
     }
 
     /** Purana system TTS rasta (fallback + English). */
@@ -727,37 +820,20 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             Toast.makeText(this, R.string.err_tts, Toast.LENGTH_SHORT).show()
             return
         }
+        // Aik Awaaz lock (v0.2.0 follow-up): system TTS bhi lock le —
+        // acquire purani awaz (Piper/Neural) band karta hai, aur naya
+        // speakWithEmotion aaye to us ka acquire is TTS ko rokta hai.
+        // Guard ke baad is liye: tts tayyar na ho to lock lena purani
+        // awaz ko bekar mein maar deta, aur bolna kuch nahi.
+        systemTtsGen = VoiceManager.acquire("main-system") { try { tts?.stop() } catch (e: Exception) { } }
+        // Urdu (v0.2.0): Roman Urdu yahan bhi Urdu script mein badal
+        // kar bolo (ur-PK system voice ke liye) — seedha Roman Urdu
+        // English phonemes mein bolna hi asal shikayat thi. Pure
+        // English jumle toUrduScriptIfRoman() se wese hi rehte hain.
+        val speakText = Transliteration.toUrduScriptIfRoman(this, text)
         tts?.setPitch(emotion.pitch)
         tts?.setSpeechRate(emotion.rate)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "raees-${System.currentTimeMillis()}")
-    }
-
-    private fun setupWebView() {
-        binding.webDashboard.settings.javaScriptEnabled = true
-        binding.webDashboard.settings.domStorageEnabled = true
-        binding.webDashboard.settings.mixedContentMode =
-            android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-        binding.webDashboard.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                injectTokenIntoWeb()
-            }
-
-            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                if (!webTriedFallback && request?.isForMainFrame == true) {
-                    webTriedFallback = true
-                    binding.webDashboard.loadUrl(TokenStore.getServer(this@MainActivity))
-                }
-            }
-        }
-    }
-
-    private fun injectTokenIntoWeb() {
-        val token = TokenStore.getToken(this)
-        if (token.isBlank() || webTokenInjected) return
-        val safe = token.replace("\\", "\\\\").replace("'", "\\'")
-        binding.webDashboard.evaluateJavascript(
-            "localStorage.setItem('raeesToken', '$safe');"
-        ) { webTokenInjected = true }
+        tts?.speak(speakText, TextToSpeech.QUEUE_FLUSH, null, "raees-${System.currentTimeMillis()}")
     }
 
     private fun setupButtons() {
@@ -766,11 +842,6 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             requestMicAndListen()
         }
         binding.btnStop.setOnClickListener { stopVoiceSession() }
-        binding.btnDashboard.setOnClickListener { toggleDashboard() }
-        binding.btnCloseWeb.setOnClickListener { hideDashboard() }
-        binding.btnLauncher.setOnClickListener {
-            startActivity(Intent(this, LauncherActivity::class.java))
-        }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
         binding.btnDownloadModel.setOnClickListener { downloadOfflineModel() }
         // Step 5: type kar ke command bhejo, aur mood picker kholo.
@@ -790,35 +861,6 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             HapticHelper.tap(binding.reactor)
             requestMicAndListen()
         }
-    }
-
-    private fun setupBackHandling() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (binding.webWrap.visibility == View.VISIBLE) {
-                    hideDashboard()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-    }
-
-    private fun toggleDashboard() {
-        if (binding.webWrap.visibility == View.VISIBLE) {
-            hideDashboard()
-        } else {
-            binding.webWrap.visibility = View.VISIBLE
-            binding.hudRoot.visibility = View.GONE
-            webTriedFallback = false
-            binding.webDashboard.loadUrl(TokenStore.getServer(this))
-        }
-    }
-
-    private fun hideDashboard() {
-        binding.webWrap.visibility = View.GONE
-        binding.hudRoot.visibility = View.VISIBLE
     }
 
     /**
@@ -887,20 +929,22 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         binding.waveform.setActive(true)
         binding.statusText.text = getString(R.string.status_listening)
         // Step 7 (v0.1.9): aik saaf rasta, VoiceRoute.chooseRoute se.
-        // Offline pehle: Vosk model ho to usi se suno, slow data par Google
-        // STT ghalat sunta hai. Google sirf fallback hai, jab model na ho.
-        // Fix round 6: isVoskUsable() — x86_64 emulator par Vosk native
-        // load SIGILL se process maarta hai, is liye wahan Vosk rasta
+        // Realtime Phase 1: online ho aur Groq key ho to poori baat
+        // Groq Whisper se suno (Urdu STT ka default rasta). Vosk
+        // sirf offline simple commands ke liye raha. Fix round 6:
+        // isVoskUsable() — x86_64 emulator par Vosk native load
+        // SIGILL se process maarta hai, is liye wahan Vosk rasta
         // bilkul na lo; online ho to Google STT, offline ho to message.
-        // Asal phone (arm64) par rasta wese hi Vosk hai.
-        // Groq key ho to poori baat Whisper se (server /api/transcribe).
+        // Asal phone (arm64) par rasta wese hi Vosk hai (offline).
+        // Smart Router (v0.2.0): STT rasta bhi cached server
+        // reachability se — server unreachable ho to Whisper rasta na lo.
         val route = VoiceRoute.chooseRoute(
-            isOnline,
+            SmartRouter.effectiveOnline(isOnline),
             vosk?.isVoskUsable() == true,
             VoiceRoute.isGoogleAvailable(this),
             VoiceRoute.groqConfiguredCached
         )
-        Log.d("RaeesCoreTap", "startVoiceSession: route=$route modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline")
+        Log.d("RaeesCoreTap", "startVoiceSession: route=$route modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline smartOnline=${SmartRouter.effectiveOnline(isOnline)}")
         when (route) {
             VoiceRoute.Route.VOSK -> {
                 Log.d("RaeesCoreTap", "startVoiceSession: Vosk rasta")
@@ -923,7 +967,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     /** Groq Whisper se suno: record karo, server transcribe kare,
-     * text mile to wahi voice rasta chale jo mic/type se chalta hai. */
+     * text mile to wahi voice rasta chale jo mic/type se chalta hai.
+     * Interim: record karte waqt mic level waveform par dikhta hai
+     * (onLevel), taake sunte waqt screen zinda lage. Asal lafz
+     * Groq se aane par hi dikhte hain (record-then-send). */
     private fun startWhisperListening() {
         VoiceRoute.listenWhisperServer(this,
             onFinal = { text ->
@@ -939,6 +986,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     binding.waveform.setActive(false)
                     showStatus(msg, ReactorView.ReactorState.IDLE)
                 }
+            },
+            onLevel = { level ->
+                runOnUiThread { binding.waveform.setAmplitude(level) }
             })
     }
 
@@ -1027,14 +1077,274 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun stopVoiceSession() {
+        cancelActiveStream()
         listening = false
         try { speechRecognizer?.stopListening() } catch (e: Exception) { }
         vosk?.stopListening()
+        VoiceRoute.stopWhisper()
         tts?.stop()
+        // Aik Awaaz lock (v0.2.0 follow-up): system TTS ka lock chhoro.
+        // Release sirf tab clear karta hai jab yehi generation current
+        // ho, is liye purani generation naye owner ka lock nahi chherti.
+        VoiceManager.release(systemTtsGen)
+        systemTtsGen = 0L
         PiperTtsEngine.stop()
+        NeuralTtsEngine.stop()
         piperSpeaking = false
+        neuralSpeaking = false
         binding.waveform.setActive(false)
         showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+    }
+
+    /**
+     * Realtime Phase 1 (v0.2.0): streaming jawab ko jumla-dar-jumla
+     * bolna. Tokens aate hi buffer me jama hote hain; jumla mukammal
+     * (. ! ? ya ۔ ke baad space) hote hi wo chunk speakWithEmotion se
+     * bolna shuru ho jata hai — poora jawab aane ka intezar khatam.
+     * Chunks aik ke baad aik bolte hain, kabhi overlap nahi: agla chunk
+     * tabhi shuru hota hai jab pichla bolna band ho jaye (piperSpeaking
+     * / neuralSpeaking / tts.isSpeaking flags se check, 200ms poll).
+     * speakWithEmotion, speakPiper aur NeuralTtsEngine ka interface
+     * wese hi hai — queue sirf un ke public flags parhti hai, is liye
+     * neural TTS wale kaam se koi takrao nahi.
+     */
+    private inner class StreamingSpeaker {
+        private val pending = StringBuilder()
+        private val queue: ArrayDeque<String> = ArrayDeque()
+        private var chunkActive = false
+        private var stopped = false
+        private val pollHandler = Handler(Looper.getMainLooper())
+        private val pollRunnable = Runnable { checkChunkDone() }
+
+        /** Naya token aaya: buffer me joro, mukammal jumle nikalo. */
+        fun onToken(token: String) {
+            if (stopped) return
+            pending.append(token)
+            drainSentences()
+            speakNext()
+        }
+
+        /** Stream khatam: bacha hua text bhi queue me dalo. */
+        fun onStreamDone() {
+            if (stopped) return
+            val rest = pending.toString().trim()
+            pending.clear()
+            if (rest.isNotEmpty()) queue.addLast(rest)
+            speakNext()
+        }
+
+        fun stop() {
+            stopped = true
+            pollHandler.removeCallbacks(pollRunnable)
+            queue.clear()
+            pending.clear()
+            chunkActive = false
+            PiperTtsEngine.stop()
+            tts?.stop()
+        }
+
+        private fun drainSentences() {
+            val text = pending.toString()
+            var cut = -1
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                if ((c == '.' || c == '!' || c == '?' || c == '۔') &&
+                    (i + 1 >= text.length || text[i + 1].isWhitespace())
+                ) {
+                    cut = i + 1
+                    break
+                }
+                i++
+            }
+            // Lamba jumla (200 chars se zyada) boundary ke baghair bhi
+            // bol do, taake TTS kabhi poora jawab aane ka intezar na kare.
+            if (cut < 0 && text.length > 200) cut = text.length
+            if (cut > 0) {
+                val sentence = text.substring(0, cut).trim()
+                pending.delete(0, cut)
+                if (sentence.isNotEmpty()) queue.addLast(sentence)
+            }
+        }
+
+        private fun speakNext() {
+            if (stopped || chunkActive) return
+            val next = queue.removeFirstOrNull() ?: return
+            chunkActive = true
+            speakWithEmotion(next, EmotionEngine.detect(next))
+            // Bolna shuru hone me thora waqt lagta hai (Piper prepare,
+            // neural fetch); 500ms grace ke baad hi done check karo,
+            // warna pehle poll par hi "band hai" dekh kar agla chunk
+            // shuru ho jayega aur awazein overlap kar jayengi.
+            pollHandler.postDelayed(pollRunnable, 500)
+        }
+
+        private fun checkChunkDone() {
+            if (stopped) return
+            val busy = piperSpeaking || neuralSpeaking || (tts?.isSpeaking == true)
+            if (busy) {
+                pollHandler.postDelayed(pollRunnable, 200)
+                return
+            }
+            chunkActive = false
+            speakNext()
+        }
+    }
+
+    /** Chalu stream band karo: call cancel, TTS queue roko. */
+    private fun cancelActiveStream() {
+        streamGeneration++
+        try { activeStreamCall?.cancel() } catch (e: Exception) { }
+        activeStreamCall = null
+        streamingTts?.stop()
+        streamingTts = null
+    }
+
+    /**
+     * Realtime Phase 1 (v0.2.0): server se SSE stream me jawab lo.
+     * Pehla token aate hi chat bubble me lafz-dar-lafz dikhao aur
+     * jumla mukammal hote hi bolna shuru karo. "Soch raha hai"
+     * indicator request bhejte hi on hai (handleVoiceTextInner),
+     * pehle token par bubble banta hai. Stream na chale to purana
+     * single-shot voiceText rasta fallback hai.
+     */
+    private fun startStreamedVoiceReply(text: String) {
+        cancelActiveStream()
+        val myGeneration = streamGeneration
+        val speaker = StreamingSpeaker()
+        streamingTts = speaker
+        var bubbleView: TextView? = null
+        val fullText = StringBuilder()
+        var gotToken = false
+        var fallbackTried = false
+        val call = RaeesApi.streamChat(
+            TokenStore.getServer(this), TokenStore.getToken(this), text,
+            object : RaeesApi.StreamListener {
+                override fun onStarted() {
+                    // Server zinda hai, jawab ban raha hai — "soch raha
+                    // hai" indicator wese hi rehta hai.
+                }
+
+                override fun onToken(tokenText: String) {
+                    runOnUiThread {
+                        if (myGeneration != streamGeneration) return@runOnUiThread
+                        if (bubbleView == null) {
+                            bubbleView = addStreamingChatMessage()
+                            binding.statusText.text = getString(R.string.status_speaking)
+                        }
+                        fullText.append(tokenText)
+                        gotToken = true
+                        bubbleView?.text = fullText.toString()
+                        binding.chatList.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+                        speaker.onToken(tokenText)
+                    }
+                }
+
+                override fun onDone(reply: String, brain: String) {
+                    runOnUiThread {
+                        if (myGeneration != streamGeneration) return@runOnUiThread
+                        activeStreamCall = null
+                        val finalText = if (reply.isNotBlank()) reply else fullText.toString()
+                        if (finalText.isNotBlank()) {
+                            if (bubbleView == null) addChatMessage("RAEES", finalText)
+                            else bubbleView?.text = finalText
+                            MemoryRepository.saveChat(this@MainActivity, "RAEES", finalText, EmotionEngine.detect(finalText).tag)
+                            SessionManager.recordTurn(this@MainActivity, text, finalText)
+                        }
+                        speaker.onStreamDone()
+                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    }
+                }
+
+                override fun onError(e: Exception) {
+                    runOnUiThread {
+                        if (myGeneration != streamGeneration) return@runOnUiThread
+                        activeStreamCall = null
+                        if (!gotToken && !fallbackTried) {
+                            // Stream shuru hi nahi hua: purana rasta try karo.
+                            fallbackTried = true
+                            streamLegacyVoiceReply(text)
+                            return@runOnUiThread
+                        }
+                        // Aadha jawab aa chuka: jo hai wahi final karo.
+                        speaker.onStreamDone()
+                        if (fullText.isNotBlank()) {
+                            MemoryRepository.saveChat(this@MainActivity, "RAEES", fullText.toString(), EmotionEngine.detect(fullText.toString()).tag)
+                            SessionManager.recordTurn(this@MainActivity, text, fullText.toString())
+                        } else if (bubbleView == null) {
+                            // Smart Router (v0.2.0): stream se kuch bhi
+                            // na aaya aur legacy bhi guzar chuka — ab
+                            // offline brain se jawab do, err_server nahi.
+                            runOfflineBrainReply(text, onlineFailed = true)
+                        }
+                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                    }
+                }
+            }
+        )
+        activeStreamCall = call
+    }
+
+    /** Streaming se pehle wala single-shot rasta (fallback). */
+    private fun streamLegacyVoiceReply(text: String) {
+        RaeesApi.voiceText(TokenStore.getServer(this), TokenStore.getToken(this), text) { result ->
+            runOnUiThread {
+                result.onSuccess { reply ->
+                    addChatMessage("RAEES", reply)
+                    MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
+                    SessionManager.recordTurn(this, text, reply)
+                    speakWithEmotion(reply, EmotionEngine.detect(reply))
+                }.onFailure {
+                    // Smart Router (v0.2.0): online single-shot bhi fail
+                    // ho to raw/server error nahi — offline brain se
+                    // jawab do, Urdu notice ke sath. Yehi aik fallback
+                    // hai; err_server string yahan ab nahi dikhta.
+                    runOfflineBrainReply(text, onlineFailed = true)
+                }
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            }
+        }
+    }
+
+    /**
+     * Smart Router (v0.2.0): offline brain ka aik hi rasta.
+     * AgentLoop (tool-use + ReAct, andar LLM na ho to LiteBrain)
+     * token ke baghair bhi chalta hai. onlineFailed ho to jawab se
+     * pehle Urdu notice jor do — user ko pata chale ke server nahi
+     * mila, is liye offline dimagh bol raha hai. handleVoiceTextInner
+     * (NotACommand) aur stream/legacy fallback dono yahi bulate hain,
+     * taake offline jawab kabhi do jagah se na bane.
+     */
+    private fun runOfflineBrainReply(text: String, onlineFailed: Boolean = false) {
+        val history = run {
+            try {
+                RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        // isOnline asal value ke sath jata hai, taake free key-less
+        // tools (mosam Open-Meteo) online chalein.
+        AgentLoop.run(this, text, history, narrator, isOnline) { result ->
+            runOnUiThread {
+                val suffix = when {
+                    result.toolsUsed.isNotEmpty() -> " (tool: ${result.toolsUsed.joinToString(", ")})"
+                    result.fromLlm -> " (offline brain)"
+                    else -> " (lite mode)"
+                }
+                val spoken = if (onlineFailed) {
+                    "${SmartRouter.offlineNotice()} ${result.text}"
+                } else {
+                    result.text
+                }
+                val label = spoken + suffix
+                addChatMessage("RAEES", label)
+                MemoryRepository.saveChat(this, "RAEES", spoken, EmotionEngine.detect(spoken).tag)
+                SessionManager.recordTurn(this, text, spoken)
+                speakWithEmotion(spoken, EmotionEngine.detect(spoken))
+                showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            }
+        }
     }
 
     /** Aik suni hui baat ka jawab: pehle security gate, phir offline command, brain, server. */
@@ -1082,6 +1392,9 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     private fun handleVoiceTextInner(text: String) {
+        // Naya sawal: pichla stream ho to band karo, warna us ke token
+        // aur awaz naye jawab me ghus jayenge.
+        cancelActiveStream()
         addChatMessage("Aap", text)
         MemoryRepository.saveChat(this, "Aap", text, EmotionEngine.detect(text).tag)
         binding.heardText.text = getString(R.string.heard_you, text)
@@ -1250,54 +1563,26 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             }
             is OfflineCommands.Outcome.NotACommand -> {
-                // Fix round 2: token sirf server ko gate karta hai.
-                // Offline rasta (AgentLoop + LiteBrain + tools +
-                // guardrails + memory + rulebook) token ke baghair
-                // chalta hai, is liye online ho aur token na ho to bhi
-                // offline brain jawab de. Server (online LLM) sirf
-                // tab jab token maujood ho.
-                if (isOnline && TokenStore.hasToken(this)) {
-                    RaeesApi.voiceText(TokenStore.getServer(this), TokenStore.getToken(this), text) { result ->
-                        runOnUiThread {
-                            result.onSuccess { reply ->
-                                addChatMessage("RAEES", reply)
-                                MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
-                                SessionManager.recordTurn(this, text, reply)
-                                speakWithEmotion(reply, EmotionEngine.detect(reply))
-                            }.onFailure {
-                                val msg = getString(R.string.err_server)
-                                addChatMessage("RAEES", msg)
-                                speak(msg)
-                            }
-                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
-                        }
-                    }
-                    return
-                }
-                // Stage 2: pehle AgentLoop (tool-use + ReAct), us ke
-                // andar LLM na ho to LiteBrain. Offline smart brain.
-                // isOnline asal value ke sath jata hai, taake free
-                // key-less tools (mosam Open-Meteo) online chalein.
-                val history = run {
-                    try {
-                        RaeesDatabase.get(this).chatDao().recent(6).map { it.who to it.text }
-                    } catch (e: Exception) {
-                        emptyList()
-                    }
-                }
-                AgentLoop.run(this, text, history, narrator, isOnline) { result ->
+                // Smart Router (v0.2.0): yahan tak sirf Brain baat
+                // aati hai — local kaam IntentRouter pehle pakar chuka
+                // hai, is liye ye faisla kabhi local kaam ko online
+                // nahi bhejta. decideBrainPath pehle cached health
+                // dekhta hai, zaroorat ho to 3s probe karta hai, phir
+                // aik hi rasta chunta hai: ONLINE (server reachable +
+                // token) ya OFFLINE_BRAIN. Dono aik sath nahi, koi
+                // rasta khaali nahi. Online fail ho to stream/legacy
+                // se runOfflineBrainReply fallback hai (neeche dekho).
+                SmartRouter.decideBrainPath(this, isOnline) { decision ->
                     runOnUiThread {
-                        val suffix = when {
-                            result.toolsUsed.isNotEmpty() -> " (tool: ${result.toolsUsed.joinToString(", ")})"
-                            result.fromLlm -> " (offline brain)"
-                            else -> " (lite mode)"
+                        Log.d(
+                            "RaeesSmartRouter",
+                            "brain path=${decision.path} reason=${decision.reason} reachable=${decision.serverReachable}"
+                        )
+                        if (decision.path == SmartRouter.BrainPath.ONLINE) {
+                            startStreamedVoiceReply(text)
+                        } else {
+                            runOfflineBrainReply(text, onlineFailed = false)
                         }
-                        val label = result.text + suffix
-                        addChatMessage("RAEES", label)
-                        MemoryRepository.saveChat(this, "RAEES", result.text, EmotionEngine.detect(result.text).tag)
-                        SessionManager.recordTurn(this, text, result.text)
-                        speakWithEmotion(result.text, EmotionEngine.detect(result.text))
-                        showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
                     }
                 }
                 return
@@ -1952,58 +2237,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }.start()
     }
 
-    /** Online voice language: Google STT + Gemini ki language. */
-    private fun showVoiceLanguageDialog() {
-        val langs = VoiceLanguages.ONLINE_LANGUAGES
-        val names = langs.map { it.displayName }.toTypedArray()
-        val current = langs.indexOf(VoiceLanguages.getOnlineLanguage(this)).coerceAtLeast(0)
-        DialogHelper.builder(this)
-            .setTitle("Voice language (online)")
-            .setSingleChoiceItems(names, current) { dialog, which ->
-                VoiceLanguages.setOnlineLanguage(this, langs[which].tag)
-                Toast.makeText(this, "${langs[which].displayName} choose ho gayi", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-                recreate()
-            }
-            .show()
-    }
+    // Smart Router (v0.2.0): showVoiceLanguageDialog hata diya gaya hai —
+    // online language ab speech lang se auto hai (VoiceLanguages).
 
-    /** Offline Vosk model language: ek waqt me ek model. */
-    private fun showOfflineModelDialog() {
-        val models = VoiceLanguages.OFFLINE_MODELS
-        val names = models.map { "${it.displayName} (${it.sizeMb} MB)" }.toTypedArray()
-        val current = models.indexOf(VoiceLanguages.getOfflineModel(this)).coerceAtLeast(0)
-        DialogHelper.builder(this)
-            .setTitle("Offline model language")
-            .setMessage("Urdu, Punjabi aur Saraiki ka apna Vosk model nahi milta, is liye un ke liye Farsi model fallback hai. Saraiki ke liye Urdu fallback hai.")
-            .setSingleChoiceItems(names, current) { dialog, which ->
-                val chosen = models[which]
-                dialog.dismiss()
-                if (chosen.code == VoiceLanguages.getOfflineModel(this).code) {
-                    downloadModel()
-                    return@setSingleChoiceItems
-                }
-                showStatus("Offline model ${chosen.displayName} download ho raha hai", ReactorView.ReactorState.THINKING)
-                vosk?.switchOfflineLanguage(
-                    chosen.code,
-                    onProgress = { pct ->
-                        runOnUiThread { binding.statusText.text = "Offline model download $pct%" }
-                    },
-                    onDone = { ok ->
-                        runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                if (ok) "${chosen.displayName} model tayyar hai"
-                                else "Download nahi ho saka",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
-                        }
-                    }
-                )
-            }
-            .show()
-    }
+    // Smart Router (v0.2.0): showOfflineModelDialog hata diya gaya hai —
+    // offline model ab speech lang se auto hai (VoiceLanguages).
 
     private fun showSettingsDialog() {
         val tokenInput = EditText(this).apply {
@@ -2071,11 +2309,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             Toast.makeText(this, if (SettingsStore.isCarMode(this)) "Car mode on hai, bara text aur sirf voice" else "Car mode band hai", Toast.LENGTH_SHORT).show()
             recreate()
         }
-        actionButton(if (SettingsStore.isLiteMode(this)) "Lite mode: On (band karein)" else "Lite mode: Off (on karein)") {
-            SettingsStore.setLiteMode(this, !SettingsStore.isLiteMode(this))
-            Toast.makeText(this, if (SettingsStore.isLiteMode(this)) "Lite mode on hai, heavy kaam band" else "Lite mode band hai", Toast.LENGTH_SHORT).show()
-            recreate()
-        }
+        // Smart Router (v0.2.0, settings backend): Lite mode ka manual
+        // switch frontend se hata diya gaya hai — brain mode ab auto hai
+        // (Qwen model maujood ho to full, warna lite). SettingsStore
+        // lite setting ab UI se nahi badalti, sirf purani compat ke liye
+        // rakhi hai. Car mode, Call Agent waghera rozana ke controls
+        // wese hi rehte hain.
         // Step 9 (v0.1.9): Call Agent live switch. ON ho to allowlist
         // wali call par Raees khud jawab deta hai (pehli line mein
         // batata hai ke AI assistant bol raha hai); OFF ho to kuch
@@ -2147,15 +2386,11 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         actionButton(getString(R.string.btn_llm_download)) {
             downloadLlmModel()
         }
-        val liteButton = actionButton(
-            if (OfflineBrain.isLiteMode(this)) "Lite mode: ON (tap karke off karein)"
-            else getString(R.string.llm_lite)
-        ) {
-            val next = !OfflineBrain.isLiteMode(this)
-            OfflineBrain.setLiteMode(this, next)
-            Toast.makeText(this, if (next) "Lite mode on hai" else "Lite mode off hai", Toast.LENGTH_SHORT).show()
-        }
-        liteButton.text = if (OfflineBrain.isLiteMode(this)) "Lite mode: ON" else getString(R.string.llm_lite)
+        // Smart Router (v0.2.0, settings backend): OfflineBrain Lite
+        // mode ka dusra manual switch bhi hata diya gaya hai (pehle
+        // settings mein do alag Lite switches the — SettingsStore wala
+        // aur OfflineBrain wala — jo aik dusre se milte hi nahi the).
+        // Brain mode ab SmartRouter.useFullBrain() se auto hai.
         actionButton(getString(R.string.automation_title)) {
             showAutomationDialog()
         }
@@ -2177,11 +2412,13 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 Toast.LENGTH_SHORT
             ).show()
         }
-        actionButton("Voice language: ${VoiceLanguages.getOnlineLanguage(this).displayName}") {
-            showVoiceLanguageDialog()
-        }
-        actionButton("Offline model: ${VoiceLanguages.getOfflineModel(this).displayName}") {
-            showOfflineModelDialog()
+        // Smart Router (v0.2.0, settings backend): Voice language aur
+        // Offline model ke manual select bhi frontend se hata diye gaye
+        // hain — dono ab onboarding ki speech language se auto hain
+        // (VoiceLanguages.getOnlineLanguage/getOfflineModel). Ye button
+        // sirf maloomat dikhata hai, koi switch nahi hai.
+        actionButton("Smart Router: ${SmartRouter.brainMode(this)}") {
+            Toast.makeText(this, SmartRouter.describeAutoDecisions(this), Toast.LENGTH_LONG).show()
         }
         actionButton(
             if (VoiceprintEngine.isEnrolled(this)) "Awaz enrolled hai (dobara enroll karein)"
@@ -2217,7 +2454,6 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             .setPositiveButton("Save karein") { _, _ ->
                 TokenStore.saveToken(this, tokenInput.text.toString())
                 TokenStore.saveServer(this, serverInput.text.toString().trim())
-                webTokenInjected = false
                 Toast.makeText(this, R.string.token_saved, Toast.LENGTH_SHORT).show()
                 checkServerHealth()
             }
@@ -2264,7 +2500,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             Toast.makeText(this, "Phone me 1.4 GB khali jagah nahi hai", Toast.LENGTH_LONG).show()
             return
         }
-        // v0.1.7: full build me model APK me hai, copy karo, download nahi.
+        // Purana build: model APK me tha to asset se copy karo (naye
+        // build me asset nahi hota, neeche download rasta chalta hai).
         if (BundledPacks.assetExists(this, BundledPacks.BRAIN_ASSET)) {
             showStatus(getString(R.string.brain_bundled_copy), ReactorView.ReactorState.THINKING)
             OfflineBrain.ensureBundledModel(
@@ -2287,25 +2524,54 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             )
             return
         }
+        // v0.2.0 on-demand: PacksManager se resumable download (WiFi par,
+        // pause/resume). Model external packs dir me aata hai, OfflineBrain
+        // resolveModelFile use wahin se model uthata hai.
         showStatus(getString(R.string.llm_downloading), ReactorView.ReactorState.THINKING)
-        OfflineBrain.downloadModel(
-            this,
-            onProgress = { pct ->
-                runOnUiThread {
-                    binding.statusText.text = "${getString(R.string.llm_downloading)} $pct%"
-                }
-            },
-            onDone = { ok ->
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        if (ok) getString(R.string.llm_ready) else "Model download nahi ho saka, WiFi check karein",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+        val pack = PacksManager.PACKS.firstOrNull { it.id == "qwen-1.5b" }
+        if (pack == null || !PacksManager.download(this, pack, wifiOnly = true)) {
+            Toast.makeText(
+                this,
+                "Model download shuru nahi ho saka, WiFi, jagah aur RAM check karein",
+                Toast.LENGTH_LONG
+            ).show()
+            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            return
+        }
+        val pollHandler = Handler(Looper.getMainLooper())
+        val poll = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val st = PacksManager.downloadState("qwen-1.5b")
+                when (st.status) {
+                    PacksManager.DlStatus.DOWNLOADING, PacksManager.DlStatus.PAUSED -> {
+                        runOnUiThread {
+                            binding.statusText.text = "${getString(R.string.llm_downloading)} ${st.percent}%"
+                        }
+                        pollHandler.postDelayed(this, 500)
+                    }
+                    PacksManager.DlStatus.DONE -> {
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, getString(R.string.llm_ready), Toast.LENGTH_LONG).show()
+                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                        }
+                    }
+                    PacksManager.DlStatus.FAILED -> {
+                        val err = st.error ?: "WiFi check karein"
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Model download nahi ho saka: $err",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                        }
+                    }
+                    else -> { /* IDLE: download shuru nahi hua, poll band */ }
                 }
             }
-        )
+        }
+        pollHandler.post(poll)
     }
 
     private fun downloadModel() {
@@ -2362,13 +2628,24 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         try {
             RaeesApi.health(TokenStore.getServer(this)) { ok ->
                 runOnUiThread {
+                    // Smart Router: health ka natija hi reachability
+                    // cache hai — isOnline ab server ka sach hai, sirf
+                    // network validated ka andaza nahi.
+                    SmartRouter.noteProbeResult(ok)
                     isOnline = ok
                     binding.serverText.text =
                         if (ok) getString(R.string.status_online) else getString(R.string.status_offline)
+                    binding.serverText.setTextColor(
+                        ContextCompat.getColor(
+                            this,
+                            if (ok) R.color.jarvis_green else R.color.jarvis_amber
+                        )
+                    )
                 }
             }
         } catch (e: Exception) {
             runOnUiThread {
+                SmartRouter.noteProbeResult(false)
                 isOnline = false
                 binding.serverText.text = getString(R.string.status_offline)
             }
@@ -2385,7 +2662,48 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
      * RAEES ke jawab par emotion ka rang label mein aata hai (mood
      * music ya briefing se). Pane 60 se zyada na hon, purane hat jayein.
      */
+    /**
+     * Royal theme (v0.2.0): chat/HUD screen ka chrome gold + black.
+     * Sirf Royal mein chalta hai; baaki themes mein XML wale rang
+     * (cyan) wese hi rehte hain. Buttons, clock, heard text, input
+     * aur waveform ka frame gold hota hai. Chat bubbles
+     * HybridChatStyle se aate hain (wo bhi Royal-aware hai).
+     * Brand title Branding.applyTo se serif gold banta hai.
+     */
+    private fun applyRoyalChatStyling() {
+        if (!RoyalTheme.isRoyal(this)) return
+        val palette = RoyalTheme.palette(this)
+        binding.hudRoot.setBackgroundColor(palette.bg)
+        binding.hudClock.setTextColor(palette.accent)
+        binding.heardText.setTextColor(palette.accent2)
+        binding.waveform.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
+        binding.inputText.setTextColor(palette.text)
+        binding.inputText.setHintTextColor(palette.textDim)
+        listOf(
+            binding.btnSend, binding.btnMood, binding.btnListen, binding.btnStop,
+            binding.btnDownloadModel,
+            binding.btnSettings
+        ).forEach { button ->
+            button.background = RoyalTheme.goldButton(this)
+            button.setTextColor(palette.accent2)
+        }
+    }
+
     private fun addChatMessage(who: String, text: String, emotion: EmotionEngine.Emotion?) {
+        createChatPane(who, text, emotion)
+    }
+
+    /** Streaming jawab ke liye khali RAEES bubble; token aate hi bharta hai. */
+    private fun addStreamingChatMessage(): TextView {
+        return createChatPane("RAEES", "…", null)
+    }
+
+    /**
+     * Chat pane banao aur us ka message TextView wapas do, taake
+     * streaming jawab usi bubble me lafz-dar-lafz update ho sake.
+     * addChatMessage ka purana behaviour wese hi hai.
+     */
+    private fun createChatPane(who: String, text: String, emotion: EmotionEngine.Emotion?): TextView {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Step 2 (v0.1.9): Hybrid chat bubbles, mockup 12 jese.
@@ -2399,7 +2717,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             layoutParams = params
         }
         // Step 2 (v0.1.9): "Aap" cyan, Raees gold, emotion ho to us ka rang.
-        val whoColor = HybridChatStyle.whoColor(who, emotion)
+        val whoColor = HybridChatStyle.whoColor(this@MainActivity, who, emotion)
         val whoTv = TextView(this).apply {
             this.text = who
             setTextColor(whoColor)
@@ -2422,6 +2740,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         // scroll ho. Seedha chatScroll par post kabhi layout se pehle
         // chal jata tha aur neeche nahi jata tha.
         binding.chatList.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+        return msgTv
     }
 
     private fun showStatus(text: String, state: ReactorView.ReactorState) {
@@ -2448,6 +2767,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     }
 
     override fun onDestroy() {
+        cancelActiveStream()
         idleHandler.removeCallbacks(idleGreetingRunnable)
         HudStateBus.removeListener(hudStateListener)
         try { unregisterReceiver(wakeReceiver) } catch (e: Exception) { }

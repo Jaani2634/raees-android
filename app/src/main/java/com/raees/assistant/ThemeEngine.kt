@@ -6,13 +6,15 @@ import android.content.Context
  * One-tap theme (Step 2, v0.1.9, Section 11.5).
  *
  * Aik tap mein poora look badle: icons ka rang, reactor ka rang,
- * font, wallpaper aur widget style. Teen themes hain:
- * Hybrid Gold (default, mockups jesa), Classic Cyan (pehle wala),
- * Emerald. Theme id "raees_launcher" prefs mein save hoti hai.
+ * font, wallpaper aur widget style. Chaar themes hain:
+ * Royal Gold (default, v0.2.0 se — Junaid ne Hybrid reject kar ke
+ * Royal choose kiya), Hybrid Gold, Classic Cyan, Emerald.
+ * Theme id "raees_launcher" prefs mein save hoti hai.
  *
- * applyDefaultIfNeeded pehli dafa v0.1.9 khulne par Hybrid lagata
- * hai (Step 1 ka reactor wesa hi rehta hai, sirf rang gold hota
- * hai). User settings se koi bhi theme badal sake.
+ * applyDefaultIfNeeded pehli dafa Royal lagata hai. Purani install
+ * par Hybrid chuna hua ho to aik dafa Royal par migrate karta hai
+ * (KEY_ROYAL_MIGRATED) — user ne Classic/Emerald chuna ho to woh
+ * wesa hi rehta hai, us ko zabardasti nahi badalte.
  *
  * Har theme sirf pehle se maujood valid values istemal karti hai
  * (LauncherPrefs accent keys aur wallpaper choices, ReactorSettings
@@ -21,6 +23,7 @@ import android.content.Context
  */
 object ThemeEngine {
 
+    const val THEME_ROYAL = "royal"
     const val THEME_HYBRID = "hybrid"
     const val THEME_CLASSIC = "classic"
     const val THEME_EMERALD = "emerald"
@@ -29,6 +32,7 @@ object ThemeEngine {
     private const val KEY_THEME = "theme_id"
     private const val KEY_WIDGET_STYLE = "widget_style"
     private const val KEY_THEME_APPLIED = "theme_applied_once"
+    private const val KEY_ROYAL_MIGRATED = "royal_migrated_once"
 
     data class Theme(
         val id: String,
@@ -40,6 +44,7 @@ object ThemeEngine {
     )
 
     val THEMES = listOf(
+        Theme(THEME_ROYAL, R.string.royal_theme, "gold", "gold", "system", "royal"),
         Theme(THEME_HYBRID, R.string.hybrid_theme, "gold", "gold", "orbitron", "hud"),
         Theme(THEME_CLASSIC, R.string.classic_theme, "cyan", "cyan", "orbitron", "cyan"),
         Theme(THEME_EMERALD, R.string.emerald_theme, "emerald", "green", "rajdhani", "emerald")
@@ -49,7 +54,7 @@ object ThemeEngine {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun currentThemeId(context: Context): String =
-        prefs(context).getString(KEY_THEME, THEME_HYBRID) ?: THEME_HYBRID
+        prefs(context).getString(KEY_THEME, THEME_ROYAL) ?: THEME_ROYAL
 
     fun themeById(id: String): Theme =
         THEMES.firstOrNull { it.id == id } ?: THEMES[0]
@@ -83,10 +88,21 @@ object ThemeEngine {
         prefs(context).getString(KEY_WIDGET_STYLE, currentThemeId(context))
             ?: currentThemeId(context)
 
-    /** Pehli dafa v0.1.9 khule to Hybrid default lagao, phir kabhi nahi. */
+    /** Pehli dafa khule to Royal default lagao; purani Hybrid
+     *  install aik dafa Royal par migrate karo (Classic/Emerald
+     *  user ki marzi se wese hi rehte hain). */
     fun applyDefaultIfNeeded(context: Context) {
-        if (prefs(context).getBoolean(KEY_THEME_APPLIED, false)) return
-        applyTheme(context, THEME_HYBRID)
-        prefs(context).edit().putBoolean(KEY_THEME_APPLIED, true).apply()
+        if (!prefs(context).getBoolean(KEY_THEME_APPLIED, false)) {
+            applyTheme(context, THEME_ROYAL)
+            prefs(context).edit().putBoolean(KEY_THEME_APPLIED, true).apply()
+            prefs(context).edit().putBoolean(KEY_ROYAL_MIGRATED, true).apply()
+            return
+        }
+        if (!prefs(context).getBoolean(KEY_ROYAL_MIGRATED, false) &&
+            currentThemeId(context) == THEME_HYBRID
+        ) {
+            applyTheme(context, THEME_ROYAL)
+            prefs(context).edit().putBoolean(KEY_ROYAL_MIGRATED, true).apply()
+        }
     }
 }

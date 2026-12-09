@@ -175,7 +175,9 @@ class ReactorCoreView @JvmOverloads constructor(
                 } catch (e: Exception) {
                     floatArrayOf(0.831f, 0.686f, 0.216f)
                 }
-                val ok = egl?.draw(timeSec, viewWidth, viewHeight, accent, false) == true
+                // Royal theme: gold plasma core + garam background.
+                val royal = ThemeEngine.currentThemeId(context) == ThemeEngine.THEME_ROYAL
+                val ok = egl?.draw(timeSec, viewWidth, viewHeight, accent, false, royal) == true
                 if (!ok) {
                     try {
                         egl?.release()

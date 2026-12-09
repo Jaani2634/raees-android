@@ -14,19 +14,29 @@ import android.graphics.drawable.GradientDrawable
  */
 object HybridChatStyle {
 
-    /** Message ka bubble: user cyan, Raees gold. */
+    /** Message ka bubble: user cyan, Raees gold. Royal mein dono gold
+     *  (user halka gold, Raees gehra gold) — aik hi colour scheme. */
     fun bubbleFor(context: Context, who: String): GradientDrawable {
         return if (who == "Aap") {
-            HybridTheme.userBubble(context)
+            if (RoyalTheme.isRoyal(context)) {
+                RoyalTheme.glassPanel(context, RoyalTheme.GOLD_BRIGHT)
+            } else {
+                HybridTheme.userBubble(context)
+            }
         } else {
-            HybridTheme.raeesBubble(context)
+            if (RoyalTheme.isRoyal(context)) {
+                RoyalTheme.glassPanel(context, RoyalTheme.GOLD)
+            } else {
+                HybridTheme.raeesBubble(context)
+            }
         }
     }
 
-    /** "who" label ka rang: Aap cyan, Raees gold, emotion ho to us ka rang. */
-    fun whoColor(who: String, emotion: EmotionEngine.Emotion?): Int {
+    /** "who" label ka rang: Aap cyan, Raees gold, emotion ho to us ka rang.
+     *  Royal mein Aap halka gold, Raees gold. */
+    fun whoColor(context: Context, who: String, emotion: EmotionEngine.Emotion?): Int {
         return when {
-            who == "Aap" -> HybridTheme.CYAN
+            who == "Aap" -> if (RoyalTheme.isRoyal(context)) RoyalTheme.GOLD_BRIGHT else HybridTheme.CYAN
             emotion != null -> emotion.color
             else -> HybridTheme.GOLD
         }
