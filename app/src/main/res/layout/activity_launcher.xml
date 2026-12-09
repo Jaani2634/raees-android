@@ -1,312 +1,223 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- v0.2.0 home + launcher redesign: saaf Royal home (title, strip,
+     reactor + ring, mic, hint, search, Recommended, saari apps pages)
+     + side drawer (hamburger se khulta hai). Home par koi Settings /
+     Launcher button nahi — sab drawer mein hai. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/jarvis_bg">
 
-    <LinearLayout
-        android:id="@+id/launcherRoot"
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:layout_height="match_parent">
 
-        <TextView
-            android:id="@+id/brandText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="30sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="@string/app_tagline"
-            android:textColor="@color/jarvis_amber"
-            android:textSize="14sp" />
-
-        <!-- Stage 3 Step 1: upar ki strip (waqt, tareekh, mosam, battery). -->
-        <com.raees.assistant.HomeStripView
-            android:id="@+id/homeStrip"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" />
-
-        <!-- Step 2 (v0.1.9): 3D reactor core peeche, orbital ring upar.
-             Step 6 fix round 1: 340dp se 260dp kiya, taake search pill +
-             category chips pehli screen mein aa jayein (run #129 mein
-             3 buttons ki wajah se pill kinare par aur chips screen se
-             bahar chale gaye the, item 107 FAIL hua tha). -->
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="260dp"
-            android:layout_marginTop="8dp">
-
-            <com.raees.assistant.ReactorCoreView
-                android:id="@+id/reactorCore"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-            <!-- Stage 3 Step 1: gol reactor home + orbital app ring. -->
-            <com.raees.assistant.OrbitalRingView
-                android:id="@+id/orbitalRing"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_gravity="center" />
-        </FrameLayout>
-
-        <!-- v0.1.7 mockup jaisa gol mic button + state text. -->
-        <ImageButton
-            android:id="@+id/launcherMic"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
-            android:layout_gravity="center"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/mic_bg"
-            android:contentDescription="@string/launcher_mic"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_mic" />
-
-        <TextView
-            android:id="@+id/launcherVoiceState"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:text="@string/voice_state_idle"
-            android:textColor="@color/jarvis_cyan_dim"
-            android:textSize="12sp" />
-
-        <!-- Step 6 (v0.1.9, Section 11.5): simple home — mic ke neeche
-             sirf 3 bare button: Mic, Chat, Settings. Baqi sab drawer ya
-             settings ke andar aik level neeche hai. -->
         <LinearLayout
+            android:id="@+id/launcherRoot"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <Button
-                android:id="@+id/btnHomeMic"
-                android:layout_width="0dp"
+            <!-- Hamburger: side drawer kholta hai (Settings, Themes,
+                 Apps, Quick actions, Admin). Home par aur koi button nahi. -->
+            <ImageButton
+                android:id="@+id/btnHamburger"
+                android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_weight="1"
-                android:text="@string/home_mic"
+                android:layout_gravity="start"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/drawer_menu"
+                android:src="@drawable/ic_menu" />
+
+            <TextView
+                android:id="@+id/brandText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/jarvis_cyan"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/brandTagline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/app_tagline"
+                android:textColor="@color/jarvis_amber"
+                android:textSize="14sp" />
+
+            <!-- Stage 3 Step 1: upar ki strip (waqt, tareekh, mosam, battery). -->
+            <com.raees.assistant.HomeStripView
+                android:id="@+id/homeStrip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" />
+
+            <!-- Step 2 (v0.1.9): 3D reactor core peeche, orbital ring upar. -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="260dp"
+                android:layout_marginTop="8dp">
+
+                <com.raees.assistant.ReactorCoreView
+                    android:id="@+id/reactorCore"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <!-- Stage 3 Step 1: gol reactor home + orbital app ring.
+                     Royal mein ring par 8 feature buttons hain. -->
+                <com.raees.assistant.OrbitalRingView
+                    android:id="@+id/orbitalRing"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center" />
+            </FrameLayout>
+
+            <!-- v0.1.7 mockup jaisa gol mic button + state text. -->
+            <ImageButton
+                android:id="@+id/launcherMic"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:layout_gravity="center"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/mic_bg"
+                android:contentDescription="@string/launcher_mic"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_mic" />
+
+            <TextView
+                android:id="@+id/launcherVoiceState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:text="@string/voice_state_idle"
+                android:textColor="@color/jarvis_cyan_dim"
+                android:textSize="12sp" />
+
+            <com.raees.assistant.WaveformView
+                android:id="@+id/launcherWaveform"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/frame_scifi" />
+
+            <!-- Step 2 (v0.1.9): search pill + category chips. -->
+            <TextView
+                android:id="@+id/searchPill"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/frame_scifi"
+                android:padding="12dp"
+                android:text="@string/search_pill_hint"
+                android:textColor="@color/jarvis_cyan"
+                android:textSize="15sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/categoryChips"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- v0.2.0 home redesign: Recommended apps — sab se zyada
+                 khulne wali apps (launch counts se). Khaali ho to chhupa
+                 rehta hai, koi button nahi, sirf apps. -->
+            <TextView
+                android:id="@+id/recommendedTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/recommended_title"
+                android:textColor="@color/jarvis_cyan"
+                android:textSize="16sp"
+                android:visibility="gone" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recommendedList"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:layout_marginTop="4dp"
+                android:visibility="gone" />
+
+            <!-- v0.1.7 fix round 2: homepage par SAARI apps, pages mein.
+                 "Quick apps" (sirf pehli 12) khatam. Normal mobile ki tarah:
+                 swipe se page badlo, neeche dots, app kholne par slide
+                 transition. -->
+            <TextView
+                android:id="@+id/homeAppsTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/home_apps"
+                android:textColor="@color/jarvis_cyan"
                 android:textSize="16sp" />
 
-            <Button
-                android:id="@+id/btnHomeChat"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/home_chat"
-                android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/btnHomeSettings"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/home_settings"
-                android:textSize="16sp" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/audio_signal"
-            android:textColor="@color/jarvis_cyan_dim"
-            android:textSize="11sp" />
-
-        <com.raees.assistant.WaveformView
-            android:id="@+id/launcherWaveform"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/frame_scifi" />
-
-        <!-- v0.1.7 fix round 2: homepage par SAARI apps, pages mein.
-             "Quick apps" (sirf pehli 12) khatam. Normal mobile ki tarah:
-             swipe se page badlo, neeche dots, app kholne par slide
-             transition. Drawer (neeche appList + search) wesa hi hai. -->
-        <!-- Step 2 (v0.1.9): search pill + category chips. -->
-        <TextView
-            android:id="@+id/searchPill"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/frame_scifi"
-            android:padding="12dp"
-            android:text="@string/search_pill_hint"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="15sp" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:scrollbars="none">
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/homePager"
+                android:layout_width="match_parent"
+                android:layout_height="300dp"
+                android:layout_marginTop="4dp" />
 
             <LinearLayout
-                android:id="@+id/categoryChips"
-                android:layout_width="wrap_content"
+                android:id="@+id/pageDots"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
                 android:orientation="horizontal" />
-        </HorizontalScrollView>
 
-        <TextView
-            android:id="@+id/homeAppsTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/home_apps"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="16sp" />
+            <LinearLayout
+                android:id="@+id/widgetContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
 
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/homePager"
-            android:layout_width="match_parent"
-            android:layout_height="300dp"
-            android:layout_marginTop="4dp" />
+            <TextView
+                android:id="@+id/launcherStatusLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="8dp"
+                android:gravity="center"
+                android:textColor="@color/jarvis_cyan_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </ScrollView>
 
-        <LinearLayout
-            android:id="@+id/pageDots"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center"
-            android:orientation="horizontal" />
+    <!-- Drawer khula ho to peeche ka dim. Tap par drawer band hota hai. -->
+    <View
+        android:id="@+id/drawerDim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#99000000"
+        android:visibility="gone" />
 
-        <GridLayout
-            android:id="@+id/tileGrid"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:columnCount="3" />
-
-        <LinearLayout
-            android:id="@+id/widgetContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical" />
-
-        <Button
-            android:id="@+id/btnAddWidget"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_add_widget" />
-
-        <Button
-            android:id="@+id/btnOpenRaees"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/app_name" />
-
-        <Button
-            android:id="@+id/btnSetDefaultLauncher"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_set_default_launcher" />
-
-        <Button
-            android:id="@+id/btnLauncherSettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_launcher_settings" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:text="@string/launcher_note"
-            android:textColor="@color/jarvis_text_dim"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/recentTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/recent_title"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="16sp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recentList"
-            android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="4dp" />
-
-        <TextView
-            android:id="@+id/foldersTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/folders_title"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="16sp" />
+    <!-- Side drawer: baayein se slide-in. Items code se bante hain
+         (setupSideDrawer), taake Royal gold styling aik jagah se lage. -->
+    <ScrollView
+        android:id="@+id/sideDrawer"
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="@color/jarvis_panel"
+        android:translationX="-320dp">
 
         <LinearLayout
-            android:id="@+id/folderRow"
+            android:id="@+id/drawerContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal" />
-
-        <Button
-            android:id="@+id/btnNewFolder"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/btn_new_folder" />
-
-        <EditText
-            android:id="@+id/searchBox"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/panel_bg"
-            android:hint="@string/search_apps"
-            android:padding="12dp"
-            android:textColor="@color/jarvis_text"
-            android:textColorHint="@color/jarvis_text_dim" />
-
-        <TextView
-            android:id="@+id/drawerTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/drawer_title"
-            android:textColor="@color/jarvis_cyan"
-            android:textSize="16sp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/appList"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:nestedScrollingEnabled="false" />
-
-        <TextView
-            android:id="@+id/launcherStatusLine"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="8dp"
-            android:gravity="center"
-            android:textColor="@color/jarvis_cyan_dim"
-            android:textSize="12sp" />
-    </LinearLayout>
-</ScrollView>
+            android:orientation="vertical"
+            android:padding="16dp" />
+    </ScrollView>
+</FrameLayout>

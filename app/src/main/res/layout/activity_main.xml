@@ -226,37 +226,6 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnDashboard"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:maxLines="1"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/btn_dashboard"
-                android:textSize="13sp" 
-                android:background="@drawable/frame_scifi"
-                android:backgroundTint="@null"
-                app:backgroundTint="@null"
-                android:textColor="@color/jarvis_cyan"/>
-
-            <Button
-                android:id="@+id/btnLauncher"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:maxLines="1"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/btn_launcher"
-                android:textSize="13sp" 
-                android:background="@drawable/frame_scifi"
-                android:backgroundTint="@null"
-                app:backgroundTint="@null"
-                android:textColor="@color/jarvis_cyan"/>
-
-            <Button
                 android:id="@+id/btnSettings"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -272,24 +241,5 @@
                 app:backgroundTint="@null"
                 android:textColor="@color/jarvis_cyan"/>
         </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/webWrap"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <Button
-            android:id="@+id/btnCloseWeb"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_stop" />
-
-        <WebView
-            android:id="@+id/webDashboard"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
     </LinearLayout>
 </FrameLayout>
