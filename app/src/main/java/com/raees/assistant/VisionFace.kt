@@ -165,8 +165,8 @@ object VisionFace {
             FaceLandmark.LEFT_EYE to "leftEye",
             FaceLandmark.RIGHT_EYE to "rightEye",
             FaceLandmark.NOSE_BASE to "nose",
-            FaceLandmark.LEFT_MOUTH to "leftMouth",
-            FaceLandmark.RIGHT_MOUTH to "rightMouth",
+            FaceLandmark.MOUTH_LEFT to "leftMouth",
+            FaceLandmark.MOUTH_RIGHT to "rightMouth",
             FaceLandmark.LEFT_CHEEK to "leftCheek",
             FaceLandmark.RIGHT_CHEEK to "rightCheek"
         )
@@ -205,7 +205,7 @@ object VisionFace {
         for (v in vectors) {
             for (i in v.indices) out[i] += v[i]
         }
-        for (i in out.indices) out[i] /= vectors.size
+        for (i in out.indices) out[i] /= vectors.size.toFloat()
         return out
     }
 
