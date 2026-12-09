@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.45 (v2.44 content + Step 14 wiring: voice check, performance/battery, stability, backup verify, release prep, steps 114-118; step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.46 (v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -208,6 +208,25 @@
 #   se nahi hota (token nahi, live .env ko haath nahi lagana), is
 #   liye app test mode mein aur server tests/test_keys_delete.py
 #   (live Flask, temp .env) mein verify hota hai.
+#
+# v2.46 changes (Vision v0.2.0 Step 1 — camera + offline detection):
+# - Steps 119-121 naye: Vision ke items 91-93. Step 119 (item 91):
+#   camera available check (back pehle, na mile to front — emulator
+#   -camera-back none par chalta hai), VisionActivity screen check
+#   (Vision + Dekho), aik frame analyse (ML Kit model pehli dafa
+#   download hota hai, hook andar 3 koshish karta hai, script 35s
+#   rukti hai; text=RAEES 123 mile to OCR bhi verify hota hai).
+#   Model na mile to VISION-DETECT-EMULATOR-LIMIT (PARTIAL, fake
+#   PASS nahi, real phone par hoga). Step 120 (item 92): savephoto
+#   (synthetic bitmap likho), photo kind=downloaded (file dobara
+#   parh kar real decode), gallery/shared (synthetic, emulator par
+#   asal gallery photo nahi hoti), missing file par honest error,
+#   video frame pipeline (file ke baghair) + asal video file
+#   (screenrecord 3s, file na bane to EMULATOR-LIMIT). Step 121
+#   (item 93): mode switch (Parho, Pehchano, Dekho), 9 hard rules,
+#   mic tap acknowledge, save-on-request (aakhri frame).
+# - Version 13 / 0.4.0. Koi v0.1.9 file nahi badli, sirf
+#   FinalPolish ka file naam (Raees-v0.2.0.apk) aur workflow.
 #
 # v2.44 changes (Step 13 — earning log, privacy, voiceprint,
 #   adapter, language packs, community routines):
@@ -5258,12 +5277,12 @@ else
 fi
 
 echo "== 118 Release prep + Step 14 screen (Step 14 final polish) =="
-# versionCode 12, versionName 0.3.9, file Raees-v0.1.9.apk.
+# versionCode 13, versionName 0.4.0, file Raees-v0.2.0.apk.
 hook_broadcast "--es cmd step14 --es action release"
 sleep 2
 dismiss_anr
-if log_has "step14 release versionCode=12 versionName=0.3.9 apk=Raees-v0.1.9.apk" "version aur file naam theek hai"; then
-  echo "RELEASE-PREP-OK: versionCode 12, versionName 0.3.9, file Raees-v0.1.9.apk (118)"
+if log_has "step14 release versionCode=13 versionName=0.4.0 apk=Raees-v0.2.0.apk" "version aur file naam theek hai"; then
+  echo "RELEASE-PREP-OK: versionCode 13, versionName 0.4.0, file Raees-v0.2.0.apk (118)"
 else
   echo "RELEASE-PREP-FAIL: release prep ka marker nahi mila"
 fi
@@ -5276,6 +5295,177 @@ if grep -qi "Final polish" "$SHOTS/114-step14.xml" && grep -qi "Voice check" "$S
   echo "STEP14-SCREEN-OK: Step 14 screen khuli, Voice check dikha (118)"
 else
   echo "STEP14-SCREEN-FAIL: Step 14 screen par hisse nahi dikhe"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 119 Vision camera live (Vision Step 1, item 91) =="
+# CameraX: back camera pehle, na mile to front (emulator -camera-back
+# none par chalta hai). Frame analysis har 1 second mein aik frame.
+# ML Kit model pehli dafa download hota hai, is liye frame hook ke
+# baad 35 second intezar (hook andar 3 koshish karta hai).
+hook_broadcast "--es cmd vision --es action camera"
+sleep 3
+dismiss_anr
+if log_has "vision camera available back=" "camera available check hua"; then
+  echo "VISION-CAMERA-OK: back/front camera check hua (119)"
+else
+  echo "VISION-CAMERA-FAIL: camera available ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action open"
+sleep 4
+dismiss_anr
+shot 119-vision
+dump_ui 119-vision
+if grep -qi "Vision" "$SHOTS/119-vision.xml" && grep -qi "Dekho" "$SHOTS/119-vision.xml"; then
+  echo "VISION-SCREEN-OK: Vision screen khuli, Dekho dikha (119)"
+else
+  echo "VISION-SCREEN-FAIL: Vision screen par hisse nahi dikhe"
+fi
+hook_broadcast "--es cmd vision --es action frame"
+sleep 35
+dismiss_anr
+if log_has "vision frame ok" "aik frame analyse hua"; then
+  echo "VISION-FRAME-OK: frame analyse hua, objects/faces/text mile (119)"
+  if log_has "text=RAEES 123" "OCR ne RAEES 123 parha"; then
+    echo "VISION-OCR-OK: synthetic bitmap par OCR chala (119)"
+  fi
+else
+  if log_has "vision frame unavailable" "detection unavailable (emulator limit)"; then
+    echo "VISION-DETECT-EMULATOR-LIMIT: ML Kit model emulator par nahi mila, real phone par hoga (119)"
+  else
+    echo "VISION-FRAME-FAIL: frame ka marker nahi mila"
+  fi
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+echo "== 120 Vision photo aur file (Vision Step 1, item 92) =="
+# savephoto: synthetic bitmap likho; photo kind=downloaded: file
+# dobara parh kar real file-decode ka rasta verify karo.
+# gallery/shared: synthetic bitmap (emulator par asal gallery photo
+# nahi hoti, log mein saaf hai).
+hook_broadcast "--es cmd vision --es action savephoto"
+sleep 3
+dismiss_anr
+if log_has "vision test photo saved path=" "test photo save hui"; then
+  echo "VISION-TESTPHOTO-OK: synthetic test photo save hui (120)"
+else
+  echo "VISION-TESTPHOTO-FAIL: test photo save ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action photo --es kind downloaded"
+sleep 35
+dismiss_anr
+if log_has "vision photo ok source=downloaded" "downloaded photo analyse hui"; then
+  echo "VISION-PHOTO-OK: downloaded photo analyse hui (120)"
+else
+  echo "VISION-PHOTO-FAIL: downloaded photo ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action photo --es kind gallery"
+sleep 12
+dismiss_anr
+if log_has "vision photo ok source=gallery" "gallery photo analyse hui"; then
+  echo "VISION-PHOTO-GALLERY-OK: gallery photo analyse hui (120)"
+else
+  echo "VISION-PHOTO-GALLERY-FAIL: gallery photo ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action photo --es kind shared"
+sleep 12
+dismiss_anr
+if log_has "vision photo ok source=shared" "shared photo analyse hui"; then
+  echo "VISION-PHOTO-SHARED-OK: shared photo analyse hui (120)"
+else
+  echo "VISION-PHOTO-SHARED-FAIL: shared photo ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action photo --es kind gallery --es path /sdcard/Download/vision-nope.png"
+sleep 3
+dismiss_anr
+if log_has "vision photo not found" "missing file par honest error"; then
+  echo "VISION-PHOTO-NOTFOUND-OK: missing file par saaf error (120)"
+else
+  echo "VISION-PHOTO-NOTFOUND-FAIL: missing file ka marker nahi mila"
+fi
+# Video: pehle file ke baghair (frame pipeline ka saboot), phir asal
+# video file (screenrecord 3s) se.
+hook_broadcast "--es cmd vision --es action video"
+sleep 12
+dismiss_anr
+if log_has "vision video frame ok" "video frame pipeline chala"; then
+  echo "VISION-VIDEO-FRAME-OK: video frame pipeline chala (120)"
+else
+  echo "VISION-VIDEO-FRAME-FAIL: video frame ka marker nahi mila"
+fi
+adb shell screenrecord --time-limit 3 /sdcard/Download/vision-test.mp4 2>/dev/null &
+sleep 5
+dismiss_anr
+if adb shell test -f /sdcard/Download/vision-test.mp4; then
+  hook_broadcast "--es cmd vision --es action video --es path /sdcard/Download/vision-test.mp4"
+  sleep 12
+  dismiss_anr
+  if log_has "vision video ok path=/sdcard/Download/vision-test.mp4" "asal video file ke frames analyse hue"; then
+    echo "VISION-VIDEO-OK: asal video file ke frames analyse hue (120)"
+  else
+    echo "VISION-VIDEO-FAIL: video ka marker nahi mila"
+  fi
+else
+  echo "VISION-VIDEO-EMULATOR-LIMIT: screenrecord file nahi bani, asal video real phone par hogi (120)"
+fi
+
+echo "== 121 Vision modes, mic aur hard rules (Vision Step 1, item 93) =="
+hook_broadcast "--es cmd vision --es action mode --es kind parho"
+sleep 2
+dismiss_anr
+if log_has "vision mode set mode=PARHO" "mode Parho laga"; then
+  echo "VISION-MODE-OK: mode Parho laga (121)"
+else
+  echo "VISION-MODE-FAIL: mode ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action mode --es kind pehchano"
+sleep 2
+dismiss_anr
+if log_has "vision mode set mode=PEHCHANO" "mode Pehchano laga"; then
+  echo "VISION-MODE-PEHCHANO-OK: mode Pehchano laga (121)"
+else
+  echo "VISION-MODE-PEHCHANO-FAIL: mode Pehchano ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action mode --es kind dekho"
+sleep 2
+dismiss_anr
+hook_broadcast "--es cmd vision --es action rules"
+sleep 2
+dismiss_anr
+if log_has "vision rules ok count=9" "9 hard rules mile"; then
+  echo "VISION-RULES-OK: 9 hard rules mile (121)"
+else
+  echo "VISION-RULES-FAIL: rules ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action mic"
+sleep 2
+dismiss_anr
+if log_has "vision mic tap acknowledged=true" "mic tap acknowledge hua"; then
+  echo "VISION-MIC-OK: mic tap acknowledge hua (121)"
+else
+  echo "VISION-MIC-FAIL: mic ka marker nahi mila"
+fi
+hook_broadcast "--es cmd vision --es action save"
+sleep 3
+dismiss_anr
+if log_has "vision save ok path=" "aakhri frame save hui"; then
+  echo "VISION-SAVE-OK: photo user ke kehne par save hui (121)"
+else
+  if log_has "vision save no frame" "abhi koi frame nahi (save nahi hui)"; then
+    echo "VISION-SAVE-EMULATOR-LIMIT: abhi koi frame nahi thi, save real phone par hogi (121)"
+  else
+    echo "VISION-SAVE-FAIL: save ka marker nahi mila"
+  fi
 fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 3
