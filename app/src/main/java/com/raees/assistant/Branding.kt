@@ -2,6 +2,7 @@ package com.raees.assistant
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.animation.LinearInterpolator
 import android.animation.ValueAnimator
 import android.widget.TextView
