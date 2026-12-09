@@ -196,7 +196,7 @@ object NotificationStore {
     fun add(item: Item) {
         items.removeAll { it.key == item.key }
         items.add(0, item)
-        while (items.size > MAX_ITEMS) items.removeLast()
+        while (items.size > MAX_ITEMS) items.removeAt(items.size - 1)
     }
 
     @Synchronized
