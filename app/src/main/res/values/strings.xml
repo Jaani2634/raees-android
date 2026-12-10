@@ -234,6 +234,7 @@
     <string name="piper_voice_fasih">Fasih (male, Urdu)</string>
     <string name="piper_voice_aegis">Aegis (female, Urdu)</string>
     <string name="piper_voice_system">System voice</string>
+    <string name="piper_voice_friday">Friday (English, online + offline pack)</string>
     <string name="piper_preparing">Awaz tayyar ho rahi hai, pehli dafa thora waqt lagega…</string>
     <string name="piper_ready">Piper awaz tayyar hai</string>
     <string name="bundled_ready">Bundled hai, download nahi chahiye</string>
