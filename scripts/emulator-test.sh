@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raees v0.1.6 emulator sandbox test — v2.54 (v2.53 content + Vision v0.2.0 fix round 6: x86_64 object-detection skip + logcat dedupe + onboarding test skip; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
+# Raees v0.1.6 emulator sandbox test — v2.55 (v2.54 content + Friday voice test steps 134-141 + Friday log markers + speak test hook; v2.54 (v2.53 content + Vision v0.2.0 fix round 6: x86_64 object-detection skip + logcat dedupe + onboarding test skip; v2.51 header kept, v2.49 header kept, v2.48 header kept, v2.47 header kept, v2.46 header kept, v2.45 content + Vision v0.2.0 Step 1: camera + offline detection, steps 119-121; v2.45 header kept, step 113 mein Step13Activity scroll-down + dump_ui 113-step13 (community section nazar aaye); step 16 hide/unhide retry (upar/neeche swipe + debug dump); v2.44 header kept, v2.43 header kept, v2.42 header kept, v2.41 header kept, v2.40 header kept, v2.39 header kept, v2.38 header kept, v2.37 header kept, v2.36 header kept, v2.35 header kept, v2.34 header kept, v2.33 header kept, v2.32 header kept, v2.31 header kept, v2.30 header kept, v2.29 header kept, v2.28 header kept, v2.27 header kept, v2.26 anchor kept)
 # GitHub Actions runner par chalta hai (reactivecircus/android-emulator-runner).
 # Har screen ka screenshot le kar emulator-shots/ mein save karta hai.
 # Koi step fail ho to bhi aage barhta hai, taake baaki screenshots mil jayein.
@@ -251,6 +251,41 @@
 #   (slow vs hang ka farq); step 132 mein test ka MUKAMMAL hona
 #   kaafi hai (ok=true ya ok=false), test fail hone par bhi SHURU
 #   KARO kaam karta hai (activity fix).
+# - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
+#
+# v2.55 changes (Friday voice test — run #214 mein Friday bilkul test nahi hua tha):
+# - Asal wajah SABIT hai (run #214, grep se): script mein Friday ka aik bhi
+#   step nahi tha — "friday" job log mein 0/0 aur 42.8 MB logcat mein 0
+#   matches. Run "Success" tha kyunke script sirf APK install fail par
+#   exit 1 karta hai; baaki steps sirf verdict lines chhapte hain.
+# - Asal wajah 2 (code se verify): Friday pack sirf tab bajta hai jab
+#   jawab ka text manifest phrase se exact match kare — emulator mein
+#   LiteBrain ka koi jawab (salam par "Walaikum salam! Main Raees hun...")
+#   kisi pack phrase se match nahi karta, is liye pack agent loop se
+#   kabhi baj hi nahi sakta. Is liye naya test hook cmd=speak
+#   (TestHookReceiver): seedha MainActivity.speak() chalata hai, agent
+#   loop ke baghair — production rasta hi hai (speakWithEmotion ->
+#   Friday branch), koi stub nahi. MainActivity onCreate/onNewIntent
+#   mein "raees_speak_text" extra parhta hai (raees_voice_text jesa).
+# - App markers (FridayVoicePack.kt, sirf Log.d — behavior nahi badla):
+#   "pack playing: <file>" (start par), "pack done: <file>" (completion
+#   par), "pack stopped" (stop() par). In ke baghair playback logcat se
+#   verify ho hi nahi sakta tha — MediaPlayer ka koi greppable marker
+#   nahi hota. Class doc aur friday_pack.json ka note bhi theek kiya
+#   (31 pending wali baat purani ho gayi thi, 32/32 bundled hain).
+# - Steps 134-141 naye: 134 APK pack contents (32 wavs + manifest + ref
+#   + README, STORED check), 135 Friday select + offline hello pack play,
+#   136 non-pack reply Piper fallback, 137 pack phrase + missing-file
+#   code path (files delete nahi karte — code grep + runtime zero-miss),
+#   138 streaming no-overlap (tartib check) + stop button, 139 live call
+#   Piper normalisation, 140 morning briefing (din shuru) Piper fallback,
+#   141 online Friday SKIPPED (server deploy nahi hai) + network restore.
+#   Har check ki apni FRIDAY-*-OK/FAIL verdict line hai, taake agle run
+#   mein "Success" ka matlab Friday PASS ho, sirf install PASS nahi.
+# - Emulator limits: x86_64 par Piper Sherpa skip karke system TTS par
+#   jata hai, is liye Piper fallback ka saboot "x86_64 par Sherpa TTS
+#   skip" marker hai; asal Piper awaz real phone (arm64) par hogi.
+#   Online Friday server deploy ke baad hi test hoga (section 141).
 # - Version 13 / 0.4.0 wesi hi hai. DB 10 wesi hi hai.
 #
 # v2.54 changes (Vision v0.2.0 fix round 6 — x86_64 object skip + logcat dedupe + onboarding skip):
@@ -6291,6 +6326,323 @@ sleep 1
 dismiss_anr
 
 snapshot_logcat 133
+echo "== 134 Friday APK pack contents (Friday voice, item b) =="
+# Run #214 mein emulator run "Success" tha magar Friday bilkul test
+# nahi hua tha — script mein Friday ka aik bhi step nahi tha. Is liye
+# pehle ye pakka karo ke jo APK install hui, us mein Friday pack poora
+# hai: 32 phrase wavs + manifest + ref + README. Check runner par local
+# APK file par hota hai (wohi file jo install hui thi, neeche install
+# step wali); device par pm path se confirm karo ke wahi package hai.
+# Wavs STORED honi chahiye (noCompress "wav" — app/build.gradle.kts),
+# DEFLATED hon to openFd() nahi chalta aur stream-copy fallback lagta hai.
+APK134="app/build/outputs/apk/debug/app-debug.apk"
+if [ ! -f "$APK134" ]; then
+  echo "FRIDAY-APK-FAIL: APK file nahi mili ($APK134)"
+else
+  adb shell pm path "$PKG" 2>/dev/null || echo "FRIDAY-APK-PATH-WARN: pm path nahi mila"
+  if python3 - "$APK134" <<'PYEOF'
+import json, sys, zipfile
+apk = sys.argv[1]
+zf = zipfile.ZipFile(apk)
+names = set(zf.namelist())
+manifest = json.loads(zf.read("assets/tts/friday_pack/friday_pack.json"))
+phrases = manifest["phrases"]
+missing = []
+if len(phrases) != 32:
+    print("FRIDAY-APK-FAIL: manifest mein %d phrases hain, 32 chahiye" % len(phrases))
+    sys.exit(1)
+for p in phrases:
+    entry = "assets/tts/friday_pack/" + p["file"]
+    if entry not in names:
+        missing.append(entry)
+for extra in ("assets/tts/friday_pack/friday_pack.json",
+              "assets/tts/friday_pack/friday_ref.wav",
+              "assets/tts/friday_pack/README.md"):
+    if extra not in names:
+        missing.append(extra)
+if missing:
+    print("FRIDAY-APK-FAIL: APK mein missing: " + ", ".join(missing))
+    sys.exit(1)
+bad = [i.filename for i in zf.infolist()
+       if i.filename.startswith("assets/tts/friday_pack/")
+       and i.filename.endswith(".wav")
+       and i.compress_type != zipfile.ZIP_STORED]
+if bad:
+    print("FRIDAY-APK-FAIL: compressed wavs (STORED chahiye): " + ", ".join(bad))
+    sys.exit(1)
+print("FRIDAY-APK-OK: 32 phrase wavs + manifest + ref + README sab APK mein hain, wavs STORED hain")
+PYEOF
+  then
+    echo "FRIDAY-APK-CHECK-OK: pack contents check chala (134)"
+  else
+    echo "FRIDAY-APK-FAIL: pack contents check fail hua (upar wali FAIL line dekho)"
+  fi
+fi
+
+echo "== 135 Friday select + offline hello pack play (Friday voice, item d) =="
+# Settings dialog -> "Awaz (Piper offline)" -> "Friday (English, online
+# + offline pack)". Phir WiFi/data band (offline), hello line bolo
+# (speak hook — agent loop ke baghair, kyunke LiteBrain ka koi jawab
+# pack phrase se match nahi karta), pack bajni chahiye. Online Friday
+# yahan test NAHI hota: server /api/tts provider friday deploy nahi hai,
+# is liye online SKIPPED hai (section 141 mein record).
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+tap_id btnSettings || echo "FRIDAY-SETTINGS-TAP: btnSettings nahi mila"
+sleep 2
+dismiss_anr
+tap_visible_text "Awaz (Piper offline)" 2>/dev/null || scroll_tap_text "Awaz (Piper offline)" || echo "FRIDAY-VOICE-BTN: Awaz button nahi mila"
+sleep 2
+dismiss_anr
+tap_dialog_item "Friday (English, online + offline pack)" || echo "FRIDAY-PICK: Friday item nahi mila"
+sleep 2
+dismiss_anr
+adb shell input keyevent 4
+sleep 1
+dismiss_anr
+if adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -q 'piper_voice">friday<'; then
+  echo "FRIDAY-SELECT-OK: piper_voice=friday prefs mein save hui"
+else
+  echo "FRIDAY-SELECT-FAIL: piper_voice=friday prefs mein nahi mili"
+fi
+adb shell svc wifi disable >/dev/null 2>&1
+adb shell svc data disable >/dev/null 2>&1
+sleep 3
+dismiss_anr
+SERVER135_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "speak failed: server\|speakFriday 503" || true)
+hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
+sleep 2
+dismiss_anr
+if log_wait "pack playing: friday_01_hello.wav" 60 "Friday hello pack baj rahi hai"; then
+  echo "FRIDAY-HELLO-PLAY-OK: bundled hello wav baj rahi hai (135)"
+else
+  echo "FRIDAY-HELLO-PLAY-FAIL: hello wav ke bajne ka marker nahi mila"
+fi
+if log_wait "pack done: friday_01_hello.wav" 60 "Friday hello pack poori baji"; then
+  echo "FRIDAY-HELLO-DONE-OK: hello wav poori baji (135)"
+else
+  echo "FRIDAY-HELLO-DONE-FAIL: hello wav ke poora bajne ka marker nahi mila"
+fi
+SERVER135_AFTER=$(adb logcat -d 2>/dev/null | grep -c "speak failed: server\|speakFriday 503" || true)
+if [ "$SERVER135_AFTER" -eq "$SERVER135_BEFORE" ]; then
+  echo "FRIDAY-OFFLINE-NOSERVER-OK: offline mein server try nahi hua"
+else
+  echo "FRIDAY-OFFLINE-NOSERVER-FAIL: offline hone ke bawajood server call ki koshish hui"
+fi
+shot 135-friday-hello
+dump_ui 135-friday-hello
+if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "FRIDAY-ALIVE-OK: hello ke baad app zinda hai"; else echo "FRIDAY-ALIVE-FAIL: hello ke baad app band hai (crash?)"; fi
+
+echo "== 136 Friday non-pack reply Piper fallback (Friday voice, item e) =="
+# Pack se match na karne wala lamba English jumla bolo: findPhrase
+# null deta hai, play() false, caller Piper fallback leta hai. x86_64
+# par Piper Sherpa skip karke system TTS par jata hai ("x86_64 par
+# Sherpa TTS skip, system TTS fallback") — yehi marker saboot hai ke
+# Piper rasta chala aur crash nahi hua. Pack bilkul nahi bajni chahiye.
+# Piper marker pehle steps mein bhi aa sakta hai, is liye before/after
+# count se check karo, sirf maujoodgi se nahi.
+SKIP136_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+PLAY136_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack playing:" || true)
+PREP136_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "Piper prepare failed" || true)
+hook_broadcast "--es cmd speak --es text 'The weather in Lahore tomorrow will be hot and sunny with a light breeze in the evening, please check the forecast again later.'"
+sleep 2
+dismiss_anr
+SKIP136_AFTER=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  SKIP136_AFTER=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+  if [ "$SKIP136_AFTER" -gt "$SKIP136_BEFORE" ]; then break; fi
+  sleep 5
+done
+if [ "$SKIP136_AFTER" -gt "$SKIP136_BEFORE" ]; then
+  echo "FRIDAY-FALLBACK-PIPER-OK: non-pack reply Piper/system fallback par gayi (136)"
+else
+  echo "FRIDAY-FALLBACK-PIPER-FAIL: Piper fallback ka marker nahi barha"
+fi
+sleep 3
+PLAY136_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack playing:" || true)
+if [ "$PLAY136_AFTER" -eq "$PLAY136_BEFORE" ]; then
+  echo "FRIDAY-FALLBACK-NOPACK-OK: non-pack reply par pack nahi baji"
+else
+  echo "FRIDAY-FALLBACK-NOPACK-FAIL: non-pack reply par bhi pack baj gayi"
+fi
+PREP136_AFTER=$(adb logcat -d 2>/dev/null | grep -c "Piper prepare failed" || true)
+if [ "$PREP136_AFTER" -eq "$PREP136_BEFORE" ]; then
+  echo "FRIDAY-FALLBACK-PREPARE-OK: Piper prepare fail nahi hua"
+else
+  echo "FRIDAY-FALLBACK-PREPARE-FAIL: Piper prepare fail hua"
+fi
+if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "FRIDAY-FALLBACK-ALIVE-OK: fallback ke baad app zinda hai"; else echo "FRIDAY-FALLBACK-ALIVE-FAIL: fallback ke baad app band hai"; fi
+
+echo "== 137 Friday pack phrase + missing-file fallback code (Friday voice, item f) =="
+# (f1) Manifest wali doosri phrase bolo ("Good morning, sir.") — file
+# maujood hai, is liye pack bajni chahiye.
+hook_broadcast "--es cmd speak --es text 'Good morning, sir.'"
+sleep 2
+dismiss_anr
+if log_wait "pack playing: friday_02_good_morning.wav" 60 "Friday good-morning pack baj rahi hai"; then
+  echo "FRIDAY-PACK-PHRASE-OK: manifest phrase ki wav baji (137)"
+else
+  echo "FRIDAY-PACK-PHRASE-FAIL: good-morning wav ke bajne ka marker nahi mila"
+fi
+if log_wait "pack done: friday_02_good_morning.wav" 60 "Friday good-morning pack poori baji"; then
+  echo "FRIDAY-PACK-DONE-OK: good-morning wav poori baji (137)"
+else
+  echo "FRIDAY-PACK-DONE-FAIL: good-morning wav ke poora bajne ka marker nahi mila"
+fi
+# (f2) Missing-file rasta: asal pack files delete karke test NAHI karte
+# (31 nayi wavs hain). Is liye code se verify: play() mein missing file
+# par "pack file missing, skip" + false + Piper fallback hai, aur is run
+# mein koi bhi phrase missing nahi mili (log mein marker zero hai).
+if grep -q "pack file missing, skip" app/src/main/java/com/raees/assistant/FridayVoicePack.kt; then
+  echo "FRIDAY-NOFILE-CODE-OK: missing-file branch code mein hai"
+else
+  echo "FRIDAY-NOFILE-CODE-FAIL: missing-file branch code mein nahi mila"
+fi
+MISS137=$(adb logcat -d 2>/dev/null | grep -c "pack file missing, skip" || true)
+if [ "$MISS137" -eq 0 ]; then
+  echo "FRIDAY-NOFILE-NOT-HIT-OK: is run mein koi pack file missing nahi mili"
+else
+  echo "FRIDAY-NOFILE-NOT-HIT-FAIL: $MISS137 dafa pack file missing mili"
+fi
+
+echo "== 138 Friday streaming no-overlap + stop button (Friday voice, item g) =="
+# Streaming mein jumle aik ke baad aik bolte hain (StreamingSpeaker
+# poll: agla chunk tabhi jab pichla band ho). Do pack phrases peeche
+# peeche bolo: doosri "pack playing" se pehle pehli ki "pack done" ya
+# "pack stopped" honi chahiye — overlap matlab VoiceManager lock toota.
+# Hello 4.08s ki hai, is liye 1s ke fasle se doosri bolo to pehli abhi
+# baj rahi hoti hai aur rasta us ko rok kar doosri shuru karta hai.
+hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
+sleep 1
+dismiss_anr
+hook_broadcast "--es cmd speak --es text 'Good morning, sir.'"
+sleep 2
+dismiss_anr
+if log_wait "pack done: friday_02_good_morning.wav" 90 "dono pack phrases poori bajin"; then
+  echo "FRIDAY-STREAM-DONE-OK: dono phrases baj kar khatam huin"
+else
+  echo "FRIDAY-STREAM-DONE-FAIL: doosri phrase ke done ka marker nahi mila"
+fi
+OVERLAP138=$(adb logcat -d 2>/dev/null | grep -E "pack playing:|pack done:|pack stopped" | awk '
+  /pack playing:/ { if (playing) bad=1; playing=1; next }
+  /pack done:|pack stopped/ { playing=0 }
+  END { print (bad ? "OVERLAP" : "OK") }' || true)
+if [ "$OVERLAP138" = "OK" ]; then
+  echo "FRIDAY-NOOVERLAP-OK: koi do pack playbacks overlap nahi huin"
+else
+  echo "FRIDAY-NOOVERLAP-FAIL: do pack playbacks overlap huin (VoiceManager lock toota)"
+fi
+# Stop button: hello dobara bolo, bajte hue (2s baad) stop dabao.
+# "pack stopped" aana chahiye aur us ke baad "pack done" NAHI aana chahiye.
+STOP138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
+DONE138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
+hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
+sleep 2
+dismiss_anr
+tap_id btnStop || echo "FRIDAY-STOP-TAP: btnStop nahi mila"
+sleep 3
+dismiss_anr
+STOP138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
+if [ "$STOP138_AFTER" -gt "$STOP138_BEFORE" ]; then
+  echo "FRIDAY-STOP-OK: stop button se pack playback ruki"
+else
+  echo "FRIDAY-STOP-FAIL: stop dabane par pack stopped ka marker nahi mila"
+fi
+DONE138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
+if [ "$DONE138_AFTER" -eq "$DONE138_BEFORE" ]; then
+  echo "FRIDAY-STOP-NODONE-OK: rokne ke baad hello poori nahi baji"
+else
+  echo "FRIDAY-STOP-NODONE-FAIL: rokne ke bawajood hello poori baj gayi"
+fi
+shot 138-friday-stop
+dump_ui 138-friday-stop
+
+echo "== 139 Friday live call Piper normalisation (Friday voice, item h) =="
+# Friday Piper voice nahi hai (Qwen3 clone, English only) aur live call
+# Urdu mein hoti hai — is liye CallAgent Friday ko gender ke hisab se
+# Fasih/Aegis par normalize karta hai (CallAgent.kt), warna Piper
+# prepare("friday") fail hota aur caller kuch na sunta. Saboot: call
+# start par greeting Piper raste se bole (x86_64 skip marker barhe) aur
+# "Piper prepare failed" na aaye.
+SKIP139_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+PREP139_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "Piper prepare failed" || true)
+hook_broadcast "--es cmd callagent --es action start --es name 'Test Caller' --es number '+923001234567'"
+sleep 3
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesCallAgent: call agent start, speakerphone on"; then
+  echo "FRIDAY-CALL-START-OK: CallAgent start hua"
+else
+  echo "FRIDAY-CALL-START-FAIL: CallAgent start ka marker nahi mila"
+fi
+sleep 8
+dismiss_anr
+SKIP139_AFTER=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+if [ "$SKIP139_AFTER" -gt "$SKIP139_BEFORE" ]; then
+  echo "FRIDAY-CALL-PIPER-OK: Friday chuni hone par bhi call greeting Piper raste se boli"
+else
+  echo "FRIDAY-CALL-PIPER-FAIL: call greeting Piper raste se nahi boli"
+fi
+PREP139_AFTER=$(adb logcat -d 2>/dev/null | grep -c "Piper prepare failed" || true)
+if [ "$PREP139_AFTER" -eq "$PREP139_BEFORE" ]; then
+  echo "FRIDAY-CALL-NOPREPFAIL-OK: Piper prepare fail nahi hua"
+else
+  echo "FRIDAY-CALL-NOPREPFAIL-FAIL: Piper prepare fail hua"
+fi
+hook_broadcast "--es cmd callagent --es action stop"
+sleep 2
+dismiss_anr
+if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "FRIDAY-CALL-ALIVE-OK: call ke baad app zinda hai"; else echo "FRIDAY-CALL-ALIVE-FAIL: call ke baad app band hai"; fi
+
+echo "== 140 Friday morning briefing Piper fallback (Friday voice, item i) =="
+# Subah ki briefing (din shuru) lamba text hai — koi pack phrase match
+# nahi karta, is liye Friday chuni hone par bhi Piper fallback chalta
+# hai. Step 67 wala pattern: "din shuru karo" voice text se DayStart
+# route chalta hai (din shuru marker + briefing bolna).
+SKIP140_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+PLAY140_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack playing:" || true)
+send_voice "din shuru karo"
+sleep 12
+dismiss_anr
+if adb logcat -d 2>/dev/null | grep -q "RaeesDayRoutines: din shuru apps="; then
+  echo "FRIDAY-BRIEFING-OK: din shuru (morning briefing) chala"
+else
+  echo "FRIDAY-BRIEFING-FAIL: din shuru ka marker nahi mila"
+fi
+SKIP140_AFTER=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+if [ "$SKIP140_AFTER" -gt "$SKIP140_BEFORE" ]; then
+  echo "FRIDAY-BRIEFING-PIPER-OK: briefing Piper fallback se boli"
+else
+  echo "FRIDAY-BRIEFING-PIPER-FAIL: briefing Piper fallback ka marker nahi barha"
+fi
+PLAY140_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack playing:" || true)
+if [ "$PLAY140_AFTER" -eq "$PLAY140_BEFORE" ]; then
+  echo "FRIDAY-BRIEFING-NOPACK-OK: briefing par pack nahi baji"
+else
+  echo "FRIDAY-BRIEFING-NOPACK-FAIL: briefing par pack baj gayi"
+fi
+shot 140-friday-briefing
+dump_ui 140-friday-briefing
+if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "FRIDAY-BRIEFING-ALIVE-OK: briefing ke baad app zinda hai"; else echo "FRIDAY-BRIEFING-ALIVE-FAIL: briefing ke baad app band hai"; fi
+
+echo "== 141 Friday online SKIPPED + network restore (Friday voice) =="
+# Online Friday (server /api/tts provider "friday") emulator mein test
+# NAHI ho sakta: local server.py mein provider maujood hai, live server
+# par deploy nahi hai. Ye SKIPPED hai, PASS nahi — agle run mein bhi ye
+# line SKIPPED hi aani chahiye jab tak server deploy na ho.
+echo "FRIDAY-ONLINE-SKIPPED: server /api/tts provider friday deploy nahi hai, online Friday emulator mein test nahi hua"
+adb shell svc wifi enable >/dev/null 2>&1
+adb shell svc data enable >/dev/null 2>&1
+sleep 2
+dismiss_anr
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+
+snapshot_logcat 141
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
 
