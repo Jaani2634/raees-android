@@ -60,6 +60,17 @@ object FridayVoicePack {
     @Volatile
     private var stopRequested = false
 
+    // Har play() ka apna token: stop() ke baad purane play ke callbacks
+    // (pack done / onDone / onError) dab jayein, taake rokne ke baad na
+    // "pack done" aaye na Piper fallback bole. Naya play naya token
+    // leta hai, is liye us ke callbacks aam tareeqe se chalte hain.
+    // (Run #220: stop dabane par hello poori baj gayi - marker aaya,
+    // done bhi aaya. Iski aik wajah test ki timing thi, doosri ye ke
+    // stop ke baad bhi purane play ka onError Piper fallback chala
+    // sakta tha. Token dono raste band karta hai.)
+    private var playGeneration = 0L
+    private var stoppedGeneration = 0L
+
     /** Manifest parho (aik dafa, phir cache). Parse fail ho to khali list. */
     fun loadManifest(context: Context): List<Phrase> {
         cachedManifest?.let { return it }
@@ -129,6 +140,12 @@ object FridayVoicePack {
         }
         val gen = VoiceManager.acquire(OWNER) { stop() }
         stopRequested = false
+        // Is play ka token: stop() aakhri token ko "stopped" mark karta
+        // hai; is token wale callbacks phir dab jate hain.
+        val myPlayGen = synchronized(playerLock) {
+            playGeneration += 1
+            playGeneration
+        }
         val appContext = context.applicationContext
         Thread {
             var mp: MediaPlayer? = null
@@ -166,20 +183,30 @@ object FridayVoicePack {
                     mp.setDataSource(tmpFile.absolutePath)
                 }
                 mp.setOnCompletionListener {
-                    Log.d(TAG, "pack done: ${phrase.file}")
+                    // Stop ke baad completion aaye to "pack done" mat
+                    // likho aur onDone mat bulao - rokna matlab khamoshi.
+                    // (Emulator par stop+release ke baad bhi completion
+                    // aa sakta hai; token us ko bhi rokta hai.)
+                    val wasStopped = synchronized(playerLock) { myPlayGen <= stoppedGeneration }
                     releasePlayer(mp)
                     if (VoiceManager.isCurrent(gen)) {
                         VoiceManager.release(gen)
-                        onDone()
+                        if (!wasStopped) {
+                            Log.d(TAG, "pack done: ${phrase.file}")
+                            onDone()
+                        } else {
+                            Log.d(TAG, "pack done suppressed: stopped play")
+                        }
                     } else {
                         VoiceManager.release(gen)
                     }
                 }
                 mp.setOnErrorListener { _, _, _ ->
+                    val wasStopped = synchronized(playerLock) { myPlayGen <= stoppedGeneration }
                     releasePlayer(mp)
                     if (VoiceManager.isCurrent(gen)) {
                         VoiceManager.release(gen)
-                        onError()
+                        if (!wasStopped) onError()
                     } else {
                         VoiceManager.release(gen)
                     }
@@ -206,9 +233,13 @@ object FridayVoicePack {
             } catch (e: Exception) {
                 Log.e(TAG, "pack play failed: ${e.message}")
                 releasePlayer(mp)
+                val wasStopped = synchronized(playerLock) { myPlayGen <= stoppedGeneration }
                 if (VoiceManager.isCurrent(gen)) {
                     VoiceManager.release(gen)
-                    onError()
+                    // Stop ki wajah se fail hua ho to onError mat bulao:
+                    // warna Piper fallback wahi jumla bol deta hai jo
+                    // user ne abhi roka tha (stop ke baad bhi awaz).
+                    if (!wasStopped) onError()
                 } else {
                     VoiceManager.release(gen)
                 }
@@ -228,16 +259,24 @@ object FridayVoicePack {
 
     /** Bajna band karo (naya jawab aate hi, ya stop button se). */
     fun stop() {
-        Log.d(TAG, "pack stopped")
         stopRequested = true
         val mp: MediaPlayer?
         synchronized(playerLock) {
+            // Is waqt tak ka aakhri play "stopped" - us ke callbacks
+            // (pack done / onDone / onError) ab dab jayenge.
+            stoppedGeneration = playGeneration
             mp = player
             player = null
         }
         if (mp != null) {
+            // Marker sirf tab jab waqai kuch baj raha tha aur ruka:
+            // khaali stop par "pack stopped" likhna test ko dhoka deta
+            // hai (run #220: marker aaya, hello phir bhi poori baji).
+            Log.d(TAG, "pack stopped")
             try { mp.stop() } catch (e: Exception) { }
             try { mp.release() } catch (e: Exception) { }
+        } else {
+            Log.d(TAG, "pack stop: nothing playing")
         }
     }
 }
