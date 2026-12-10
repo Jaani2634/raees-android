@@ -31,7 +31,7 @@ android {
     // honi chahiye (v0.1.8 APK me 172 MB bekaar .part files thin).
     // Default pattern ke sath !*.part jora hai (default badle baghair).
     aaptOptions {
-        noCompress("gguf", "onnx", "zip")
+        noCompress("gguf", "onnx", "zip", "wav")
         ignoreAssetsPattern = "!*.part:!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
 
