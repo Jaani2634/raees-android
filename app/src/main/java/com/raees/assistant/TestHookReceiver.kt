@@ -25,6 +25,13 @@ import java.util.concurrent.TimeUnit
  *                                 pack ya fallback rasta test karne ke
  *                                 liye (emulator mein LiteBrain ka koi
  *                                 jawab pack phrase se match nahi karta).
+ *   cmd=voice, name=friday|fasih|aegis|system
+ *                               -> Piper voice choice seedha set karo
+ *                                 (wahi setter jo settings picker
+ *                                 chalata hai). Friday select karne ka
+ *                                 deterministic rasta: settings dialog
+ *                                 mein ScrollView nahi hai, is liye UI
+ *                                 tap se Friday nahi milti (run #218).
  *   cmd=wake                    -> wake word jesa: HUD LISTENING.
  *   cmd=hud, state=LISTENING    -> HUD state force karo (STANDBY,
  *                                 LISTENING, THINKING, SPEAKING).
@@ -335,6 +342,24 @@ class TestHookReceiver : BroadcastReceiver() {
                         putExtra("raees_speak_text", text)
                     }
                     context.startActivity(i)
+                }
+                "voice" -> {
+                    // Friday select (v0.2.0 fix, emulator run #218):
+                    // settings dialog ka "Awaz" button neeche dab
+                    // gaya hai (ScrollView nahi hai), is liye UI tap
+                    // se Friday select nahi hoti. Ye hook wahi setter
+                    // chalata hai jo settings picker chalata hai
+                    // (PiperTtsEngine.setVoiceChoice), taake test
+                    // deterministic rahe. Sirf debug builds mein.
+                    val name = intent.getStringExtra("name").orEmpty().lowercase()
+                    val voice = when (name) {
+                        "friday" -> PiperTtsEngine.VOICE_FRIDAY
+                        "aegis" -> PiperTtsEngine.VOICE_AEGIS
+                        "system" -> PiperTtsEngine.VOICE_SYSTEM
+                        else -> PiperTtsEngine.VOICE_FASIH
+                    }
+                    PiperTtsEngine.setVoiceChoice(context, voice)
+                    Log.d(TAG, "voice set via hook: $voice")
                 }
                 "briefing" -> {
                     Log.d(TAG, "briefing via hook")

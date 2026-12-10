@@ -27,6 +27,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -2574,9 +2575,18 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 Toast.makeText(this, "Device admin pehle se on hai", Toast.LENGTH_SHORT).show()
             }
         }
+        // v0.2.0 Friday fix (emulator run #218): 22 buttons + 2 fields
+        // aik LinearLayout mein the, ScrollView nahi tha, dialog ki
+        // khidki se neeche wale button (Awaz, Audit log, Screen
+        // lock...) na dikhte the na tap hote the, aur scroll karne
+        // par bhi kuch nahi hota tha. ScrollView mein lapeto taake
+        // sab button scroll karke mil jayein (asal user ke liye bhi).
+        val scroll = ScrollView(this).apply {
+            addView(layout)
+        }
         DialogHelper.builder(this)
             .setTitle(getString(R.string.btn_settings))
-            .setView(layout)
+            .setView(scroll)
             .setPositiveButton("Save karein") { _, _ ->
                 TokenStore.saveToken(this, tokenInput.text.toString())
                 TokenStore.saveServer(this, serverInput.text.toString().trim())
