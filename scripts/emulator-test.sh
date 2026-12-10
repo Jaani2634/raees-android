@@ -865,6 +865,36 @@ PYEOF
   adb shell input tap $coords
 }
 
+coords_of_id() {
+  # $1 = view id suffix, e.g. btnStop — dump se center nikaal kar chhapo,
+  # tap mat karo. Tez tap ke liye: playback shuru hone se PEHLE coords
+  # nikaal lo, bajte hi seedha `adb shell input tap` karo. tap_id ka
+  # dump+pull hot path mein 2-4s leta hai; 5.12s ki hello us se pehle
+  # khatam ho jati hai (run #220: stop dabane tak hello poori baj gayi
+  # thi, jabke "pack stopped" marker khaali aa gaya tha — stop() har
+  # haal mein log karta tha, baj rahi ho ya nahi).
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || return 1
+  python3 - "$1" <<'PYEOF'
+import sys, re, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse('/tmp/dump.xml')
+except Exception:
+    sys.exit(1)
+for node in tree.iter('node'):
+    rid = node.get('resource-id', '')
+    if rid.endswith('id/' + want):
+        b = node.get('bounds', '')
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', b)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            sys.exit(0)
+sys.exit(1)
+PYEOF
+}
+
 tap_text() {
   # $1 = exact node text, e.g. Wait — dump se center nikaal kar tap karo
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
@@ -6572,6 +6602,16 @@ fi
 # STOP-OK khaali pass hua tha jab kuch baja hi nahi tha). Asal
 # saboot ye hai: baj rahi thi, stop daba, aur us ke baad "pack done"
 # nahi aaya, done ka count usi waqt se lo jab playing mili thi.
+# Timing trap (run #220): poll mein 2s + tap_id ka dump+pull 2-4s
+# mil kar tap ko playing ke 6s baad tak le jate hain, jabke hello
+# 5.12s mein khatam ho jati hai — tap tab lagta hai jab kuch baj
+# hi nahi raha hota, aur "pack done" pehle hi aa chuka hota hai.
+# Is liye btnStop ke coords playback se PEHLE nikaal lo, aur bajte
+# hi seedha `input tap` karo (dump hot path mein nahi). App side bhi
+# theek hai: stop() ab "pack stopped" sirf tab likhta hai jab waqai
+# kuch ruka ho, aur stop ke baad "pack done"/onDone/onError dab jate hain.
+STOP138_XY=$(coords_of_id btnStop || true)
+if [ -z "$STOP138_XY" ]; then echo "FRIDAY-STOP-PRECOMPUTE-WARN: btnStop coords pehle se nahi mile, tap_id fallback chalega"; fi
 PLAY138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack playing: friday_01_hello.wav" || true)
 STOP138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
 hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
@@ -6591,7 +6631,14 @@ else
   echo "FRIDAY-STOP-NOPLAY-FAIL: stop dabane se pehle hello baj hi nahi rahi thi"
 fi
 DONE138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
-tap_id btnStop || echo "FRIDAY-STOP-TAP: btnStop nahi mila"
+# Tez tap: coords pehle se nikle hue hain, dump dobara nahi karna —
+# warna hello tap se pehle khatam ho jati hai (run #220 wala masla).
+if [ -n "$STOP138_XY" ]; then
+  echo "tap btnStop (precomputed) at $STOP138_XY"
+  adb shell input tap $STOP138_XY
+else
+  tap_id btnStop || echo "FRIDAY-STOP-TAP: btnStop nahi mila"
+fi
 sleep 3
 dismiss_anr
 STOP138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
@@ -6611,6 +6658,8 @@ if [ "$DONE138_AFTER" -eq "$DONE138_BEFORE" ]; then
 else
   echo "FRIDAY-STOP-NODONE-FAIL: rokne ke bawajood hello poori baj gayi"
 fi
+echo "--- 138 pack timeline (waqt ke sath: done stop se pehle aaya ya baad mein) ---"
+adb logcat -v time -d 2>/dev/null | grep -E "pack (playing|done|stopped)|pack stop:" | tail -12 || true
 shot 138-friday-stop
 dump_ui 138-friday-stop
 
