@@ -18,10 +18,10 @@ import java.util.Locale
  * aur extra spaces nikaal kar) to wahi wav bajti hai, warna false
  * milta hai aur caller Piper fallback leta hai.
  *
- * Sirf aik wav bundled hai (friday_01_hello.wav); baaki 31 manifest
- * me listed hain magar file abhi nahi hai. Missing file par kabhi
- * crash ya error loop nahi: play() seedha false deta hai, taake
- * baaki phrases Colab se generate hokar baad me add ho sakein.
+ * 32 wavs bundled hain (friday_01..friday_32, Qwen3-TTS clone,
+ * Colab T4 se generate). Missing file par kabhi crash ya error
+ * loop nahi: play() seedha false deta hai aur caller Piper
+ * fallback leta hai.
  *
  * Playback MediaPlayer se hai (Piper/Neural wale AudioTrack raste
  * se nahi, kyunke ye tayyar wav hai, PCM generate nahi karna).
@@ -166,6 +166,7 @@ object FridayVoicePack {
                     mp.setDataSource(tmpFile.absolutePath)
                 }
                 mp.setOnCompletionListener {
+                    Log.d(TAG, "pack done: ${phrase.file}")
                     releasePlayer(mp)
                     if (VoiceManager.isCurrent(gen)) {
                         VoiceManager.release(gen)
@@ -200,6 +201,7 @@ object FridayVoicePack {
                 }
                 onAmplitude(0.5f)
                 onStart()
+                Log.d(TAG, "pack playing: ${phrase.file}")
                 mp.start()
             } catch (e: Exception) {
                 Log.e(TAG, "pack play failed: ${e.message}")
@@ -226,6 +228,7 @@ object FridayVoicePack {
 
     /** Bajna band karo (naya jawab aate hi, ya stop button se). */
     fun stop() {
+        Log.d(TAG, "pack stopped")
         stopRequested = true
         val mp: MediaPlayer?
         synchronized(playerLock) {

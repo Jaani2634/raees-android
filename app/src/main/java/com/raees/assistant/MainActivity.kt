@@ -411,6 +411,15 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             }
         }
 
+        // Friday test hook (v0.2.0): seedha bolna, agent loop ke baghair.
+        // Emulator mein LiteBrain ka koi jawab pack phrase se match nahi
+        // karta, is liye pack/fallback rasta sirf isi se test hota hai.
+        intent?.getStringExtra("raees_speak_text")?.let { speakText ->
+            if (speakText.isNotBlank()) {
+                binding.root.post { speak(speakText) }
+            }
+        }
+
         if (intent?.getBooleanExtra("auto_listen", false) == true) {
             Log.d("RaeesCoreTap", "onCreate: auto_listen=true, requestMicAndListen post kar raha hun")
             binding.btnListen.post { requestMicAndListen() }
@@ -651,6 +660,13 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         intent.getStringExtra("raees_voice_text")?.let { hookText ->
             if (hookText.isNotBlank()) {
                 binding.root.post { handleVoiceText(hookText) }
+            }
+        }
+        // Friday test hook (v0.2.0): seedha bolna, agent loop ke baghair
+        // (singleTop: nayi instance nahi banti, yahan se chalti hai).
+        intent.getStringExtra("raees_speak_text")?.let { speakText ->
+            if (speakText.isNotBlank()) {
+                binding.root.post { speak(speakText) }
             }
         }
     }

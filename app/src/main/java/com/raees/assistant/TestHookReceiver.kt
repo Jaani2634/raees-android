@@ -20,6 +20,11 @@ import java.util.concurrent.TimeUnit
  * Extras:
  *   cmd=text, text="..."        -> MainActivity ko voice text (mic ya
  *                                 type box wala rasta hi chalta hai).
+ *   cmd=speak, text="..."       -> seedha bolo (agent loop ke baghair):
+ *                                 MainActivity.speak() chalta hai, Friday
+ *                                 pack ya fallback rasta test karne ke
+ *                                 liye (emulator mein LiteBrain ka koi
+ *                                 jawab pack phrase se match nahi karta).
  *   cmd=wake                    -> wake word jesa: HUD LISTENING.
  *   cmd=hud, state=LISTENING    -> HUD state force karo (STANDBY,
  *                                 LISTENING, THINKING, SPEAKING).
@@ -311,6 +316,25 @@ class TestHookReceiver : BroadcastReceiver() {
                     }
                     Log.d(TAG, "voice text via hook: $text")
                     openMainWithText(context, text)
+                }
+                "speak" -> {
+                    // Friday test (v0.2.0): seedha bolna, agent loop ke
+                    // baghair. Emulator mein LiteBrain ka koi jawab pack
+                    // phrase se match nahi karta, is liye pack ya
+                    // fallback rasta sirf isi se test hota hai.
+                    // Production rasta hi chalta hai (MainActivity.speak
+                    // -> speakWithEmotion -> Friday branch), koi stub nahi.
+                    val text = intent.getStringExtra("text").orEmpty()
+                    if (text.isBlank()) {
+                        Log.d(TAG, "speak cmd with empty text, ignoring")
+                        return
+                    }
+                    Log.d(TAG, "speak via hook: $text")
+                    val i = Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra("raees_speak_text", text)
+                    }
+                    context.startActivity(i)
                 }
                 "briefing" -> {
                     Log.d(TAG, "briefing via hook")
