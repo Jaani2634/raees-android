@@ -74,6 +74,49 @@ jobs:
       - name: Build debug APK
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
 
+      # Friday voice pack (v0.2.0): APK mein assets/tts/friday_pack/
+      # poora hona chahiye — 32 phrase wavs + manifest + ref + README.
+      # Koi aik file bhi missing ho to build FAIL (Friday pack aadha
+      # reh jaye to app crash nahi karti, magar awaz nahi aati — is
+      # liye build waqt hi pakro). Wavs noCompress hain (STORED, nahi
+      # to openFd() nahi chalta aur stream-copy fallback lagta hai).
+      - name: Verify Friday voice pack in APK
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          python3 - "$APK" <<'PYEOF'
+          import json, sys, zipfile
+          apk = sys.argv[1]
+          zf = zipfile.ZipFile(apk)
+          names = set(zf.namelist())
+          manifest = json.loads(zf.read("assets/tts/friday_pack/friday_pack.json"))
+          phrases = manifest["phrases"]
+          missing = []
+          if len(phrases) != 32:
+              print("FRIDAY-APK-FAIL: manifest mein %d phrases hain, 32 chahiye" % len(phrases))
+              sys.exit(1)
+          for p in phrases:
+              entry = "assets/tts/friday_pack/" + p["file"]
+              if entry not in names:
+                  missing.append(entry)
+          for extra in ("assets/tts/friday_pack/friday_pack.json",
+                        "assets/tts/friday_pack/friday_ref.wav",
+                        "assets/tts/friday_pack/README.md"):
+              if extra not in names:
+                  missing.append(extra)
+          if missing:
+              print("FRIDAY-APK-FAIL: APK mein missing: " + ", ".join(missing))
+              sys.exit(1)
+          bad = [i.filename for i in zf.infolist()
+                 if i.filename.startswith("assets/tts/friday_pack/")
+                 and i.filename.endswith(".wav")
+                 and i.compress_type != zipfile.ZIP_STORED]
+          if bad:
+              print("FRIDAY-APK-FAIL: compressed wavs (STORED chahiye): " + ", ".join(bad))
+              sys.exit(1)
+          print("FRIDAY-APK-OK: 32 phrase wavs + manifest + ref + README sab APK mein hain, wavs STORED hain")
+          PYEOF
+
       - name: Rename APK with version
         run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Raees-v0.2.0.apk
 
