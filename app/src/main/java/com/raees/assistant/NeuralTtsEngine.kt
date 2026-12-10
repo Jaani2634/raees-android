@@ -58,6 +58,14 @@ object NeuralTtsEngine {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    // Friday (Qwen3-TTS Space) cold start ~65 s le sakta hai, is liye
+    // Friday calls ke liye read timeout 150 s hai. Baaki providers
+    // ke liye 60 s wesa hi hai.
+    private val fridayClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(150, TimeUnit.SECONDS)
+        .build()
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     /**
@@ -98,11 +106,59 @@ object NeuralTtsEngine {
         onDone: () -> Unit,
         onError: (Reason) -> Unit
     ) {
-        if (urduText.isBlank()) {
+        speakWithProvider(
+            context, urduText, gender, "auto", client, true,
+            onAmplitude, onStart, onDone, onError
+        )
+    }
+
+    /**
+     * Friday voice (Qwen3-TTS clone, English only): server
+     * /api/tts ko provider "friday" ke sath call karo. Friday ke
+     * liye koi key nahi chahiye, is liye serverConfigured latch
+     * yahan check nahi hota aur 503/502 bhi latch ko nahi chherte:
+     * Friday fail ho to sirf ordinary FAILED aata hai aur caller
+     * phrase pack ya Piper fallback leta hai. Callbacks speak()
+     * jese hi hain. Note: text English mein aata hai, Urdu mein nahi.
+     */
+    fun speakFriday(
+        context: Context,
+        text: String,
+        gender: String,
+        onAmplitude: (Float) -> Unit,
+        onStart: () -> Unit,
+        onDone: () -> Unit,
+        onError: (Reason) -> Unit
+    ) {
+        speakWithProvider(
+            context, text, gender, "friday", fridayClient, false,
+            onAmplitude, onStart, onDone, onError
+        )
+    }
+
+    /**
+     * speak() aur speakFriday() ka shared rasta. provider "auto"
+     * (Google/ElevenLabs, key latch active) ya "friday" (key nahi,
+     * latch nahi, 150 s read timeout wala client). Caller ke
+     * callbacks background thread par aate hain, jaise pehle the.
+     */
+    private fun speakWithProvider(
+        context: Context,
+        text: String,
+        gender: String,
+        provider: String,
+        httpClient: OkHttpClient,
+        respectConfigured: Boolean,
+        onAmplitude: (Float) -> Unit,
+        onStart: () -> Unit,
+        onDone: () -> Unit,
+        onError: (Reason) -> Unit
+    ) {
+        if (text.isBlank()) {
             onDone()
             return
         }
-        if (serverConfigured == false) {
+        if (respectConfigured && serverConfigured == false) {
             Log.d(TAG, "speak skip: no neural key, Piper fallback")
             onError(Reason.NO_KEY)
             return
@@ -128,9 +184,9 @@ object NeuralTtsEngine {
                     return@Thread
                 }
                 val body = JSONObject()
-                    .put("text", urduText)
+                    .put("text", text)
                     .put("gender", gender)
-                    .put("provider", "auto")
+                    .put("provider", provider)
                     .toString()
                     .toRequestBody(jsonType)
                 val req = Request.Builder()
@@ -138,20 +194,28 @@ object NeuralTtsEngine {
                     .addHeader("X-Raees-Token", token)
                     .post(body)
                     .build()
-                client.newCall(req).execute().use { response ->
+                httpClient.newCall(req).execute().use { response ->
                     if (response.code == 503) {
-                        // Key nahi hai: cache false karo, dobara
-                        // request na jaye, caller Piper fallback le.
-                        serverConfigured = false
-                        val msg = try {
-                            JSONObject(response.body?.string().orEmpty())
-                                .optString("error", "")
-                        } catch (e: Exception) {
-                            ""
+                        if (respectConfigured) {
+                            // Key nahi hai: cache false karo, dobara
+                            // request na jaye, caller Piper fallback le.
+                            serverConfigured = false
+                            val msg = try {
+                                JSONObject(response.body?.string().orEmpty())
+                                    .optString("error", "")
+                            } catch (e: Exception) {
+                                ""
+                            }
+                            Log.d(TAG, "speak 503 no key: $msg")
+                            VoiceManager.release(gen)
+                            onError(Reason.NO_KEY)
+                        } else {
+                            // Friday ke liye key nahi hoti: 503 bhi
+                            // aam failure hai, latch ko mat chhero.
+                            Log.d(TAG, "speakFriday 503: ordinary failure, no latch")
+                            VoiceManager.release(gen)
+                            onError(Reason.FAILED)
                         }
-                        Log.d(TAG, "speak 503 no key: $msg")
-                        VoiceManager.release(gen)
-                        onError(Reason.NO_KEY)
                         return@Thread
                     }
                     if (!response.isSuccessful) {
@@ -160,7 +224,7 @@ object NeuralTtsEngine {
                         onError(Reason.FAILED)
                         return@Thread
                     }
-                    val provider = response.header("X-TTS-Provider").orEmpty()
+                    val respProvider = response.header("X-TTS-Provider").orEmpty()
                     val voice = response.header("X-TTS-Voice").orEmpty()
                     val rate = response.header("X-TTS-Rate")?.toIntOrNull()
                         ?: SAMPLE_RATE
@@ -179,7 +243,7 @@ object NeuralTtsEngine {
                         onDone()
                         return@Thread
                     }
-                    Log.d(TAG, "speak ok provider=$provider voice=$voice rate=$rate bytes=${pcm.size}")
+                    Log.d(TAG, "speak ok provider=$respProvider voice=$voice rate=$rate bytes=${pcm.size}")
                     onStart()
                     playPcm16Bytes(pcm, rate, onAmplitude, gen)
                     VoiceManager.release(gen)

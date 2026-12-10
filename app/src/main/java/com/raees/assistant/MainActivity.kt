@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var ttsReady = false
     private var piperSpeaking = false
     private var neuralSpeaking = false
+    private var fridaySpeaking = false
 
     /** Aik Awaaz lock (v0.2.0 follow-up): system TTS ka VoiceManager
      * generation. Field is liye hai ke speakSystem() sync hai —
@@ -713,6 +714,14 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     fun speakWithEmotion(text: String, emotion: EmotionEngine.Emotion) {
         binding.reactor.setEmotion(emotion)
         val choice = PiperTtsEngine.getVoiceChoice(this)
+        // Friday (Qwen3-TTS clone, English only): Urdu/Roman-Urdu gate
+        // ko bypass karo, English jawab kabhi system TTS par seedha
+        // na jayein. Tarteeb: online Friday, phir offline phrase
+        // pack, phir Piper fallback, aakhir me system TTS.
+        if (choice == PiperTtsEngine.VOICE_FRIDAY) {
+            speakFriday(text, emotion)
+            return
+        }
         // Urdu (v0.2.0): isRomanUrdu() sirf dict coverage dekhta tha —
         // dict gap wale Roman Urdu jumle English awaz mein bole jate
         // the. isProbablyRomanUrdu() aam lafz bhi dekhta hai, aur
@@ -812,6 +821,98 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 runOnUiThread { speakSystem(text, emotion) }
             }
         )
+    }
+
+    /**
+     * Friday voice rasta (Qwen3-TTS clone, English only). Online ho to
+     * pehle server Friday try karo (provider "friday", koi key nahi
+     * chahiye, 150 s read timeout). Fail ho ya offline ho to phrase
+     * pack, phir Piper fallback. Friday ke liye neural key wali
+     * showNeuralKeyMissingOnce() Toast nahi: Friday keyless hai.
+     */
+    private fun speakFriday(text: String, emotion: EmotionEngine.Emotion) {
+        if (isOnline) {
+            fridaySpeaking = true
+            NeuralTtsEngine.speakFriday(
+                this, text, SettingsStore.getVoiceGender(this),
+                onAmplitude = { level ->
+                    runOnUiThread { binding.waveform.setAmplitude(level) }
+                },
+                onStart = {
+                    runOnUiThread {
+                        binding.statusText.text = getString(R.string.status_speaking)
+                        binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                        binding.waveform.setActive(true)
+                    }
+                },
+                onDone = {
+                    fridaySpeaking = false
+                    runOnUiThread {
+                        binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                        binding.waveform.setActive(false)
+                    }
+                },
+                onError = {
+                    fridaySpeaking = false
+                    runOnUiThread { speakFridayPackOrPiper(text, emotion) }
+                }
+            )
+            return
+        }
+        speakFridayPackOrPiper(text, emotion)
+    }
+
+    /**
+     * Friday offline phrase pack, phir Piper fallback. Pack play()
+     * false de (koi match nahi ya file missing) to fori Piper par
+     * jao; play() true de to onDone/onError callbacks faisla karte
+     * hain. System TTS yahan seedha kabhi nahi: wo sirf Piper ke
+     * onError se aata hai (speakPiper ke andar).
+     */
+    private fun speakFridayPackOrPiper(text: String, emotion: EmotionEngine.Emotion) {
+        val started = FridayVoicePack.play(
+            this, text,
+            onAmplitude = { level ->
+                runOnUiThread { binding.waveform.setAmplitude(level) }
+            },
+            onStart = {
+                runOnUiThread {
+                    binding.statusText.text = getString(R.string.status_speaking)
+                    binding.reactor.setState(ReactorView.ReactorState.SPEAKING)
+                    binding.waveform.setActive(true)
+                }
+            },
+            onDone = {
+                fridaySpeaking = false
+                runOnUiThread {
+                    binding.reactor.setState(ReactorView.ReactorState.IDLE)
+                    binding.waveform.setActive(false)
+                }
+            },
+            onError = {
+                fridaySpeaking = false
+                runOnUiThread { speakPiperFallbackForFriday(text, emotion) }
+            }
+        )
+        if (started) {
+            // onStart async aata hai (prepare ke baad); us se pehle
+            // StreamingSpeaker poll "band hai" dekh kar agla chunk
+            // shuru na kare, is liye flag abhi se true karo.
+            fridaySpeaking = true
+            return
+        }
+        speakPiperFallbackForFriday(text, emotion)
+    }
+
+    /** Friday fallback: gender ke hisab se Fasih/Aegis Piper awaz. */
+    private fun speakPiperFallbackForFriday(text: String, emotion: EmotionEngine.Emotion) {
+        val voice = if (SettingsStore.getVoiceGender(this) == "female") {
+            PiperTtsEngine.VOICE_AEGIS
+        } else {
+            PiperTtsEngine.VOICE_FASIH
+        }
+        val urduText = Transliteration.toUrduScriptIfRoman(this, text)
+        speakPiper(text, urduText, voice, emotion)
     }
 
     /** Purana system TTS rasta (fallback + English). */
@@ -1090,8 +1191,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         systemTtsGen = 0L
         PiperTtsEngine.stop()
         NeuralTtsEngine.stop()
+        FridayVoicePack.stop()
         piperSpeaking = false
         neuralSpeaking = false
+        fridaySpeaking = false
         binding.waveform.setActive(false)
         showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
     }
@@ -1140,6 +1243,8 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             pending.clear()
             chunkActive = false
             PiperTtsEngine.stop()
+            NeuralTtsEngine.stop()
+            FridayVoicePack.stop()
             tts?.stop()
         }
 
@@ -1181,7 +1286,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
         private fun checkChunkDone() {
             if (stopped) return
-            val busy = piperSpeaking || neuralSpeaking || (tts?.isSpeaking == true)
+            val busy = piperSpeaking || neuralSpeaking || fridaySpeaking || (tts?.isSpeaking == true)
             if (busy) {
                 pollHandler.postDelayed(pollRunnable, 200)
                 return
@@ -2328,15 +2433,19 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             startActivity(Intent(this, PacksActivity::class.java))
         }
         // v0.1.7: Piper offline awaz (Fasih male / Aegis female / system).
+        // Friday (Qwen3-TTS clone, English) chauthi choice hai: ye Piper
+        // voice nahi, is liye is par prepare()/Toast wala rasta nahi chalta.
         actionButton(getString(R.string.piper_voice_title)) {
             val voices = arrayOf(
                 getString(R.string.piper_voice_fasih),
                 getString(R.string.piper_voice_aegis),
-                getString(R.string.piper_voice_system)
+                getString(R.string.piper_voice_system),
+                getString(R.string.piper_voice_friday)
             )
             val current = when (PiperTtsEngine.getVoiceChoice(this)) {
                 PiperTtsEngine.VOICE_AEGIS -> 1
                 PiperTtsEngine.VOICE_SYSTEM -> 2
+                PiperTtsEngine.VOICE_FRIDAY -> 3
                 else -> 0
             }
             DialogHelper.builder(this)
@@ -2345,11 +2454,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     val pick = when (which) {
                         1 -> PiperTtsEngine.VOICE_AEGIS
                         2 -> PiperTtsEngine.VOICE_SYSTEM
+                        3 -> PiperTtsEngine.VOICE_FRIDAY
                         else -> PiperTtsEngine.VOICE_FASIH
                     }
                     PiperTtsEngine.setVoiceChoice(this, pick)
                     dialog.dismiss()
-                    if (pick != PiperTtsEngine.VOICE_SYSTEM) {
+                    if (pick != PiperTtsEngine.VOICE_SYSTEM && pick != PiperTtsEngine.VOICE_FRIDAY) {
                         Toast.makeText(this, R.string.piper_preparing, Toast.LENGTH_SHORT).show()
                         PiperTtsEngine.prepare(this, pick) { ok ->
                             runOnUiThread {

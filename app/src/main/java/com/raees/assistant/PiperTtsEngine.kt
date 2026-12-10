@@ -32,8 +32,12 @@ object PiperTtsEngine {
     const val VOICE_FASIH = "fasih"
     const val VOICE_AEGIS = "aegis"
     const val VOICE_SYSTEM = "system"
+    // Friday (Qwen3-TTS voice clone, English only): Piper voice nahi
+    // hai, is liye prepare()/speak() is ko kabhi nahi milta. Choice
+    // sirf MainActivity router aur settings picker me istemal hoti hai.
+    const val VOICE_FRIDAY = "friday"
 
-    /** User ki chuni hui awaz: fasih (default, male), aegis (female), system. */
+    /** User ki chuni hui awaz: fasih (default, male), aegis (female), system, friday. */
     fun getVoiceChoice(context: Context): String {
         val saved = context.getSharedPreferences("raees_launcher", Context.MODE_PRIVATE)
             .getString("piper_voice", null)

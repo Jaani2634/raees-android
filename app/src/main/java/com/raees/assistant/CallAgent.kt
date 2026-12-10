@@ -234,7 +234,21 @@ object CallAgent {
             Log.e(TAG, "speak stopListening failed: ${e.message}")
         }
         CallOverlayService.setStatus(ctx.getString(R.string.call_overlay_speaking))
-        val voice = PiperTtsEngine.getVoiceChoice(ctx)
+        // Friday Piper voice nahi hai (Qwen3 clone, English only):
+        // live call Urdu me hoti hai, is liye Friday chuni ho to
+        // gender ke hisab se Fasih/Aegis par normalize karo, warna
+        // Piper prepare("friday") fail hota aur caller kuch na sunta.
+        // Baaki choices (Fasih/Aegis/system) wese hi guzarti hain.
+        val choice = PiperTtsEngine.getVoiceChoice(ctx)
+        val voice = if (choice == PiperTtsEngine.VOICE_FRIDAY) {
+            if (SettingsStore.getVoiceGender(ctx) == "female") {
+                PiperTtsEngine.VOICE_AEGIS
+            } else {
+                PiperTtsEngine.VOICE_FASIH
+            }
+        } else {
+            choice
+        }
         PiperTtsEngine.speak(
             ctx,
             text,
