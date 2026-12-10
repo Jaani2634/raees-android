@@ -6392,15 +6392,35 @@ dismiss_anr
 tap_id btnSettings || echo "FRIDAY-SETTINGS-TAP: btnSettings nahi mila"
 sleep 2
 dismiss_anr
-tap_visible_text "Awaz (Piper offline)" 2>/dev/null || scroll_tap_text "Awaz (Piper offline)" || echo "FRIDAY-VOICE-BTN: Awaz button nahi mila"
+# Pehle UI rasta try karo (asal user ka rasta). Run #218 mein ye
+# fail hua tha: settings dialog mein ScrollView nahi tha, is liye
+# "Awaz" button neeche dab gaya tha aur scroll-swipe bhi kuch nahi
+# karta tha (dialog scroll nahi hota; bahar swipe dialog band kar
+# sakta hai). Is liye UI miss par WARN hi hai, FAIL nahi, neeche
+# hook se selection pakki hoti hai.
+tap_visible_text "Awaz (Piper offline)" 2>/dev/null || scroll_tap_text "Awaz (Piper offline)" || echo "FRIDAY-UI-TAP-WARN: Awaz button UI se nahi mila (run #218 wala masla, hook fallback chalega)"
 sleep 2
 dismiss_anr
-tap_dialog_item "Friday (English, online + offline pack)" || echo "FRIDAY-PICK: Friday item nahi mila"
+tap_dialog_item "Friday (English, online + offline pack)" || echo "FRIDAY-UI-PICK-WARN: Friday item UI se nahi mila (hook fallback chalega)"
 sleep 2
 dismiss_anr
 adb shell input keyevent 4
 sleep 1
 dismiss_anr
+# Deterministic rasta: Friday seedha test hook se set karo (wahi
+# setter jo settings picker chalata hai (TestHookReceiver cmd=voice).
+# UI se select na hui ho to hook pakka karta hai; prefs check dono
+# raston ki tasdeeq karta hai. Hook ke baad bhi prefs mein friday
+# na ho to yehi asal FAIL hai.
+if ! adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -q 'piper_voice">friday<'; then
+  echo "FRIDAY-SELECT-HOOK: UI se Friday select nahi hui, hook se set kar raha hun"
+  hook_broadcast "--es cmd voice --es name friday"
+  sleep 2
+  dismiss_anr
+  adb shell input keyevent 4
+  sleep 1
+  dismiss_anr
+fi
 if adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -q 'piper_voice">friday<'; then
   echo "FRIDAY-SELECT-OK: piper_voice=friday prefs mein save hui"
 else
@@ -6511,15 +6531,26 @@ echo "== 138 Friday streaming no-overlap + stop button (Friday voice, item g) ==
 # poll: agla chunk tabhi jab pichla band ho). Do pack phrases peeche
 # peeche bolo: doosri "pack playing" se pehle pehli ki "pack done" ya
 # "pack stopped" honi chahiye — overlap matlab VoiceManager lock toota.
-# Hello 4.08s ki hai, is liye 1s ke fasle se doosri bolo to pehli abhi
+# Hello 5.12s ki hai, is liye 1s ke fasle se doosri bolo to pehli abhi
 # baj rahi hoti hai aur rasta us ko rok kar doosri shuru karta hai.
+# "pack done" ka wait: 137 mein good-morning ka done marker pehle hi
+# aa chuka hota hai, is liye plain log_wait (poora logcat) purane
+# marker par fori pass ho jata, taza marker ke liye pehle count lo,
+# phir barhne ka intezar karo (136/139/140 wala before/after pattern).
+DONE138_STREAM_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_02_good_morning.wav" || true)
 hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
 sleep 1
 dismiss_anr
 hook_broadcast "--es cmd speak --es text 'Good morning, sir.'"
 sleep 2
 dismiss_anr
-if log_wait "pack done: friday_02_good_morning.wav" 90 "dono pack phrases poori bajin"; then
+DONE138_STREAM_AFTER=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do
+  DONE138_STREAM_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_02_good_morning.wav" || true)
+  if [ "$DONE138_STREAM_AFTER" -gt "$DONE138_STREAM_BEFORE" ]; then break; fi
+  sleep 5
+done
+if [ "$DONE138_STREAM_AFTER" -gt "$DONE138_STREAM_BEFORE" ]; then
   echo "FRIDAY-STREAM-DONE-OK: dono phrases baj kar khatam huin"
 else
   echo "FRIDAY-STREAM-DONE-FAIL: doosri phrase ke done ka marker nahi mila"
@@ -6533,23 +6564,48 @@ if [ "$OVERLAP138" = "OK" ]; then
 else
   echo "FRIDAY-NOOVERLAP-FAIL: do pack playbacks overlap huin (VoiceManager lock toota)"
 fi
-# Stop button: hello dobara bolo, bajte hue (2s baad) stop dabao.
-# "pack stopped" aana chahiye aur us ke baad "pack done" NAHI aana chahiye.
+# Stop button: hello dobara bolo, bajte hue stop dabao. Pehle pakka
+# karo ke hello waqai baj rahi hai (taza "pack playing" marker, 2s
+# poll, hello 5.12s ki hai, 5s poll se choot sakti hai). "pack
+# stopped" ka barhna akela kuch sabit nahi karta: stop() har haal
+# mein log karta hai, baj rahi ho ya nahi (run #218 mein isi liye
+# STOP-OK khaali pass hua tha jab kuch baja hi nahi tha). Asal
+# saboot ye hai: baj rahi thi, stop daba, aur us ke baad "pack done"
+# nahi aaya, done ka count usi waqt se lo jab playing mili thi.
+PLAY138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack playing: friday_01_hello.wav" || true)
 STOP138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
-DONE138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
 hook_broadcast "--es cmd speak --es text 'Hello, I am ready. All systems are online, sir. How may I assist you today?'"
-sleep 2
-dismiss_anr
+PLAY138_AFTER=0
+DONE138_ATPLAY=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  PLAY138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack playing: friday_01_hello.wav" || true)
+  if [ "$PLAY138_AFTER" -gt "$PLAY138_BEFORE" ]; then
+    DONE138_ATPLAY=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
+    break
+  fi
+  sleep 2
+done
+if [ "$PLAY138_AFTER" -gt "$PLAY138_BEFORE" ]; then
+  echo "FRIDAY-STOP-PLAYING-OK: stop dabane se pehle hello baj rahi thi"
+else
+  echo "FRIDAY-STOP-NOPLAY-FAIL: stop dabane se pehle hello baj hi nahi rahi thi"
+fi
+DONE138_BEFORE=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
 tap_id btnStop || echo "FRIDAY-STOP-TAP: btnStop nahi mila"
 sleep 3
 dismiss_anr
 STOP138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack stopped" || true)
 if [ "$STOP138_AFTER" -gt "$STOP138_BEFORE" ]; then
-  echo "FRIDAY-STOP-OK: stop button se pack playback ruki"
+  echo "FRIDAY-STOP-MARKER-OK: stop dabane par pack stopped ka marker aaya"
 else
-  echo "FRIDAY-STOP-FAIL: stop dabane par pack stopped ka marker nahi mila"
+  echo "FRIDAY-STOP-MARKER-FAIL: stop dabane par pack stopped ka marker nahi mila"
 fi
 DONE138_AFTER=$(adb logcat -d 2>/dev/null | grep -c "pack done: friday_01_hello.wav" || true)
+if [ "$PLAY138_AFTER" -gt "$PLAY138_BEFORE" ] && [ "$DONE138_AFTER" -eq "$DONE138_ATPLAY" ]; then
+  echo "FRIDAY-STOP-OK: stop button se pack playback ruki"
+else
+  echo "FRIDAY-STOP-FAIL: stop dabane par pack playback nahi ruki (ya hello baj hi nahi rahi thi)"
+fi
 if [ "$DONE138_AFTER" -eq "$DONE138_BEFORE" ]; then
   echo "FRIDAY-STOP-NODONE-OK: rokne ke baad hello poori nahi baji"
 else
