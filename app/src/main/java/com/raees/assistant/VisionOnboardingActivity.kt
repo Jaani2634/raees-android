@@ -288,22 +288,29 @@ class VisionOnboardingActivity : AppCompatActivity() {
         if (testRunning) return
         testRunning = true
         Thread {
+          // Crash guard (15 Dec 2026 robot run 3): poora test Throwable
+          // se ghira hai. ML Kit native load failure jaisi Error pehle
+          // Exception wale catch se nikal kar process gira deti thi aur
+          // app home par wapas aa jata tha. Ab aisi ghalti bhi failed
+          // test result ban kar save hoti hai, process zinda rehta hai
+          // aur SHURU KARO kaam karta hai.
+          try {
             val providerFuture = ProcessCameraProvider.getInstance(this)
             var hasCamera = false
             try {
                 val provider = providerFuture.get(10, TimeUnit.SECONDS)
                 hasCamera = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ||
                     provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
-            } catch (e: Exception) {
-                Log.d("RaeesVision", "vision onboarding test camera failed reason=${e.message}")
+            } catch (e: Throwable) {
+                Log.d("RaeesVision", "vision onboarding test camera failed reason=${e.javaClass.simpleName}: ${e.message}")
             }
             val bitmap = VisionPhoto.syntheticTestBitmap()
             var result: VisionDetector.VisionResult? = null
             val worker = Thread {
                 try {
                     result = VisionPhoto.analyseBitmap(bitmap, "onboarding-test")
-                } catch (e: Exception) {
-                    Log.d("RaeesVision", "vision onboarding test worker failed reason=${e.message}")
+                } catch (e: Throwable) {
+                    Log.d("RaeesVision", "vision onboarding test worker failed reason=${e.javaClass.simpleName}: ${e.message}")
                 }
             }.apply {
                 name = "vision-onboard-test"
@@ -340,6 +347,24 @@ class VisionOnboardingActivity : AppCompatActivity() {
             )
             testRunning = false
             runOnUiThread { buildStep() }
+          } catch (t: Throwable) {
+            // Crash guard: koi bhi Error/Exception test ko process
+            // giraye baghair failed result mein badal do.
+            Log.d(
+                "RaeesVision",
+                "vision onboarding test crashed guard reason=${t.javaClass.simpleName}: ${t.message}"
+            )
+            testOk = false
+            testLine = getString(R.string.vision5_onboard_test_fail) +
+                " reason=${t.javaClass.simpleName}: ${t.message}"
+            try {
+                VisionOnboarding.saveTestResult(this, false, testLine)
+            } catch (ignored: Throwable) {
+                // Save bhi fail ho to kam az kam screen par result dikhe.
+            }
+            testRunning = false
+            runOnUiThread { buildStep() }
+          }
         }.start()
     }
 

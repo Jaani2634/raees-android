@@ -238,7 +238,7 @@ object VisionDetector {
                     "vision detect object ms=${System.currentTimeMillis() - start} " +
                         "ok=true objects=${foundList.size}"
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.d(
                     TAG,
                     "vision detect object ms=${System.currentTimeMillis() - start} " +
@@ -261,7 +261,7 @@ object VisionDetector {
                 "vision detect face ms=${System.currentTimeMillis() - start} " +
                     "ok=true faces=${foundFaces.size}"
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.d(
                 TAG,
                 "vision detect face ms=${System.currentTimeMillis() - start} " +
@@ -283,7 +283,7 @@ object VisionDetector {
                 "vision detect text ms=${System.currentTimeMillis() - start} " +
                     "ok=true textLen=${foundText.text.length}"
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.d(
                 TAG,
                 "vision detect text ms=${System.currentTimeMillis() - start} " +
@@ -330,8 +330,8 @@ object VisionDetector {
         val worker = Thread {
             try {
                 result = analyseInternal(bitmap, mode)
-            } catch (e: Exception) {
-                workerFailed = e.message
+            } catch (e: Throwable) {
+                workerFailed = "${e.javaClass.simpleName}: ${e.message}"
             }
         }.apply {
             name = "vision-analyse"
