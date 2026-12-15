@@ -230,7 +230,10 @@ class LauncherActivity : AppCompatActivity() {
             doubleTapDetector.onTouchEvent(event)
             false
         }
-        maybeAskDefaultLauncher()
+        // Default home app wala system dialog pehli launch par NAHI
+        // khulta (robot test 14 Dec 2026: dialog ne screen map rok diya
+        // tha, aur naya user bhi app dekhne se pehle atakta tha). Ab ye
+        // sirf side drawer ke Settings button se khulta hai.
         // v0.2.0: update notification par tap — download poora ho to install prompt.
         maybePromptInstall()
     }
@@ -612,19 +615,10 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     /**
-     * v0.2.0 home redesign: pehli run par seedha RoleManager ka system
-     * dialog (default launcher bane). Home par "Make default launcher"
-     * button nahi hai — install ke baad Raees hi home bane, yahi maqsad hai.
-     * Aik dafa poochha to dobara nahi (flag); user baad mein system
-     * Home settings se bhi badal sakta hai.
+     * Default home app ka system dialog sirf user ke button dabane par
+     * khulta hai (side drawer, Settings). Pehli launch par khud nahi
+     * khulta, taake naya user pehle app dekh sake.
      */
-    private fun maybeAskDefaultLauncher() {
-        if (isDefaultLauncher()) return
-        if (widgetPrefs().getBoolean("default_launcher_asked", false)) return
-        widgetPrefs().edit().putBoolean("default_launcher_asked", true).apply()
-        requestDefaultLauncher()
-    }
-
     private fun requestDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = getSystemService(RoleManager::class.java)
@@ -666,6 +660,13 @@ class LauncherActivity : AppCompatActivity() {
         content.addView(sub)
 
         drawerSection(getString(R.string.drawer_settings_section))
+        drawerItem(getString(R.string.drawer_default_home)) {
+            if (isDefaultLauncher()) {
+                Toast.makeText(this, "Raees pehle se default home app hai", Toast.LENGTH_SHORT).show()
+            } else {
+                requestDefaultLauncher()
+            }
+        }
         drawerItem(getString(R.string.launcher_settings_title)) { showLauncherSettingsDialog() }
         drawerItem(getString(R.string.theme_title)) { showThemeDialog() }
         drawerItem(getString(R.string.font_title)) { showFontDialog() }
