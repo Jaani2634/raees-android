@@ -611,6 +611,7 @@
     <!-- v0.2.0 home + launcher redesign: side drawer, recommended apps, Admin (PIN). -->
     <string name="drawer_menu">Menu</string>
     <string name="drawer_settings_section">Settings</string>
+    <string name="drawer_default_home">Default home app banao</string>
     <string name="drawer_apps_section">Apps</string>
     <string name="drawer_quick_section">Quick actions</string>
     <string name="drawer_folders_section">Folders</string>
