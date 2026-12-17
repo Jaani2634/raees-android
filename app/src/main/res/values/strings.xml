@@ -251,6 +251,11 @@
     <string name="classic_theme">Classic Cyan</string>
     <string name="emerald_theme">Emerald</string>
     <string name="royal_theme">Royal Gold</string>
+    <string name="arc_theme">Arc Reactor</string>
+    <string name="arc_tagline">ARC CORE ONLINE • AI Assistant Ready</string>
+    <string name="arc_mic_hint">Tap karein ya "Raees" bolein, touchless commands on hain</string>
+    <string name="touchless_title">Touchless commands</string>
+    <string name="stt_provider_title">Sunne wala provider (STT)</string>
     <string name="royal_wallpaper">Royal Gold</string>
     <string name="royal_tagline">AI Assistant • Ready</string>
     <string name="royal_mic_hint">Tap to speak with Raees • Hold for voice mode</string>

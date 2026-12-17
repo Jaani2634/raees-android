@@ -41,6 +41,34 @@ class RaeesAccessibilityService : AccessibilityService() {
             return service.performGlobalAction(GLOBAL_ACTION_BACK)
         }
 
+        /** Touchless command: home screen par jao. */
+        fun goHome(): Boolean {
+            val service = instance ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+
+        /** Touchless command: recent apps dikhao. */
+        fun showRecents(): Boolean {
+            val service = instance ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_RECENTS)
+        }
+
+        /** Touchless command: screenshot lo (API 28+ global action). */
+        fun takeScreenshot(): Boolean {
+            val service = instance ?: return false
+            return try {
+                service.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        /** Touchless command: maujooda screen scroll karo. */
+        fun scroll(forward: Boolean): Boolean {
+            val service = instance ?: return false
+            return service.scrollScreen(forward)
+        }
+
         /**
          * Step 3 (v0.1.9): call ka answer button tap karo (Call Agent
          * prototype). System dialer ya WhatsApp call screen par
@@ -85,6 +113,40 @@ class RaeesAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /**
+     * Screen par scrollable node dhoond kar scroll karo. Pehle root
+     * khud, phir bachon mein gehraai se. Na mile to false.
+     */
+    private fun scrollScreen(forward: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val action = if (forward) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        return try {
+            scrollNode(root, action, 0)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun scrollNode(
+        node: AccessibilityNodeInfo,
+        action: Int,
+        depth: Int
+    ): Boolean {
+        if (node.isScrollable && node.performAction(action)) return true
+        if (depth >= 6) return false
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val done = scrollNode(child, action, depth + 1)
+            child.recycle()
+            if (done) return true
+        }
+        return false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

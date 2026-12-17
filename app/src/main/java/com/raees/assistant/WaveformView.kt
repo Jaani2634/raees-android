@@ -28,8 +28,9 @@ class WaveformView @JvmOverloads constructor(
     private var phase = 0f
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        // Royal theme: gold bars; warna pehle jesi cyan bars.
-        color = if (RoyalTheme.isRoyal(context)) RoyalTheme.GOLD
+        // Styled theme: palette bars (Royal gold / Arc red);
+        // warna pehle jesi cyan bars.
+        color = if (RoyalTheme.isStyled(context)) RoyalTheme.palette(context).accent
             else Color.parseColor("#00E5FF")
         strokeWidth = 6f
         strokeCap = Paint.Cap.ROUND

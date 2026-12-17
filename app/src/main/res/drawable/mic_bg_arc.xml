@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arc mic button background (v1.0.0): red ring + deep red core. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/arc_mic_bg" />
+    <stroke android:width="3dp" android:color="@color/arc_red" />
+</shape>

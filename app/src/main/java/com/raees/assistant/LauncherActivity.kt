@@ -170,8 +170,8 @@ class LauncherActivity : AppCompatActivity() {
         setupStep2()
         // Royal theme (v0.2.0): home ka chrome gold + black.
         applyRoyalHomeStyling()
-        // Royal enter animation: halka fade + scale-in (220ms, light).
-        if (RoyalTheme.isRoyal(this)) {
+        // Styled enter animation: halka fade + scale-in (220ms, light).
+        if (RoyalTheme.isStyled(this)) {
             binding.launcherRoot.alpha = 0f
             binding.launcherRoot.scaleX = 0.98f
             binding.launcherRoot.scaleY = 0.98f
@@ -206,7 +206,7 @@ class LauncherActivity : AppCompatActivity() {
         // Royal feature ring (v0.2.0): ring par apps ki jagah 8 feature
         // buttons (Chat, Tools, Vision, Media, Code, Memory, Search,
         // Tasks) — Royal mockup jesa. Baaki themes mein app ring rehta hai.
-        if (RoyalTheme.isRoyal(this)) {
+        if (RoyalTheme.isStyled(this)) {
             binding.orbitalRing.useFeatures = true
             binding.orbitalRing.setFeatures(royalFeatures())
             binding.orbitalRing.onFeatureTap = { handleRoyalFeature(it) }
@@ -433,19 +433,26 @@ class LauncherActivity : AppCompatActivity() {
      * pill, section titles, tiles aur folder buttons gold hote hain.
      */
     private fun applyRoyalHomeStyling() {
-        if (!RoyalTheme.isRoyal(this)) return
+        if (!RoyalTheme.isStyled(this)) return
         val palette = RoyalTheme.palette(this)
+        val arc = ArcTheme.isArc(this)
         binding.root.setBackgroundColor(palette.bg)
         binding.brandText.setTextColor(palette.accent)
         binding.brandText.textSize = 36f
-        binding.brandTagline.text = getString(R.string.royal_tagline)
-        binding.brandTagline.setTextColor(RoyalTheme.RED_BRIGHT)
-        binding.launcherMic.setBackgroundResource(R.drawable.mic_bg_royal)
+        binding.brandTagline.text =
+            getString(if (arc) R.string.arc_tagline else R.string.royal_tagline)
+        binding.brandTagline.setTextColor(
+            if (arc) palette.accent2 else RoyalTheme.RED_BRIGHT
+        )
+        binding.launcherMic.setBackgroundResource(
+            if (arc) R.drawable.mic_bg_arc else R.drawable.mic_bg_royal
+        )
         binding.launcherMic.setColorFilter(palette.accent)
-        binding.launcherVoiceState.text = getString(R.string.royal_mic_hint)
+        binding.launcherVoiceState.text =
+            getString(if (arc) R.string.arc_mic_hint else R.string.royal_mic_hint)
         binding.launcherVoiceState.setTextColor(palette.textDim)
-        binding.launcherWaveform.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
-        binding.searchPill.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
+        binding.launcherWaveform.background = RoyalTheme.glassPanel(this, palette.accent)
+        binding.searchPill.background = RoyalTheme.glassPanel(this, palette.accent)
         binding.searchPill.setTextColor(palette.accent2)
         binding.homeAppsTitle.setTextColor(palette.accent2)
         binding.recommendedTitle.setTextColor(palette.accent2)
@@ -505,7 +512,7 @@ class LauncherActivity : AppCompatActivity() {
     /** Mic pulse animation (Royal): halka scale 1.0 se 1.07, 1.4s
      *  reverse loop. Sirf dikhe to chalta hai (onResume/onPause). */
     private fun startMicPulse() {
-        if (!RoyalTheme.isRoyal(this)) return
+        if (!RoyalTheme.isStyled(this)) return
         stopMicPulse()
         micPulseAnimator = ValueAnimator.ofFloat(1f, 1.07f).apply {
             duration = 1400L
@@ -541,19 +548,20 @@ class LauncherActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(8), dp(16), dp(8))
                 FontHelper.applyTo(this)
                 val selected = cat == selectedCategory
-                val royal = RoyalTheme.isRoyal(this@LauncherActivity)
+                val styled = RoyalTheme.isStyled(this@LauncherActivity)
+                val palette = RoyalTheme.palette(this@LauncherActivity)
                 background = if (selected) {
-                    if (royal) RoyalTheme.glassPanel(this@LauncherActivity, RoyalTheme.GOLD)
+                    if (styled) RoyalTheme.glassPanel(this@LauncherActivity, palette.accent)
                     else HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.GOLD)
                 } else {
-                    if (royal) RoyalTheme.glassPanel(this@LauncherActivity, RoyalTheme.GOLD_DEEP)
+                    if (styled) RoyalTheme.glassPanel(this@LauncherActivity, palette.textDim)
                     else HybridTheme.glassPanel(this@LauncherActivity, HybridTheme.CYAN)
                 }
                 setTextColor(
                     if (selected) {
-                        if (royal) RoyalTheme.GOLD_BRIGHT else HybridTheme.GOLD
+                        if (styled) palette.accent2 else HybridTheme.GOLD
                     } else {
-                        if (royal) RoyalTheme.TEXT_DIM else HybridTheme.CYAN
+                        if (styled) palette.textDim else HybridTheme.CYAN
                     }
                 )
                 setOnClickListener {
@@ -732,7 +740,7 @@ class LauncherActivity : AppCompatActivity() {
                 onClick()
             }
         }
-        if (RoyalTheme.isRoyal(this)) addPressScale(tv)
+        if (RoyalTheme.isStyled(this)) addPressScale(tv)
         binding.drawerContent.addView(tv)
     }
 
@@ -764,9 +772,9 @@ class LauncherActivity : AppCompatActivity() {
             val btn = Button(this).apply {
                 text = "${folder.name} (${folder.apps.size})"
                 FontHelper.applyTo(this)
-                if (RoyalTheme.isRoyal(this@LauncherActivity)) {
+                if (RoyalTheme.isStyled(this@LauncherActivity)) {
                     background = RoyalTheme.goldButton(this@LauncherActivity)
-                    setTextColor(RoyalTheme.GOLD_BRIGHT)
+                    setTextColor(RoyalTheme.palette(this@LauncherActivity).accent2)
                     addPressScale(this)
                 }
                 setOnClickListener { showFolderContents(folder) }

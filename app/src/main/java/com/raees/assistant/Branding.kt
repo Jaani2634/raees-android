@@ -43,11 +43,17 @@ object Branding {
     fun applyTo(textView: TextView) {
         textView.text = brandText(textView.context)
         // Royal theme: gold serif title (professional look), gold glow.
-        // Baaki themes: pehle jesa Orbitron brand.
         if (RoyalTheme.isRoyal(textView.context)) {
             textView.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textView.setTextColor(RoyalTheme.GOLD)
             startGlow(textView, RoyalTheme.GOLD)
+            return
+        }
+        // Arc theme: Orbitron brand, red glow (Video 4 look).
+        if (ArcTheme.isArc(textView.context)) {
+            FontHelper.applyBrand(textView)
+            textView.setTextColor(ArcTheme.RED)
+            startGlow(textView, ArcTheme.RED)
             return
         }
         // v0.1.7: brand text hamesha Orbitron (heading font).

@@ -223,7 +223,7 @@ object FinalPolish {
     fun releaseText(): String {
         val code = BuildConfig.VERSION_CODE
         val name = BuildConfig.VERSION_NAME
-        val file = "Raees-v0.2.0.apk"
+        val file = "Raees-v1.0.0.apk"
         Log.d(TAG, "step14 release versionCode=$code versionName=$name apk=$file")
         return "Release prep:\nversionCode: $code\nversionName: $name\nFile: $file"
     }

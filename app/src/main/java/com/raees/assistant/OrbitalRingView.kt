@@ -201,6 +201,27 @@ class OrbitalRingView @JvmOverloads constructor(
         ringPaint.alpha = 50
         canvas.drawCircle(cx, cy, ringR, ringPaint)
 
+        // Arc reactor tick ring (Video 4 look): bahar chhoti lakeerein,
+        // ring ke ulta ghoomti hain. Sirf aik extra draw pass hai,
+        // koi naya animator nahi — frame budget wesa hi rehta hai.
+        if (ArcTheme.isArc(context)) {
+            val tickR = half * 0.97f
+            tickPaint.color = accent
+            tickPaint.alpha = 140
+            tickPaint.strokeWidth = 2f * resources.displayMetrics.density
+            val ticks = 60
+            for (i in 0 until ticks) {
+                val long = i % 5 == 0
+                val inner = tickR - (if (long) 10f else 5f) * resources.displayMetrics.density
+                val a = Math.toRadians((-spinAngle * 0.5f + i * (360f / ticks)).toDouble())
+                canvas.drawLine(
+                    cx + cos(a).toFloat() * inner, cy + sin(a).toFloat() * inner,
+                    cx + cos(a).toFloat() * tickR, cy + sin(a).toFloat() * tickR,
+                    tickPaint
+                )
+            }
+        }
+
         // Royal feature ring: gold circle + gold icon + gold label.
         // Ring dheere ghoomta hai (spinAngle, pehle jesa) — halki slow
         // rotation, Royal animation ka hissa.
@@ -231,22 +252,30 @@ class OrbitalRingView @JvmOverloads constructor(
     private var featureSpots: List<Triple<Float, Float, FeatureItem>> = emptyList()
 
     private val featureLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = RoyalTheme.TEXT
         textAlign = Paint.Align.CENTER
         textSize = 11f * resources.displayMetrics.density
     }
     private val featureFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = RoyalTheme.PANEL_GLASS
     }
     private val featureRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * resources.displayMetrics.density
-        color = RoyalTheme.GOLD
+    }
+    /** Arc look: bahar wala tick ring, ulta ghoomta hai. */
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
 
-    /** Royal feature buttons draw karo: gold ring, icon, label. */
+    /** Feature buttons draw karo: palette ring, icon, label
+     *  (Royal gold / Arc red — rang draw waqt palette se). */
     private fun drawFeatures(canvas: Canvas, cx: Float, cy: Float, ringR: Float) {
+        val palette = RoyalTheme.palette(context)
+        featureLabelPaint.color = palette.text
+        featureFillPaint.color =
+            if (ArcTheme.isArc(context)) ArcTheme.PANEL_GLASS else RoyalTheme.PANEL_GLASS
+        featureRingPaint.color = palette.accent
         val iconPx = (56 * resources.displayMetrics.density).toInt()
         val halfIcon = iconPx / 2f
         val innerPx = (28 * resources.displayMetrics.density).toInt()
@@ -360,5 +389,18 @@ class OrbitalRingView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         spinAnimator?.cancel()
         pulseAnimator?.cancel()
+    }
+
+    /** Battery rule: screen par nazar na aaye to animation band,
+     *  wapas aaye to dobara shuru. Frame sirf visible par banta hai. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) {
+            if (spinAnimator?.isRunning != true) startSpin()
+            if (pulseAnimator?.isRunning != true) startPulse()
+        } else {
+            spinAnimator?.cancel()
+            pulseAnimator?.cancel()
+        }
     }
 }

@@ -17,15 +17,16 @@ object HybridChatStyle {
     /** Message ka bubble: user cyan, Raees gold. Royal mein dono gold
      *  (user halka gold, Raees gehra gold) — aik hi colour scheme. */
     fun bubbleFor(context: Context, who: String): GradientDrawable {
+        val palette = RoyalTheme.palette(context)
         return if (who == "Aap") {
-            if (RoyalTheme.isRoyal(context)) {
-                RoyalTheme.glassPanel(context, RoyalTheme.GOLD_BRIGHT)
+            if (RoyalTheme.isStyled(context)) {
+                RoyalTheme.glassPanel(context, palette.accent2)
             } else {
                 HybridTheme.userBubble(context)
             }
         } else {
-            if (RoyalTheme.isRoyal(context)) {
-                RoyalTheme.glassPanel(context, RoyalTheme.GOLD)
+            if (RoyalTheme.isStyled(context)) {
+                RoyalTheme.glassPanel(context, palette.accent)
             } else {
                 HybridTheme.raeesBubble(context)
             }
@@ -36,8 +37,13 @@ object HybridChatStyle {
      *  Royal mein Aap halka gold, Raees gold. */
     fun whoColor(context: Context, who: String, emotion: EmotionEngine.Emotion?): Int {
         return when {
-            who == "Aap" -> if (RoyalTheme.isRoyal(context)) RoyalTheme.GOLD_BRIGHT else HybridTheme.CYAN
+            who == "Aap" -> if (RoyalTheme.isStyled(context)) {
+                RoyalTheme.palette(context).accent2
+            } else {
+                HybridTheme.CYAN
+            }
             emotion != null -> emotion.color
+            RoyalTheme.isStyled(context) -> RoyalTheme.palette(context).accent
             else -> HybridTheme.GOLD
         }
     }

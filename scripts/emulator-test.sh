@@ -5537,12 +5537,12 @@ else
 fi
 
 echo "== 118 Release prep + Step 14 screen (Step 14 final polish) =="
-# versionCode 13, versionName 0.4.0, file Raees-v0.2.0.apk.
+# versionCode 14, versionName 1.0.0, file Raees-v1.0.0.apk.
 hook_broadcast "--es cmd step14 --es action release"
 sleep 2
 dismiss_anr
-if log_has "step14 release versionCode=13 versionName=0.4.0 apk=Raees-v0.2.0.apk" "version aur file naam theek hai"; then
-  echo "RELEASE-PREP-OK: versionCode 13, versionName 0.4.0, file Raees-v0.2.0.apk (118)"
+if log_has "step14 release versionCode=14 versionName=1.0.0 apk=Raees-v1.0.0.apk" "version aur file naam theek hai"; then
+  echo "RELEASE-PREP-OK: versionCode 14, versionName 1.0.0, file Raees-v1.0.0.apk (118)"
 else
   echo "RELEASE-PREP-FAIL: release prep ka marker nahi mila"
 fi
@@ -6748,6 +6748,123 @@ sleep 1
 dismiss_anr
 
 snapshot_logcat 141
+
+echo "== 142 Arc redesign render (v1.0.0 final, Video 4 look) =="
+# Arc theme hook se lagao (wahi ThemeEngine jo picker chalata hai),
+# phir home kholo: red arc reactor core, feature ring, strip, mic.
+hook_broadcast "--es cmd theme --es name arc"
+sleep 2
+dismiss_anr
+if log_has "THEME-SET-OK: theme=arc current=arc" "arc theme lag gaya"; then
+  echo "ARC-THEME-OK: Arc Reactor theme active hai (142)"
+else
+  echo "ARC-THEME-FAIL: arc theme ka marker nahi mila (142)"
+fi
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 4
+dismiss_anr
+scroll_to_top
+sleep 1
+dismiss_anr
+shot 142-arc-home
+dump_ui 142-arc-home
+if grep -qi "ARC CORE ONLINE" "$SHOTS/142-arc-home.xml"; then
+  echo "ARC-HOME-OK: arc tagline home par dikhi (142)"
+else
+  echo "ARC-HOME-FAIL: arc tagline home dump mein nahi mili (142)"
+fi
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+dismiss_anr
+shot 142-arc-chat
+snapshot_logcat 142
+
+echo "== 143 Touchless commands (v1.0.0, cmd=command hook) =="
+# Asal OfflineCommands parser/executor chalta hai. Emulator mein
+# accessibility off hai, is liye nav commands graceful Done dete
+# hain (marker phir bhi TOUCHLESS-CMD-OK aata hai).
+hook_broadcast "--es cmd command --es text 'torch on karo'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: torch on karo" "torch command samjha"; then
+  echo "TOUCHLESS-TORCH-OK: torch on command chala (143)"
+else
+  echo "TOUCHLESS-TORCH-FAIL: torch command ka marker nahi mila (143)"
+fi
+hook_broadcast "--es cmd command --es text 'awaz tez karo'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: awaz tez karo" "volume command samjha"; then
+  echo "TOUCHLESS-VOLUME-OK: volume up command chala (143)"
+else
+  echo "TOUCHLESS-VOLUME-FAIL: volume command ka marker nahi mila (143)"
+fi
+hook_broadcast "--es cmd command --es text 'brightness barhao'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: brightness barhao" "brightness command samjha"; then
+  echo "TOUCHLESS-BRIGHTNESS-OK: brightness command chala (143)"
+else
+  echo "TOUCHLESS-BRIGHTNESS-FAIL: brightness command ka marker nahi mila (143)"
+fi
+adb shell input keyevent 4
+sleep 1
+dismiss_anr
+hook_broadcast "--es cmd command --es text 'peeche jao'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: peeche jao" "back command samjha"; then
+  echo "TOUCHLESS-BACK-OK: back command chala (143)"
+else
+  echo "TOUCHLESS-BACK-FAIL: back command ka marker nahi mila (143)"
+fi
+hook_broadcast "--es cmd command --es text 'timer lagao 5 minute'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: timer lagao 5 minute" "timer command samjha"; then
+  echo "TOUCHLESS-TIMER-OK: timer command chala (143)"
+else
+  echo "TOUCHLESS-TIMER-FAIL: timer command ka marker nahi mila (143)"
+fi
+adb shell input keyevent 4
+sleep 1
+dismiss_anr
+hook_broadcast "--es cmd command --es text 'whatsapp kholo'"
+sleep 2
+dismiss_anr
+if log_has "TOUCHLESS-CMD-OK: whatsapp kholo" "whatsapp open command samjha"; then
+  echo "TOUCHLESS-WHATSAPP-OK: whatsapp kholo command chala (143)"
+else
+  echo "TOUCHLESS-WHATSAPP-FAIL: whatsapp command ka marker nahi mila (143)"
+fi
+adb shell input keyevent 4
+sleep 1
+dismiss_anr
+snapshot_logcat 143
+
+echo "== 144 Voice wiring STT provider (v1.0.0) =="
+# Provider picker ka setter hook se: deepgram, phir auto wapas.
+hook_broadcast "--es cmd sttprovider --es name deepgram"
+sleep 2
+dismiss_anr
+if log_has "STT-PROVIDER-OK: provider=deepgram" "deepgram provider set hua"; then
+  echo "STT-PROVIDER-SET-OK: provider picker setter chala (144)"
+else
+  echo "STT-PROVIDER-SET-FAIL: stt provider marker nahi mila (144)"
+fi
+hook_broadcast "--es cmd sttprovider --es name auto"
+sleep 2
+dismiss_anr
+if log_has "STT-PROVIDER-OK: provider=auto" "auto provider wapas set hua"; then
+  echo "STT-AUTO-OK: auto provider (Speechmatics, Deepgram, Groq order) set hai (144)"
+else
+  echo "STT-AUTO-FAIL: auto provider marker nahi mila (144)"
+fi
+snapshot_logcat 144
+adb shell am start -n "$PKG/.LauncherActivity"
+sleep 3
+dismiss_anr
+
 echo "== app alive check =="
 if adb shell pidof "$PKG" >/dev/null 2>&1; then echo "APP ALIVE"; else echo "APP NOT RUNNING (crashed or closed)"; fi
 

@@ -6,15 +6,17 @@ import android.content.Context
  * One-tap theme (Step 2, v0.1.9, Section 11.5).
  *
  * Aik tap mein poora look badle: icons ka rang, reactor ka rang,
- * font, wallpaper aur widget style. Chaar themes hain:
- * Royal Gold (default, v0.2.0 se — Junaid ne Hybrid reject kar ke
- * Royal choose kiya), Hybrid Gold, Classic Cyan, Emerald.
- * Theme id "raees_launcher" prefs mein save hoti hai.
+ * font, wallpaper aur widget style. Paanch themes hain:
+ * Arc Reactor (default, v1.0.0 final redesign — Video 4 red arc
+ * reactor look, Junaid ka 10 Dec faisla), Royal Gold, Hybrid
+ * Gold, Classic Cyan, Emerald. Theme id "raees_launcher" prefs
+ * mein save hoti hai.
  *
- * applyDefaultIfNeeded pehli dafa Royal lagata hai. Purani install
- * par Hybrid chuna hua ho to aik dafa Royal par migrate karta hai
- * (KEY_ROYAL_MIGRATED) — user ne Classic/Emerald chuna ho to woh
- * wesa hi rehta hai, us ko zabardasti nahi badalte.
+ * applyDefaultIfNeeded pehli dafa Arc lagata hai. Purani install
+ * par jo bhi theme ho, aik dafa Arc par migrate karta hai
+ * (KEY_ARC_MIGRATED) kyunke v1.0.0 ka final look yahi hai; user
+ * theme picker se kabhi bhi wapas ja sakta hai, us ke baad
+ * migration dobara nahi chalti.
  *
  * Har theme sirf pehle se maujood valid values istemal karti hai
  * (LauncherPrefs accent keys aur wallpaper choices, ReactorSettings
@@ -23,6 +25,7 @@ import android.content.Context
  */
 object ThemeEngine {
 
+    const val THEME_ARC = "arc"
     const val THEME_ROYAL = "royal"
     const val THEME_HYBRID = "hybrid"
     const val THEME_CLASSIC = "classic"
@@ -33,6 +36,7 @@ object ThemeEngine {
     private const val KEY_WIDGET_STYLE = "widget_style"
     private const val KEY_THEME_APPLIED = "theme_applied_once"
     private const val KEY_ROYAL_MIGRATED = "royal_migrated_once"
+    private const val KEY_ARC_MIGRATED = "arc_migrated_once"
 
     data class Theme(
         val id: String,
@@ -44,6 +48,7 @@ object ThemeEngine {
     )
 
     val THEMES = listOf(
+        Theme(THEME_ARC, R.string.arc_theme, "crimson", "red", "orbitron", "crimson"),
         Theme(THEME_ROYAL, R.string.royal_theme, "gold", "gold", "system", "royal"),
         Theme(THEME_HYBRID, R.string.hybrid_theme, "gold", "gold", "orbitron", "hud"),
         Theme(THEME_CLASSIC, R.string.classic_theme, "cyan", "cyan", "orbitron", "cyan"),
@@ -54,7 +59,7 @@ object ThemeEngine {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun currentThemeId(context: Context): String =
-        prefs(context).getString(KEY_THEME, THEME_ROYAL) ?: THEME_ROYAL
+        prefs(context).getString(KEY_THEME, THEME_ARC) ?: THEME_ARC
 
     fun themeById(id: String): Theme =
         THEMES.firstOrNull { it.id == id } ?: THEMES[0]
@@ -88,21 +93,20 @@ object ThemeEngine {
         prefs(context).getString(KEY_WIDGET_STYLE, currentThemeId(context))
             ?: currentThemeId(context)
 
-    /** Pehli dafa khule to Royal default lagao; purani Hybrid
-     *  install aik dafa Royal par migrate karo (Classic/Emerald
-     *  user ki marzi se wese hi rehte hain). */
+    /** Pehli dafa khule to Arc default lagao; purani install ko
+     *  aik dafa Arc par migrate karo (v1.0.0 final look). Us ke
+     *  baad user ki theme marzi wesi hi rehti hai. */
     fun applyDefaultIfNeeded(context: Context) {
         if (!prefs(context).getBoolean(KEY_THEME_APPLIED, false)) {
-            applyTheme(context, THEME_ROYAL)
+            applyTheme(context, THEME_ARC)
             prefs(context).edit().putBoolean(KEY_THEME_APPLIED, true).apply()
             prefs(context).edit().putBoolean(KEY_ROYAL_MIGRATED, true).apply()
+            prefs(context).edit().putBoolean(KEY_ARC_MIGRATED, true).apply()
             return
         }
-        if (!prefs(context).getBoolean(KEY_ROYAL_MIGRATED, false) &&
-            currentThemeId(context) == THEME_HYBRID
-        ) {
-            applyTheme(context, THEME_ROYAL)
-            prefs(context).edit().putBoolean(KEY_ROYAL_MIGRATED, true).apply()
+        if (!prefs(context).getBoolean(KEY_ARC_MIGRATED, false)) {
+            applyTheme(context, THEME_ARC)
+            prefs(context).edit().putBoolean(KEY_ARC_MIGRATED, true).apply()
         }
     }
 }

@@ -23,10 +23,14 @@ import java.util.concurrent.TimeUnit
  * Step 7 (v0.1.9, Section 11.3): voice ka aik saaf rasta.
  *
  * Teen hisse, aik jagah se faisla hota hai (chooseRoute):
- * 1. Online Groq Whisper poori baat ke liye (default, Realtime
- *    Phase 1): server par Groq key ho to poori baat Whisper se
- *    transcribe ho (server route /api/transcribe, key na ho to
- *    503 aur saaf message). Urdu sunne ka asal rasta yehi hai.
+ * 1. Online STT poori baat ke liye (v1.0.0): server route
+ *    /api/stt, provider order Speechmatics (Urdu/Hindi), phir
+ *    Deepgram Nova-3 Urdu, phir Groq Whisper. Settings se
+ *    provider chuna ja sakta hai (SettingsStore.getSttProvider),
+ *    default "auto" hai aur server order chalata hai. Purane
+ *    server par /api/stt na ho (404) to purana /api/transcribe
+ *    (Groq) rasta fallback hai. Koi key na ho to 503 aur saaf
+ *    message. Keys server dashboard Key Manager mein hain.
  * 2. Offline Vosk simple commands ke liye: chhota English model
  *    pehle se APK mein bundled hai, Roman Urdu commands keyword se
  *    pehchane jate hain (call, sms, gaana, kholo, search). Internet
@@ -63,6 +67,12 @@ object VoiceRoute {
      * false, taake Whisper rasta ghalat na chune. */
     @Volatile
     var groqConfiguredCached: Boolean = false
+
+    /** Online STT ka koi provider configured hai ya nahi
+     *  (speechmatics/deepgram/groq mein se koi aik). MainActivity
+     *  onCreate mein KeyStatus.fetch se bharta hai. */
+    @Volatile
+    var sttConfiguredCached: Boolean = false
 
     @Volatile
     private var recording: Boolean = false
@@ -106,8 +116,12 @@ object VoiceRoute {
             "torch", "flash", "ٹارچ", "batti", "light",
             "wifi", "bluetooth",
             "youtube", "news", "khabar", "khabrein",
-            "sleep", "volume", "awaz",
-            "screen lock", "notification"
+            "sleep", "volume", "awaz", "آواز",
+            "screen lock", "notification",
+            "whatsapp", "brightness", "roshni", "timer",
+            "screenshot", "scroll", "peeche jao", "back jao",
+            "home jao", "recents", "pause", "agla gaana",
+            "pichla gaana", "mute"
         )
         return keywords.any { lower.contains(it) }
     }
@@ -206,44 +220,74 @@ object VoiceRoute {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .build()
-        val body = MultipartBody.Builder()
+        // v1.0.0: pehle /api/stt (provider order Speechmatics,
+        // Deepgram, Groq). Purana server 404 de to /api/transcribe
+        // (Groq Whisper) fallback, taake deploy se pehle bhi chale.
+        val provider = SettingsStore.getSttProvider(context)
+        val sttResult = postTranscribe(client, server, token, wavFile, "/api/stt", provider)
+        if (sttResult != null) return sttResult
+        Log.d(TAG, "transcribe: /api/stt nahi mila, /api/transcribe fallback")
+        return postTranscribe(client, server, token, wavFile, "/api/transcribe", null)
+            ?: TranscribeResult.Failed("Transcribe nahi ho saka, server rasta nahi mila")
+    }
+
+    /**
+     * Aik transcribe POST. 404 par null (caller fallback kare),
+     * warna TranscribeResult. Provider field sirf /api/stt par
+     * jata hai. Key ki value kabhi log nahi hoti.
+     */
+    private fun postTranscribe(
+        client: OkHttpClient,
+        server: String,
+        token: String,
+        wavFile: File,
+        path: String,
+        provider: String?
+    ): TranscribeResult? {
+        val bodyBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart(
                 "audio", "voice.wav",
                 wavFile.asRequestBody("audio/wav".toMediaType())
             )
-            .build()
+        if (provider != null) {
+            bodyBuilder.addFormDataPart("provider", provider)
+            bodyBuilder.addFormDataPart("language", "ur")
+        }
         val req = Request.Builder()
-            .url("$server/api/transcribe")
+            .url("$server$path")
             .addHeader("X-Raees-Token", token)
-            .post(body)
+            .post(bodyBuilder.build())
             .build()
         client.newCall(req).execute().use { response ->
             val text = response.body?.string().orEmpty()
+            if (response.code == 404) return null
             if (response.code == 503) {
                 val serverMsg = try {
                     JSONObject(text).optString("error", "")
                 } catch (e: Exception) {
                     ""
                 }
-                Log.d(TAG, "transcribe: 503 groq key nahi hai")
+                Log.d(TAG, "transcribe: 503 stt key nahi hai path=$path")
                 return TranscribeResult.NoKey(
-                    if (serverMsg.isNotBlank()) serverMsg else missingKeyMessage("Groq")
+                    if (serverMsg.isNotBlank()) serverMsg else missingKeyMessage("STT")
                 )
             }
             if (!response.isSuccessful) {
-                Log.d(TAG, "transcribe: server ${response.code}")
+                Log.d(TAG, "transcribe: server ${response.code} path=$path")
                 return TranscribeResult.Failed("Transcribe nahi ho saka, server ne ${response.code} diya")
             }
-            val heard = try {
-                JSONObject(text).optString("text", "").trim()
+            val json = try {
+                JSONObject(text)
             } catch (e: Exception) {
-                ""
+                null
             }
+            val heard = json?.optString("text", "")?.trim().orEmpty()
             if (heard.isBlank()) {
                 return TranscribeResult.Failed("Kuch suna nahi gaya, dobara bolein")
             }
-            Log.d(TAG, "transcribe: ok len=${heard.length}")
+            val usedProvider = json?.optString("provider", "").orEmpty()
+            Log.d(TAG, "transcribe: ok len=${heard.length} provider=$usedProvider path=$path")
             return TranscribeResult.Ok(heard)
         }
     }
@@ -262,11 +306,12 @@ object VoiceRoute {
             val result: Pair<Boolean, String> = if (rows == null) {
                 false to "Server se rabta nahi hua, offline mode mein chal raha hun"
             } else {
-                val groq = rows.firstOrNull { it.kind == "groq" }
-                if (groq != null && groq.configured) {
-                    true to "Groq key theek hai, poori baat Whisper se sununga"
+                val sttKinds = listOf("speechmatics", "deepgram", "groq")
+                val ready = rows.firstOrNull { it.kind in sttKinds && it.configured }
+                if (ready != null) {
+                    true to "STT key theek hai (${ready.kind}), poori baat online sununga"
                 } else {
-                    false to missingKeyMessage("Groq")
+                    false to missingKeyMessage("STT")
                 }
             }
             Log.d(TAG, "whisper available=${result.first}")

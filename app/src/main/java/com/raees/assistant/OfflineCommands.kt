@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.text.format.DateFormat
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import java.util.Calendar
 
@@ -44,6 +45,46 @@ object OfflineCommands {
         val lower = text.lowercase().trim().replace('آ', 'ا')
 
         return when {
+            // Touchless (v1.0.0): WhatsApp sab se pehle, warna
+            // "whatsapp par message bhejo" SMS branch mein phans jata.
+            lower.contains("whatsapp") || lower.contains("واٹس ایپ") ->
+                doWhatsApp(context, text, lower, narrator)
+            // Touchless navigation (AccessibilityService): back,
+            // home, recents, scroll, screenshot — bina touch kiye.
+            lower.contains("screenshot") || lower.contains("screen shot") ||
+                lower.contains("اسکرین شاٹ") -> doNav("screenshot", narrator)
+            lower.contains("recent apps") || lower.contains("recents") ||
+                lower.contains("recent dikhao") -> doNav("recents", narrator)
+            lower.contains("scroll") || lower.contains("اسکرول") ->
+                doNav(
+                    if (lower.contains("upar") || lower.contains("up") ||
+                        lower.contains("اوپر")
+                    ) "scroll_up" else "scroll_down",
+                    narrator
+                )
+            lower.contains("peeche jao") || lower.contains("back jao") ||
+                lower.contains("go back") || lower.contains("wapas jao") ||
+                lower.contains("پیچھے جاؤ") || lower == "back" ->
+                doNav("back", narrator)
+            lower.contains("home jao") || lower.contains("home screen") ||
+                lower.contains("go home") || lower.contains("ہوم اسکرین") ->
+                doNav("home", narrator)
+            // Media keys: pause/resume/next/previous (gaana branch
+            // se pehle, warna "agla gaana" play mein phans jata).
+            lower.contains("agla gaana") || lower.contains("next song") ||
+                lower.contains("اگلا گانا") -> doMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT, "Agla gaana chala diya", narrator)
+            lower.contains("pichla gaana") || lower.contains("previous song") ||
+                lower.contains("پچھلا گانا") -> doMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Pichla gaana chala diya", narrator)
+            lower.contains("pause") || lower.contains("gaana roko") ||
+                lower.contains("گانا روکو") -> doMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE, "Gaana rok diya", narrator)
+            lower.contains("resume") || lower.contains("phir chalao") ->
+                doMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY, "Gaana phir chala diya", narrator)
+            // Brightness (torch "light" branch se pehle).
+            lower.contains("brightness") || lower.contains("roshni") ||
+                lower.contains("روشنی") -> doBrightness(context, lower, narrator)
+            // Timer (alarm se alag: "5 minute ka timer lagao").
+            lower.contains("timer") || lower.contains("ٹائمر") ->
+                doTimer(context, lower, narrator)
             lower.contains("call") || lower.contains("phone lagao") || lower.contains("کال") -> doCall(context, lower, narrator)
             lower.contains("sms parho") || lower.contains("message parho") || lower.contains("last message") || lower.contains("میسج پڑھو") -> readSms(context, narrator)
             lower.startsWith("sms") || lower.contains("sms bhejo") || lower.contains("message bhejo") || lower.contains("میسج بھیجو") || lower.contains("میسج بھیج") -> sendSms(context, text, narrator)
@@ -54,12 +95,20 @@ object OfflineCommands {
             lower.contains("playit") -> doPlayit(context, text, narrator)
             lower.contains("sleep timer") || lower.contains("sleep") -> doSleepTimer(context, lower, narrator)
             lower.contains("wifi") && (lower.contains("connect") || lower.contains("se connect")) -> doWifiConnect(context, text, narrator)
+            lower.contains("bluetooth") && lower.contains("settings") ->
+                openBluetoothSettings(context, narrator)
             lower.contains("bluetooth") -> doBluetooth(context, text, narrator)
-            lower.contains("screen lock") || lower == "lock karo" || lower.contains("screen lock karo") -> doScreenLock(context, narrator)
+            lower.contains("screen lock") || lower == "lock karo" || lower.contains("screen lock karo") || lower.contains("اسکرین لاک") -> doScreenLock(context, narrator)
             lower.contains("gaana band") || lower.contains("music band") || lower.contains("song band") || lower.contains("گانا بند") -> stopMusic(context, narrator)
             lower.contains("gaana") || lower.contains("music") || lower.contains("song chalao") || lower.contains("play") || lower.contains("گانا") -> playMusic(context, narrator)
             lower.contains("search") || lower.contains("تلاش") -> doSearch(context, text, narrator, isOnline)
-            lower.startsWith("kholo") || lower.startsWith("open") || lower.startsWith("کھولو") -> openApp(context, text, narrator)
+            // App kholo: "kholo whatsapp" aur "whatsapp kholo" dono.
+            // wifi/bluetooth/torch/alarm/settings wali baat app nahi hai.
+            (lower.contains("kholo") || lower.contains("کھولو") ||
+                lower.startsWith("open") || lower.contains("open karo")) &&
+                !lower.contains("wifi") && !lower.contains("bluetooth") &&
+                !lower.contains("torch") && !lower.contains("alarm") &&
+                !lower.contains("settings") -> openApp(context, text, narrator)
             // Torch: OFF wali shartein PEHLE, warna "ٹارچ بند کرو" bhi ON
             // branch me phans jata hai (bare "ٹارچ" ON se pehle check hota tha).
             lower.contains("torch off") || lower.contains("torch af") || lower.contains("torch of") || lower.contains("flash off") || lower.contains("torch band") || lower.contains("ٹارچ بند") || lower.contains("ٹارچ اف") || lower.contains("batti band") || lower.contains("light off") -> setTorch(context, false, narrator)
@@ -68,9 +117,11 @@ object OfflineCommands {
             lower.contains("alarm") || lower.contains("الارم") -> setAlarm(context, lower, narrator)
             lower.contains("time") || lower.contains("waqt") || lower.contains("وقت") -> tellTime(context, narrator)
             lower.contains("notification") || lower.contains("notifications parho") -> readNotifications(narrator)
-            lower.contains("volume up") || lower.contains("awaz tez") -> adjustVolume(context, AudioManager.ADJUST_RAISE, narrator)
-            lower.contains("volume down") || lower.contains("awaz kam") -> adjustVolume(context, AudioManager.ADJUST_LOWER, narrator)
-            lower.contains("wifi") -> openWifiPanel(context, narrator)
+            lower.contains("volume up") || lower.contains("awaz tez") || lower.contains("آواز تیز") -> adjustVolume(context, AudioManager.ADJUST_RAISE, narrator)
+            lower.contains("volume down") || lower.contains("awaz kam") || lower.contains("آواز کم") -> adjustVolume(context, AudioManager.ADJUST_LOWER, narrator)
+            lower.contains("mute") || lower.contains("awaz band") || lower.contains("آواز بند") -> setVolumeLevel(context, 0, narrator)
+            lower.contains("volume full") || lower.contains("awaz full") || lower.contains("volume max") -> setVolumeLevel(context, -1, narrator)
+            lower.contains("wifi") || lower.contains("وائی فائی") -> openWifiPanel(context, narrator)
             else -> Outcome.NotACommand
         }
     }
@@ -560,6 +611,239 @@ object OfflineCommands {
         }
         narrator.failed("WiFi settings nahi khul saki")
         return Outcome.Done("WiFi settings nahi khul saki")
+    }
+
+    // ---------- Touchless commands (v1.0.0) ----------
+
+    /**
+     * WhatsApp: "whatsapp par <number/naam> ko message bhejo <text>"
+     * ho to wa.me link se chat kholo (bhejna user ke haath mein,
+     * SMS wale confirm rule jesa). Sirf "whatsapp kholo" ho to app
+     * kholo. Number na mile to share sheet se text bhejo.
+     */
+    private fun doWhatsApp(
+        context: Context,
+        original: String,
+        lower: String,
+        narrator: TaskNarrator
+    ): Outcome {
+        val wantsMessage = lower.contains("message") || lower.contains("bhejo") ||
+            lower.contains("msg") || lower.contains("میسج")
+        if (!wantsMessage) {
+            return openApp(context, "kholo whatsapp", narrator)
+        }
+        narrator.started("WhatsApp message tayyar kar raha hun")
+        val cleaned = original
+            .replace("whatsapp", "", ignoreCase = true)
+            .replace("par", "", ignoreCase = true)
+            .replace("message bhejo", "", ignoreCase = true)
+            .replace("message", "", ignoreCase = true)
+            .replace("bhejo", "", ignoreCase = true)
+            .replace("ko", "", ignoreCase = true)
+            .trim()
+        val digits = extractDigits(cleaned)
+        var number: String? = null
+        var message: String? = null
+        if (digits != null) {
+            number = normalizeNumber(digits).removePrefix("+")
+            message = cleaned.replace(digits, "").trim()
+        } else {
+            val name = cleaned.split(" ").firstOrNull().orEmpty()
+            val found = findContactNumber(context, name.lowercase())
+            if (found != null) {
+                number = normalizeNumber(found).removePrefix("+")
+                message = cleaned.replace(name, "", ignoreCase = true).trim()
+            }
+        }
+        val intent = if (!number.isNullOrBlank()) {
+            val textParam = if (message.isNullOrBlank()) "" else
+                "?text=" + Uri.encode(message)
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number$textParam"))
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                setPackage("com.whatsapp")
+                putExtra(Intent.EXTRA_TEXT, message ?: cleaned)
+            }
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!IntentHelper.safeStart(context, intent)) {
+            narrator.failed("WhatsApp nahi khul saka, app maujood hai ya nahi dekhein")
+            return Outcome.Done("WhatsApp nahi khul saka")
+        }
+        narrator.finished("WhatsApp khol diya, message bhej dein")
+        return Outcome.Done("WhatsApp khol diya, message bhej dein")
+    }
+
+    /** Accessibility navigation: back/home/recents/scroll/screenshot. */
+    private fun doNav(action: String, narrator: TaskNarrator): Outcome {
+        val ok = when (action) {
+            "back" -> RaeesAccessibilityService.goBack()
+            "home" -> RaeesAccessibilityService.goHome()
+            "recents" -> RaeesAccessibilityService.showRecents()
+            "screenshot" -> RaeesAccessibilityService.takeScreenshot()
+            "scroll_down" -> RaeesAccessibilityService.scroll(true)
+            "scroll_up" -> RaeesAccessibilityService.scroll(false)
+            else -> false
+        }
+        val msg = if (ok) {
+            when (action) {
+                "back" -> "Peeche chala gaya"
+                "home" -> "Home screen par aa gaya"
+                "recents" -> "Recent apps dikha diye"
+                "screenshot" -> "Screenshot le liya"
+                "scroll_down" -> "Neeche scroll kar diya"
+                else -> "Upar scroll kar diya"
+            }
+        } else {
+            "Ye kaam accessibility se hota hai. Settings mein Raees accessibility on karein, phir bina touch ke chalega"
+        }
+        if (ok) narrator.finished(msg) else narrator.failed(msg)
+        return Outcome.Done(msg)
+    }
+
+    /** Media key bhejo: pause/play/next/previous, har player par. */
+    private fun doMediaKey(
+        context: Context,
+        keyCode: Int,
+        spoken: String,
+        narrator: TaskNarrator
+    ): Outcome {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            narrator.finished(spoken)
+            Outcome.Done(spoken)
+        } catch (e: Exception) {
+            narrator.failed("Media control nahi chala")
+            Outcome.Done("Media control nahi chala")
+        }
+    }
+
+    /**
+     * Brightness barhao/kam karo. WRITE_SETTINGS ijazat na ho to
+     * us ki settings screen kholo aur saaf batao (crash nahi).
+     */
+    private fun doBrightness(
+        context: Context,
+        lower: String,
+        narrator: TaskNarrator
+    ): Outcome {
+        if (!Settings.System.canWrite(context)) {
+            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                data = Uri.parse("package:" + context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            IntentHelper.safeStart(context, intent)
+            val msg = "Brightness badalne ki ijazat chahiye, settings khol di hai, Raees ko allow karein"
+            narrator.failed(msg)
+            return Outcome.Done(msg)
+        }
+        return try {
+            val resolver = context.contentResolver
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val current = Settings.System.getInt(
+                resolver, Settings.System.SCREEN_BRIGHTNESS, 128
+            )
+            val up = lower.contains("barhao") || lower.contains("tez") ||
+                lower.contains("up") || lower.contains("زیادہ") ||
+                lower.contains("بڑھاؤ")
+            val next = (current + if (up) 51 else -51).coerceIn(10, 255)
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, next)
+            val msg = if (up) "Brightness barha di" else "Brightness kam kar di"
+            narrator.finished(msg)
+            Outcome.Done(msg)
+        } catch (e: Exception) {
+            narrator.failed("Brightness nahi badli")
+            Outcome.Done("Brightness nahi badli")
+        }
+    }
+
+    /** Timer lagao: "5 minute ka timer", "paanch minute timer". */
+    private fun doTimer(
+        context: Context,
+        lower: String,
+        narrator: TaskNarrator
+    ): Outcome {
+        val wordNumbers = mapOf(
+            "ek" to 1, "do" to 2, "teen" to 3, "chaar" to 4,
+            "paanch" to 5, "chhe" to 6, "saat" to 7, "aath" to 8,
+            "nau" to 9, "das" to 10, "pandrah" to 15, "bees" to 20,
+            "tees" to 30
+        )
+        val digitMatch = Regex("(\\d+)\\s*(minute|min|second|sec)").find(lower)
+        val seconds: Int = when {
+            digitMatch != null -> {
+                val value = digitMatch.groupValues[1].toIntOrNull() ?: 5
+                if (digitMatch.groupValues[2].startsWith("sec")) value else value * 60
+            }
+            else -> {
+                val word = wordNumbers.entries.firstOrNull { lower.contains(it.key) }
+                (word?.value ?: 5) * 60
+            }
+        }.coerceIn(5, 86400)
+        val intent = Intent(android.provider.AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Raees timer")
+            putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (!IntentHelper.safeStart(context, intent)) {
+            val msg = "Timer lagane ki screen nahi khul saki, clock app nahi mili"
+            narrator.failed(msg)
+            return Outcome.Done(msg)
+        }
+        val minutes = seconds / 60
+        val msg = if (minutes >= 1) {
+            "$minutes minute ka timer laga diya, confirm kar dein"
+        } else {
+            "$seconds second ka timer laga diya, confirm kar dein"
+        }
+        narrator.finished(msg)
+        return Outcome.Done(msg)
+    }
+
+    /** Bluetooth settings screen kholo. */
+    private fun openBluetoothSettings(
+        context: Context,
+        narrator: TaskNarrator
+    ): Outcome {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (!IntentHelper.safeStart(context, intent)) {
+            narrator.failed("Bluetooth settings nahi khul saki")
+            return Outcome.Done("Bluetooth settings nahi khul saki")
+        }
+        narrator.finished("Bluetooth settings khol di")
+        return Outcome.Done("Bluetooth settings khol di")
+    }
+
+    /** Volume seedha level par: 0 = mute, -1 = full. */
+    private fun setVolumeLevel(
+        context: Context,
+        level: Int,
+        narrator: TaskNarrator
+    ): Outcome {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val target = if (level < 0) max else level.coerceIn(0, max)
+            am.setStreamVolume(
+                AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI
+            )
+            val msg = if (target == 0) "Awaz band kar di" else "Awaz full kar di"
+            narrator.finished(msg)
+            Outcome.Done(msg)
+        } catch (e: Exception) {
+            narrator.failed("Awaz nahi badli")
+            Outcome.Done("Awaz nahi badli")
+        }
     }
 
     private fun extractDigits(text: String): String? {

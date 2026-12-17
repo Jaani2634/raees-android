@@ -28,6 +28,8 @@ object ReactorSettings {
     const val ACCENT_GREEN = "green"
     // Step 2 (v0.1.9) Hybrid theme: gold accent.
     const val ACCENT_GOLD = "gold"
+    // v1.0.0 Arc theme: red arc reactor accent (Video 4 look).
+    const val ACCENT_RED = "red"
 
     const val SIZE_SMALL = "small"
     const val SIZE_NORMAL = "normal"
@@ -44,7 +46,7 @@ object ReactorSettings {
         prefs(context).getString(KEY_ACCENT, ACCENT_CYAN) ?: ACCENT_CYAN
 
     fun setAccent(context: Context, accent: String) {
-        val safe = if (accent in listOf(ACCENT_CYAN, ACCENT_AMBER, ACCENT_GREEN, ACCENT_GOLD)) accent else ACCENT_CYAN
+        val safe = if (accent in listOf(ACCENT_CYAN, ACCENT_AMBER, ACCENT_GREEN, ACCENT_GOLD, ACCENT_RED)) accent else ACCENT_CYAN
         prefs(context).edit().putString(KEY_ACCENT, safe).apply()
     }
 
@@ -54,6 +56,7 @@ object ReactorSettings {
             ACCENT_AMBER -> Color.parseColor("#FFB300")
             ACCENT_GREEN -> Color.parseColor("#00E676")
             ACCENT_GOLD -> Color.parseColor("#D4AF37")
+            ACCENT_RED -> Color.parseColor("#FF2A2A")
             else -> Color.parseColor("#00E5FF")
         }
     }

@@ -156,7 +156,11 @@ object HudModules {
                 orientation = LinearLayout.VERTICAL
                 background = HybridTheme.glassPanel(
                     context,
-                    if (RoyalTheme.isRoyal(context)) RoyalTheme.GOLD else HybridTheme.CYAN
+                    if (RoyalTheme.isStyled(context)) {
+                        RoyalTheme.palette(context).accent
+                    } else {
+                        HybridTheme.CYAN
+                    }
                 )
                 setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
                 isClickable = true

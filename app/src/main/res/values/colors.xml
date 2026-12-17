@@ -44,4 +44,15 @@
     <color name="royal_gold_alpha00">#00D4AF37</color>
     <color name="royal_red_alpha33">#33B3122E</color>
     <color name="royal_red_alpha00">#00B3122E</color>
+    <!-- Arc theme (v1.0.0 final redesign, Video 4 look): red arc
+         reactor + black. Colors ka aik hi source: ArcTheme.kt
+         mein yahi values hain. -->
+    <color name="arc_red">#FF2A2A</color>
+    <color name="arc_red_bright">#FF6B5E</color>
+    <color name="arc_red_deep">#8F0F1D</color>
+    <color name="arc_bg">#050203</color>
+    <color name="arc_panel">#160608</color>
+    <color name="arc_text">#FFE9E4</color>
+    <color name="arc_text_dim">#E8A49A</color>
+    <color name="arc_mic_bg">#2A0508</color>
 </resources>

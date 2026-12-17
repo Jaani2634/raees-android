@@ -12,8 +12,8 @@ android {
         applicationId = "com.raees.assistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.4.0"
+        versionCode = 14
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // v0.2.0: sirf arm64-v8a (base APK <200 MB). 32-bit ARM
         // (armeabi-v7a) devices par app install nahi hogi, aaj ke

@@ -29,6 +29,8 @@ object SettingsStore {
     private const val KEY_ROUTINE10_PENDING = "routine10_pending"
     private const val KEY_MACRO_RECORDING_ID = "macro_recording_id"
     private const val KEY_SPEAK_ALERTS = "speak_alerts"
+    private const val KEY_STT_PROVIDER = "stt_provider"
+    private const val KEY_CONTINUOUS = "continuous_conversation"
 
     const val DEFAULT_SPEECH_LANG = "ur"
     const val DEFAULT_VOICE_GENDER = "auto"
@@ -75,6 +77,40 @@ object SettingsStore {
     fun setSpeakAlerts(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_SPEAK_ALERTS, on).apply()
+    }
+
+    /**
+     * Sunne wala provider (v1.0.0): "auto" (server order
+     * Speechmatics, phir Deepgram, phir Groq Whisper),
+     * "speechmatics", "deepgram", "groq" ya "vosk" (offline).
+     * Keys server dashboard Key Manager mein hain, app mein nahi.
+     */
+    fun getSttProvider(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_STT_PROVIDER, "auto") ?: "auto"
+
+    fun setSttProvider(context: Context, provider: String) {
+        val safe = if (provider in listOf(
+                "auto", "speechmatics", "deepgram", "groq", "vosk"
+            )
+        ) provider else "auto"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_STT_PROVIDER, safe).apply()
+    }
+
+    /**
+     * Continuous conversation (touchless): jawab ke baad Raees
+     * khud dobara sunta hai, bina mic dabaye. Default OFF hai
+     * (battery aur ghalat sunne se bachne ke liye); settings se
+     * on hota hai. "Bas" ya "ruk jao" bolne par ruk jata hai.
+     */
+    fun isContinuousConversation(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CONTINUOUS, false)
+
+    fun setContinuousConversation(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CONTINUOUS, on).apply()
     }
 
     fun getAssistantName(context: Context): String =

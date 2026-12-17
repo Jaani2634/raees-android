@@ -56,6 +56,7 @@ object SecurityManager {
 
     private val SENSITIVE_KEYWORDS = listOf(
         "call", "phone lagao", "sms", "message bhejo", "settings",
+        "whatsapp par message", "whatsapp message", "whatsapp bhejo",
         "screen lock", "lock karo", "token", "device admin",
         "remote commands", "uninstall", "delete"
     )

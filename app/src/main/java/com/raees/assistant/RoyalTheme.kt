@@ -43,6 +43,14 @@ object RoyalTheme {
     fun isRoyal(context: Context): Boolean =
         ThemeEngine.currentThemeId(context) == ThemeEngine.THEME_ROYAL
 
+    /**
+     * Styled chrome active hai ya nahi: Royal ya Arc. Dono mein
+     * home/chat/strip ka chrome palette se rangta hai; baaki
+     * themes mein XML wale rang wese hi rehte hain.
+     */
+    fun isStyled(context: Context): Boolean =
+        isRoyal(context) || ArcTheme.isArc(context)
+
     /** Aik palette: Royal ho to Royal rang, warna Hybrid rang. */
     data class Palette(
         val bg: Int,
@@ -54,10 +62,10 @@ object RoyalTheme {
     )
 
     fun palette(context: Context): Palette =
-        if (isRoyal(context)) {
-            Palette(BG, PANEL, TEXT, TEXT_DIM, GOLD, GOLD_BRIGHT)
-        } else {
-            Palette(
+        when {
+            ArcTheme.isArc(context) -> ArcTheme.palette()
+            isRoyal(context) -> Palette(BG, PANEL, TEXT, TEXT_DIM, GOLD, GOLD_BRIGHT)
+            else -> Palette(
                 HybridTheme.BG, HybridTheme.PANEL, HybridTheme.TEXT,
                 HybridTheme.TEXT_DIM, HybridTheme.CYAN, HybridTheme.GOLD
             )
@@ -73,21 +81,30 @@ object RoyalTheme {
     fun bg(context: Context): Int =
         ContextCompat.getColor(context, R.color.royal_bg)
 
-    /** Sheeshe jesa panel: Royal ho to garam fill, warna Hybrid fill. */
+    /** Sheeshe jesa panel: Royal ho to garam fill, Arc ho to
+     *  gehra laal fill, warna Hybrid fill. */
     fun glassPanel(context: Context, borderColor: Int): GradientDrawable =
         HybridTheme.panel(
             context, borderColor,
-            if (isRoyal(context)) "#CC1A0F08" else "#CC0A1A26"
+            when {
+                ArcTheme.isArc(context) -> "#CC160608"
+                isRoyal(context) -> "#CC1A0F08"
+                else -> "#CC0A1A26"
+            }
         )
 
     /** Opaque panel: glassPanel jesa, poora solid fill. */
     fun solidPanel(context: Context, borderColor: Int): GradientDrawable =
         HybridTheme.panel(
             context, borderColor,
-            if (isRoyal(context)) "#FF1A0F08" else "#FF0A1A26"
+            when {
+                ArcTheme.isArc(context) -> "#FF160608"
+                isRoyal(context) -> "#FF1A0F08"
+                else -> "#FF0A1A26"
+            }
         )
 
-    /** Gold outline button: dark fill, gold border, gold text. */
+    /** Outline button: dark fill, palette accent border. */
     fun goldButton(context: Context): GradientDrawable =
-        glassPanel(context, GOLD)
+        glassPanel(context, palette(context).accent)
 }

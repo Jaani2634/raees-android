@@ -58,20 +58,21 @@ class HomeStripView @JvmOverloads constructor(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        // Royal theme: gold frame; warna pehle jesa sci-fi frame.
-        if (RoyalTheme.isRoyal(context)) {
-            background = RoyalTheme.glassPanel(context, RoyalTheme.GOLD)
+        // Styled theme (Royal/Arc): palette frame; warna sci-fi frame.
+        val palette = RoyalTheme.palette(context)
+        if (RoyalTheme.isStyled(context)) {
+            background = RoyalTheme.glassPanel(context, palette.accent)
         } else {
             setBackgroundResource(R.drawable.frame_scifi)
         }
         setPadding(16, 12, 16, 12)
 
-        val royal = RoyalTheme.isRoyal(context)
-        val cyan = if (royal) RoyalTheme.GOLD
+        val styled = RoyalTheme.isStyled(context)
+        val cyan = if (styled) palette.accent
             else ContextCompat.getColor(context, R.color.jarvis_cyan)
-        val amber = if (royal) RoyalTheme.GOLD_BRIGHT
+        val amber = if (styled) palette.accent2
             else ContextCompat.getColor(context, R.color.jarvis_amber)
-        val dim = if (royal) RoyalTheme.TEXT_DIM
+        val dim = if (styled) palette.textDim
             else ContextCompat.getColor(context, R.color.jarvis_text_dim)
 
         fun section(label: String): LinearLayout {

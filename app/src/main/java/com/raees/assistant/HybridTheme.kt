@@ -60,7 +60,11 @@ object HybridTheme {
     fun glassPanel(context: Context, borderColor: Int): GradientDrawable =
         panel(
             context, borderColor,
-            if (RoyalTheme.isRoyal(context)) "#CC1A0F08" else "#CC0A1A26"
+            when {
+                ArcTheme.isArc(context) -> "#CC160608"
+                RoyalTheme.isRoyal(context) -> "#CC1A0F08"
+                else -> "#CC0A1A26"
+            }
         )
 
     /**
@@ -72,7 +76,11 @@ object HybridTheme {
     fun solidPanel(context: Context, borderColor: Int): GradientDrawable =
         panel(
             context, borderColor,
-            if (RoyalTheme.isRoyal(context)) "#FF1A0F08" else "#FF0A1A26"
+            when {
+                ArcTheme.isArc(context) -> "#FF160608"
+                RoyalTheme.isRoyal(context) -> "#FF1A0F08"
+                else -> "#FF0A1A26"
+            }
         )
 
     /** User ka bubble: cyan border (chat mockup, daayein taraf). */

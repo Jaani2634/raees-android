@@ -85,6 +85,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
     private var networkMonitor: NetworkMonitor? = null
     private var isOnline = false
     private var listening = false
+    /** Touchless continuous conversation: jawab ke baad khud
+     *  dobara sunna. Chain gin-ti loop rokne ke liye hai. */
+    private var continuousChain = 0
+    private var relistenRunnable: Runnable? = null
     private lateinit var narrator: TaskNarrator
 
     /** Step 6 (v0.1.9): boot animation view, aik waqt mein aik hi. */
@@ -283,7 +287,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             KeyStatus.fetch(this) { rows ->
                 if (rows != null) {
                     VoiceRoute.groqConfiguredCached = rows.any { it.kind == "groq" && it.configured }
-                    Log.d("RaeesVoiceRoute", "groq configured=${VoiceRoute.groqConfiguredCached}")
+                    VoiceRoute.sttConfiguredCached = rows.any {
+                        it.kind in listOf("speechmatics", "deepgram", "groq") && it.configured
+                    }
+                    Log.d("RaeesVoiceRoute", "stt configured=${VoiceRoute.sttConfiguredCached} groq=${VoiceRoute.groqConfiguredCached}")
                     // Realtime Phase 1: neural TTS key (Google Cloud
                     // TTS ya ElevenLabs) hai ya nahi, taake bolne
                     // se pehle pata ho ke neural awaz try karni
@@ -370,18 +377,22 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
             registerReceiver(wakeReceiver, IntentFilter(VoiceService.ACTION_WAKE_WORD), RECEIVER_NOT_EXPORTED)
         }
 
-        // Khudkaar kaam schedule: routines, proactive, habits, reminders, raat summary, auto backup.
-        safeRun("schedulers") {
-            RoutineScheduler.scheduleAll(this)
-            ProactiveScheduler.scheduleAll(this)
-            HabitEngine.scheduleHabitChecks(this)
-            ReminderEngine.scheduleCalendarReminders(this)
-            scheduleDailySummary()
-            scheduleAutoBackup()
-            // Step 4 (v0.1.9): routine mining raat ko charging par.
-            RoutineMinerWorker.schedule(this)
+        // Speed (v1.0.0): khudkaar scheduling pehli frame ke baad,
+        // taake home/chat fori khule. Kaam wahi hai, sirf waqt
+        // peeche gaya hai — koi feature nahi hata.
+        binding.root.post {
+            safeRun("schedulers") {
+                RoutineScheduler.scheduleAll(this)
+                ProactiveScheduler.scheduleAll(this)
+                HabitEngine.scheduleHabitChecks(this)
+                ReminderEngine.scheduleCalendarReminders(this)
+                scheduleDailySummary()
+                scheduleAutoBackup()
+                // Step 4 (v0.1.9): routine mining raat ko charging par.
+                RoutineMinerWorker.schedule(this)
+            }
+            safeRun("organize") { maybeNotifyOrganizeSuggestion() }
         }
-        safeRun("organize") { maybeNotifyOrganizeSuggestion() }
 
         // Organize notification tap ki ho to dialog on-demand dikhao.
         if (intent?.getBooleanExtra("show_organize", false) == true) {
@@ -389,9 +400,10 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         }
 
         // Remote commands: laptop/dashboard se phone par song chalana.
+        // Speed (v1.0.0): poll pehli frame ke baad, receiver fori.
         safeRun("remote-commands") {
             RemoteCommandPoller.schedule(this)
-            RemoteCommandPoller.pollNow(this)
+            binding.root.post { RemoteCommandPoller.pollNow(this) }
             registerReceiver(
                 remoteSpeakReceiver,
                 IntentFilter(RemoteCommandPoller.ACTION_REMOTE_SPEAK),
@@ -1056,12 +1068,19 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
         // Asal phone (arm64) par rasta wese hi Vosk hai (offline).
         // Smart Router (v0.2.0): STT rasta bhi cached server
         // reachability se — server unreachable ho to Whisper rasta na lo.
-        val route = VoiceRoute.chooseRoute(
-            SmartRouter.effectiveOnline(isOnline),
-            vosk?.isVoskUsable() == true,
-            VoiceRoute.isGoogleAvailable(this),
-            VoiceRoute.groqConfiguredCached
-        )
+        val route = if (SettingsStore.getSttProvider(this) == "vosk" &&
+            vosk?.isVoskUsable() == true
+        ) {
+            // User ne offline Vosk chuna hai: online STT nahi chalega.
+            VoiceRoute.Route.VOSK
+        } else {
+            VoiceRoute.chooseRoute(
+                SmartRouter.effectiveOnline(isOnline),
+                vosk?.isVoskUsable() == true,
+                VoiceRoute.isGoogleAvailable(this),
+                VoiceRoute.sttConfiguredCached
+            )
+        }
         Log.d("RaeesCoreTap", "startVoiceSession: route=$route modelExists=${vosk?.modelExists()}, usable=${vosk?.isVoskUsable()}, online=$isOnline smartOnline=${SmartRouter.effectiveOnline(isOnline)}")
         when (route) {
             VoiceRoute.Route.VOSK -> {
@@ -1416,6 +1435,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                     MemoryRepository.saveChat(this, "RAEES", reply, EmotionEngine.detect(reply).tag)
                     SessionManager.recordTurn(this, text, reply)
                     speakWithEmotion(reply, EmotionEngine.detect(reply))
+                    maybeRelisten(reply)
                 }.onFailure {
                     // Smart Router (v0.2.0): online single-shot bhi fail
                     // ho to raw/server error nahi — offline brain se
@@ -1464,6 +1484,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 MemoryRepository.saveChat(this, "RAEES", spoken, EmotionEngine.detect(spoken).tag)
                 SessionManager.recordTurn(this, text, spoken)
                 speakWithEmotion(spoken, EmotionEngine.detect(spoken))
+                maybeRelisten(spoken)
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
             }
         }
@@ -1471,6 +1492,20 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
 
     /** Aik suni hui baat ka jawab: pehle security gate, phir offline command, brain, server. */
     private fun handleVoiceText(text: String) {
+        // Touchless continuous: "bas" / "ruk jao" par silsila roko.
+        val lowerText = text.lowercase().trim()
+        if (SettingsStore.isContinuousConversation(this) &&
+            (lowerText == "bas" || lowerText == "ruk jao" ||
+                lowerText == "band karo" || lowerText == "stop")
+        ) {
+            continuousChain = 0
+            relistenRunnable?.let { idleHandler.removeCallbacks(it) }
+            val msg = "Theek hai, ruk gaya. Mic dabayein ya Raees bolein jab chahiye"
+            addChatMessage("RAEES", msg)
+            speak(msg)
+            showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+            return
+        }
         val who = if (SecurityManager.isStrangerMode(this)) "stranger" else "owner"
         // Step 6 (v0.1.9): HUD Voice card ke liye aakhri command save karo.
         HudModules.saveLastCommand(this, text)
@@ -1679,6 +1714,7 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 SessionManager.recordTurn(this, text, outcome.spoken)
                 speakWithEmotion(outcome.spoken, EmotionEngine.detect(outcome.spoken))
                 showStatus(getString(R.string.status_idle), ReactorView.ReactorState.IDLE)
+                maybeRelisten(outcome.spoken)
             }
             is OfflineCommands.Outcome.NeedsSmsConfirm -> {
                 showSmsConfirmDialog(outcome.number, outcome.text)
@@ -1710,6 +1746,34 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 return
             }
         }
+    }
+
+    /**
+     * Touchless continuous conversation: jawab bolne ke baad khud
+     * dobara suno, bina mic dabaye. Bolne ka waqt text ki lambai
+     * se andaza lagta hai (taake mic Raees ki apni awaz na sune).
+     * Chain 20 par ruk jati hai; "bas" bolne par bhi rukti hai.
+     */
+    private fun maybeRelisten(spokenText: String) {
+        if (!SettingsStore.isContinuousConversation(this)) return
+        if (isFinishing || listening) return
+        if (continuousChain >= 20) {
+            continuousChain = 0
+            return
+        }
+        continuousChain++
+        val speakMs = (spokenText.length * 85L).coerceIn(1500L, 30000L)
+        relistenRunnable?.let { idleHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            if (!isFinishing && !listening &&
+                SettingsStore.isContinuousConversation(this)
+            ) {
+                Log.d("RaeesTouchless", "continuous relisten chain=$continuousChain")
+                requestMicAndListen()
+            }
+        }
+        relistenRunnable = runnable
+        idleHandler.postDelayed(runnable, speakMs + 1200L)
     }
 
     private fun showSmsConfirmDialog(number: String, text: String) {
@@ -2491,6 +2555,62 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
                 }
                 .show()
         }
+        // Touchless (v1.0.0): wake word "Raees" hands-free.
+        actionButton(
+            if (TokenStore.isAlwaysListen(this)) "Wake word Raees: ON (tap karke off karein)"
+            else "Wake word Raees: OFF (tap karke on karein)"
+        ) {
+            val next = !TokenStore.isAlwaysListen(this)
+            // Switch ka listener khud onAlwaysListenChanged chalata hai.
+            binding.switchAlwaysListen.isChecked = next
+        }
+        // Touchless continuous conversation: jawab ke baad khud suno.
+        actionButton(
+            if (SettingsStore.isContinuousConversation(this)) {
+                "Continuous baat-cheet: ON (tap karke off karein)"
+            } else {
+                "Continuous baat-cheet: OFF (tap karke on karein)"
+            }
+        ) {
+            val next = !SettingsStore.isContinuousConversation(this)
+            SettingsStore.setContinuousConversation(this, next)
+            if (!next) {
+                continuousChain = 0
+                relistenRunnable?.let { idleHandler.removeCallbacks(it) }
+            }
+            Toast.makeText(
+                this,
+                if (next) "Continuous on hai, jawab ke baad khud sununga. Rukne ke liye bas bolein"
+                else "Continuous band hai",
+                Toast.LENGTH_SHORT
+            ).show()
+            recreate()
+        }
+        // Sunne wala provider picker (STT): keys server par hain.
+        actionButton(getString(R.string.stt_provider_title)) {
+            val providers = arrayOf(
+                "Auto (Speechmatics, Deepgram, Groq)",
+                "Speechmatics (Urdu/Hindi)",
+                "Deepgram Nova-3 (Urdu)",
+                "Groq Whisper",
+                "Vosk (offline, simple commands)"
+            )
+            val keys = listOf("auto", "speechmatics", "deepgram", "groq", "vosk")
+            val current = keys.indexOf(SettingsStore.getSttProvider(this))
+                .coerceAtLeast(0)
+            DialogHelper.builder(this)
+                .setTitle(getString(R.string.stt_provider_title))
+                .setSingleChoiceItems(providers, current) { dialog, which ->
+                    SettingsStore.setSttProvider(this, keys[which])
+                    dialog.dismiss()
+                    Toast.makeText(
+                        this,
+                        "Sunne wala provider: " + providers[which],
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .show()
+        }
         actionButton(getString(R.string.btn_launcher_settings)) {
             startActivity(Intent(this, LauncherActivity::class.java))
         }
@@ -2807,12 +2927,12 @@ class MainActivity : AppCompatActivity(), TaskNarrator.NarrationListener {
      * Brand title Branding.applyTo se serif gold banta hai.
      */
     private fun applyRoyalChatStyling() {
-        if (!RoyalTheme.isRoyal(this)) return
+        if (!RoyalTheme.isStyled(this)) return
         val palette = RoyalTheme.palette(this)
         binding.hudRoot.setBackgroundColor(palette.bg)
         binding.hudClock.setTextColor(palette.accent)
         binding.heardText.setTextColor(palette.accent2)
-        binding.waveform.background = RoyalTheme.glassPanel(this, RoyalTheme.GOLD)
+        binding.waveform.background = RoyalTheme.glassPanel(this, palette.accent)
         binding.inputText.setTextColor(palette.text)
         binding.inputText.setHintTextColor(palette.textDim)
         listOf(

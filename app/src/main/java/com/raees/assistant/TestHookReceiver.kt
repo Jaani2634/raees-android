@@ -361,6 +361,58 @@ class TestHookReceiver : BroadcastReceiver() {
                     PiperTtsEngine.setVoiceChoice(context, voice)
                     Log.d(TAG, "voice set via hook: $voice")
                 }
+                "command" -> {
+                    // Touchless test (v1.0.0): asal OfflineCommands
+                    // parser/executor chalao, narrator sirf log kare.
+                    // Outcome marker: TOUCHLESS-CMD-OK/FAIL + spoken.
+                    val text = intent.getStringExtra("text").orEmpty()
+                    if (text.isBlank()) {
+                        Log.d(TAG, "TOUCHLESS-CMD-FAIL: khaali text")
+                        return
+                    }
+                    val narrator = TaskNarrator(object :
+                        TaskNarrator.NarrationListener {
+                        override fun onNarrate(
+                            stage: TaskNarrator.Stage,
+                            message: String
+                        ) {
+                            Log.d(TAG, "touchless narrate $stage: $message")
+                        }
+                    })
+                    val outcome = OfflineCommands.tryHandle(
+                        context, text, narrator, isOnline = false
+                    )
+                    when (outcome) {
+                        is OfflineCommands.Outcome.Done ->
+                            Log.d(TAG, "TOUCHLESS-CMD-OK: $text -> ${outcome.spoken}")
+                        is OfflineCommands.Outcome.NeedsSmsConfirm ->
+                            Log.d(TAG, "TOUCHLESS-CMD-CONFIRM: $text")
+                        is OfflineCommands.Outcome.NotACommand ->
+                            Log.d(TAG, "TOUCHLESS-CMD-FAIL: $text command nahi samjha")
+                    }
+                }
+                "theme" -> {
+                    // Redesign test (v1.0.0): theme seedha lagao,
+                    // wahi ThemeEngine jo picker chalata hai.
+                    val name = intent.getStringExtra("name").orEmpty().lowercase()
+                    val ok = ThemeEngine.applyTheme(context, name)
+                    Log.d(
+                        TAG,
+                        "THEME-SET-" + (if (ok) "OK" else "FAIL") +
+                            ": theme=$name current=" +
+                            ThemeEngine.currentThemeId(context)
+                    )
+                }
+                "sttprovider" -> {
+                    // Voice wiring test (v1.0.0): STT provider set karo.
+                    val name = intent.getStringExtra("name").orEmpty().lowercase()
+                    SettingsStore.setSttProvider(context, name)
+                    Log.d(
+                        TAG,
+                        "STT-PROVIDER-OK: provider=" +
+                            SettingsStore.getSttProvider(context)
+                    )
+                }
                 "briefing" -> {
                     Log.d(TAG, "briefing via hook")
                     openMainWithText(context, "briefing sunao")
