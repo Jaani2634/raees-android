@@ -10,9 +10,9 @@ name: Build Raees APK
 # aur link user ko jayega. Har push par release NAHI banti: neeche
 # publish-release job sirf v* tag par chalti hai (on.push mein tags
 # bhi hain), build job ka artifact download karke us tag ki GitHub
-# release par Raees-v0.2.0.apk asset lagati hai. Tag browser se
+# release par Raees-v1.0.0.apk asset lagati hai. Tag browser se
 # Releases page par banta hai (v0.2.0).
-# APK ko artifacts/v0.2.0 branch par bhi push kiya jata hai taake sandbox
+# APK ko artifacts/v1.0.0 branch par bhi push kiya jata hai taake sandbox
 # use raw URL se download kar sake (artifact download ke liye GitHub auth
 # chahiye jo sandbox par nahi hai). Ye branch TEMPORARY hai, verify ke
 # baad delete karni hai.
@@ -118,33 +118,33 @@ jobs:
           PYEOF
 
       - name: Rename APK with version
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Raees-v0.2.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Raees-v1.0.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Raees-v0.2.0-apk
-          path: app/build/outputs/apk/debug/Raees-v0.2.0.apk
+          name: Raees-v1.0.0-apk
+          path: app/build/outputs/apk/debug/Raees-v1.0.0.apk
           if-no-files-found: error
 
       - name: Push APK to artifacts branch (sandbox download)
         run: |
-          APK=app/build/outputs/apk/debug/Raees-v0.2.0.apk
+          APK=app/build/outputs/apk/debug/Raees-v1.0.0.apk
           SIZE=$(stat -c%s "$APK")
           echo "APK size: $SIZE bytes"
           if [ "$SIZE" -gt 100000000 ]; then
             echo "APK 100 MB se bara hai, GitHub branch push nahi ho sakta (100 MB limit). Artifact upload hi rasta hai."
             exit 0
           fi
-          cp "$APK" /tmp/Raees-v0.2.0.apk
+          cp "$APK" /tmp/Raees-v1.0.0.apk
           git config user.name "raees-builder"
           git config user.email "builder@raees.local"
-          git checkout --orphan artifacts/v0.2.0
+          git checkout --orphan artifacts/v1.0.0
           git rm -rf . --quiet || true
-          cp /tmp/Raees-v0.2.0.apk ./Raees-v0.2.0.apk
-          git add Raees-v0.2.0.apk
-          git commit -m "Raees v0.2.0 APK for sandbox verification (temporary, delete after test)"
-          git push -f origin artifacts/v0.2.0
+          cp /tmp/Raees-v1.0.0.apk ./Raees-v1.0.0.apk
+          git add Raees-v1.0.0.apk
+          git commit -m "Raees v1.0.0 APK for sandbox verification (temporary, delete after test)"
+          git push -f origin artifacts/v1.0.0
 
   # Sirf v* tag par chalta hai (har push par NAHI). build-apk job ka
   # artifact download karke us tag ki GitHub release par asset lagata
@@ -158,16 +158,16 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: Raees-v0.2.0-apk
+          name: Raees-v1.0.0-apk
           path: release
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: Raees v0.2.0
+          name: Raees v1.0.0
           generate_release_notes: false
           body: |
-            Raees v0.2.0: Vision — live camera se dekhna, scene samajhna, Point and Ask, trusted circle face pehchan, OCR, Vision Memory, Vision plus Voice, video/shop copilot Vision, safety scan, offline/online vision. Upar v0.1.9 ki saari features bhi hain (14 steps complete).
-            Install ke liye phone mein kam se kam 3 GB khali jagah chahiye.
-          files: release/Raees-v0.2.0.apk
+            Raees v1.0.0 final: Video 4 red arc reactor redesign animations ke sath, touchless voice commands (torch, volume, brightness, back, timer, WhatsApp kholo waghera), STT providers Speechmatics/Deepgram/Groq server ke zariye, Friday voice pack offline, Piper Urdu awaz, Vosk offline sunna. Vision aur pehle ki saari features bhi hain.
+            Install ke liye phone mein kam se kam 1 GB khali jagah chahiye. Server deploy ke baghair app offline pack, Piper aur Vosk se chalegi; online STT ke liye server par keys lagni hain.
+          files: release/Raees-v1.0.0.apk
