@@ -6680,9 +6680,19 @@ if adb logcat -d 2>/dev/null | grep -q "RaeesCallAgent: call agent start, speake
 else
   echo "FRIDAY-CALL-START-FAIL: CallAgent start ka marker nahi mila"
 fi
-sleep 8
-dismiss_anr
-SKIP139_AFTER=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+# Greeting ka Piper marker poll karo (run #228 mein fixed 8s sleep
+# par marker nahi barha tha aur FRIDAY-CALL-PIPER-FAIL aaya tha,
+# jabke run #226 mein yehi check pass tha — slow emulator par
+# prepare thread dair se chal sakta hai). 5s ke fasle se 40s tak
+# dekho; marker phir bhi na barhe to asal FAIL hai.
+SKIP139_AFTER=$SKIP139_BEFORE
+for _ in 1 2 3 4 5 6 7 8; do
+  sleep 5
+  dismiss_anr
+  SKIP139_AFTER=$(adb logcat -d 2>/dev/null | grep -c "x86_64 par Sherpa TTS skip" || true)
+  if [ "$SKIP139_AFTER" -gt "$SKIP139_BEFORE" ]; then break; fi
+done
+echo "139 skip count before=$SKIP139_BEFORE after=$SKIP139_AFTER"
 if [ "$SKIP139_AFTER" -gt "$SKIP139_BEFORE" ]; then
   echo "FRIDAY-CALL-PIPER-OK: Friday chuni hone par bhi call greeting Piper raste se boli"
 else
