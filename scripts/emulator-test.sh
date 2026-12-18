@@ -3159,28 +3159,28 @@ scroll_to_top
 sleep 1
 dismiss_anr
 
-echo "== 54 one-tap theme Hybrid (Stage 3 item 106) =="
+echo "== 54 one-tap theme Arc (Stage 3 item 106, v1.0.0) =="
 # Plan 5.6 item 106: one-tap theme — launcher settings se "Raees
-# theme" dialog, Hybrid Gold chuno. Saboot prefs mein: theme_id=hybrid
-# aur reactor_accent=gold (ThemeEngine aik tap mein dono badalta hai).
+# theme" dialog, Arc Reactor chuno (v1.0.0 final look). Saboot prefs
+# mein: theme_id=arc aur reactor_accent=red.
 open_launcher_settings || echo "launcher settings open failed (theme)"
 tap_visible_text "RAEES THEME" || tap_visible_text "Raees theme" || echo "theme button tap failed"
 sleep 3
 dismiss_anr
 shot 54-theme-list
 dump_ui 54-theme-list
-tap_dialog_item "Hybrid Gold" || echo "Hybrid Gold tap failed"
+tap_dialog_item "Arc Reactor" || echo "Arc Reactor tap failed"
 sleep 5
 dismiss_anr
-echo "theme prefs after Hybrid apply:"
+echo "theme prefs after Arc apply:"
 adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | grep -i "theme_id" || echo "WARN: theme_id not found in prefs"
 adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | grep -i "reactor_accent" || echo "WARN: reactor_accent not found in prefs"
 THEME_ID=$(adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_launcher.xml 2>/dev/null | sed -n 's/.*<string name="theme_id">\([^<]*\)<\/string>.*/\1/p')
 REACTOR_ACCENT=$(adb shell run-as "$PKG" cat /data/data/com.raees.assistant/shared_prefs/raees_reactor_settings.xml 2>/dev/null | sed -n 's/.*<string name="reactor_accent">\([^<]*\)<\/string>.*/\1/p')
-if [ "$THEME_ID" = "hybrid" ] && [ "$REACTOR_ACCENT" = "gold" ]; then
-  echo "THEME-HYBRID-OK: theme_id=hybrid, reactor_accent=gold"
+if [ "$THEME_ID" = "arc" ] && [ "$REACTOR_ACCENT" = "red" ]; then
+  echo "THEME-ARC-OK: theme_id=arc, reactor_accent=red"
 else
-  echo "THEME-HYBRID-FAIL: theme_id=$THEME_ID reactor_accent=$REACTOR_ACCENT (hybrid/gold chahiye)"
+  echo "THEME-ARC-FAIL: theme_id=$THEME_ID reactor_accent=$REACTOR_ACCENT (arc/red chahiye)"
 fi
 adb shell am start -n "$PKG/.LauncherActivity"
 sleep 5
@@ -4330,10 +4330,10 @@ sleep 3
 dismiss_anr
 shot 82-keyadd
 dump_ui 82-keyadd
-if grep -qi "Dashboard mein key paste karein" "$SHOTS/82-keyadd.xml"; then
-  echo "KEYADD-UI-OK: dashboard button dikha, nayi key wahi paste hoti hai"
+if grep -qi "Keys ki status" "$SHOTS/82-keyadd.xml"; then
+  echo "KEYADD-UI-OK: keys status screen khuli, nayi key dashboard Key Manager mein paste hoti hai"
 else
-  echo "KEYADD-UI-FAIL: dashboard button dump mein nahi mila"
+  echo "KEYADD-UI-FAIL: keys status title dump mein nahi mila"
 fi
 echo "KEYADD-NOTE: save-on-pass ka live test tests/test_keys_delete.py mein hai (temp .env, 29 checks)"
 adb shell input keyevent 4
