@@ -79,7 +79,23 @@ object PiperTtsEngine {
             return
         }
         if (preparing) {
-            onDone(false)
+            // Doosri prepare chal rahi hai: fori false dene se caller
+            // ki baat (maslan call greeting) khamoshi se gir jati thi
+            // (emulator run #228, FRIDAY-CALL-PIPER-FAIL). Background
+            // mein intezar karo, phir dobara koshish karo; 30s se
+            // zyada atke to hi false do.
+            Thread {
+                var waitedMs = 0
+                while (preparing && waitedMs < 30000) {
+                    Thread.sleep(200)
+                    waitedMs += 200
+                }
+                if (preparing) {
+                    onDone(false)
+                } else {
+                    prepare(context, voice, onDone)
+                }
+            }.start()
             return
         }
         preparing = true
